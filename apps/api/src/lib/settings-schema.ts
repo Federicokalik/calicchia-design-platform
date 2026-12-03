@@ -58,6 +58,15 @@ const settingsSchemas = {
     inps_rate: z.number().min(0).max(1).default(0.2607),
     irpef_substitute_rate: z.number().min(0).max(1).default(0.05),
     forfettario_plafond_eur: z.number().nonnegative().default(85000),
+    // Imposta e contributi di anni senza incassi nel registro (dalla
+    // dichiarazione): base di saldo e acconti nella pagina Tasse (fase 3).
+    tax_history: z.record(
+      z.string().regex(/^\d{4}$/),
+      z.object({
+        imposta_sostitutiva_eur: z.number().nonnegative().optional(),
+        inps_eur: z.number().nonnegative().optional(),
+      }).strict(),
+    ).optional(),
   }).passthrough(),
 
   'billing.defaults': z.object({
