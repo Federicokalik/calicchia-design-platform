@@ -221,6 +221,7 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/project-tasks/by-project': 'project',
   '/api/proformas': 'proforma',
   '/api/einvoices': 'einvoice',
+  '/api/people': 'person',
   '/api/projects': 'portfolio',
   '/api/quotes': 'quote',
   '/api/quotes-v2': 'quoteV2',

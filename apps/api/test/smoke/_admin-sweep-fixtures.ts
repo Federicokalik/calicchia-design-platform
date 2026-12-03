@@ -131,7 +131,6 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
 
   const collaboratorHash = plant(fakeBcrypt());
   const collaborator = await insert('collaborators', {
-    contact_name: p('collaboratore'),
     name: p('collaboratore'),
     email: email('collab'),
     status: 'active',
@@ -141,7 +140,8 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   });
   ids.collaborator = collaborator.id;
 
-  ids.customerNote = (await insert('customer_notes', { customer_id: customer.id, content: p('nota cliente'), type: 'note' })).id;
+  // Note del cliente: nella tabella notes dalla fase 5 (collegate al cliente).
+  ids.customerNote = (await insert('notes', { title: p('nota cliente'), raw_markdown: p('nota cliente'), source: 'customer_note', tags: ['note'], linked_type: 'customer', linked_id: customer.id })).id;
 
   const service = await insert('services', { name: p('servizio'), price: 149, category: 'hosting', is_active: true, billing_interval: 'year' });
   ids.service = service.id;
@@ -293,6 +293,10 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     notes: p('fattura'),
   });
   ids.invoice = invoice.id;
+
+  // Persona del cliente (fase 5): il referente principale creato dal trigger.
+  const [person] = await sql`SELECT person_id FROM customer_people WHERE customer_id = ${customer.id} AND is_primary`;
+  ids.person = String(person.person_id);
 
   // Fattura elettronica (fase 4): una dello storico importato, con il suo XML.
   const xmlName = `sweep-${prefix.replace(/[^A-Za-z0-9_-]/g, '_')}.xml`;
@@ -658,7 +662,7 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM customers WHERE id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM services WHERE name LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM leads WHERE name LIKE ${like} RETURNING id`);
-    del(await tx`DELETE FROM collaborators WHERE contact_name LIKE ${like} RETURNING id`);
+    del(await tx`DELETE FROM collaborators WHERE name LIKE ${like} RETURNING id`);
 
     // Entità senza legami con i clienti.
     del(await tx`DELETE FROM blog_generation_logs WHERE topic_used LIKE ${like} RETURNING id`);
