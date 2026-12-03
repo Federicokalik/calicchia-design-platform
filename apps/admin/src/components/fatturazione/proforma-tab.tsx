@@ -279,7 +279,7 @@ export default function ProformaTab() {
                         <DropdownMenuItem onClick={async () => {
                           if (await confirm({
                             title: `Inviare ${row.number}?`,
-                            description: 'Il PDF parte ai destinatari amministrativi del cliente (billing_emails, altrimenti email).',
+                            description: 'Il PDF parte alle persone del cliente con il ruolo Amministrazione / fatture (se non ce ne sono, al referente principale).',
                             confirmText: 'Invia',
                           })) action.mutate({ id: row.id, path: 'send' });
                         }}>

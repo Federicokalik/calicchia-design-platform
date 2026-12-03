@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
-  LayoutDashboard, Kanban, Users, FolderKanban, Calendar,
+  LayoutDashboard, Kanban, Users, BookUser, FolderKanban, Calendar,
   FileText, Image, Sparkles, Globe, Receipt, ReceiptText, Banknote, BarChart3, Settings,
   FileSignature, Plus, User,
   StickyNote, PenTool, GitBranch, Workflow, Brain,
@@ -30,6 +30,7 @@ const pages: CommandLink[] = [
   { labelKey: 'nav.dashboard', icon: LayoutDashboard, path: '/' },
   { labelKey: 'nav.pipeline', icon: Kanban, path: '/pipeline' },
   { labelKey: 'nav.clients', icon: Users, path: '/clienti' },
+  { labelKey: 'nav.people', icon: BookUser, path: '/persone' },
   { labelKey: 'nav.quotes', icon: FileSignature, path: '/preventivi' },
   { labelKey: 'nav.projects', icon: FolderKanban, path: '/progetti' },
   { labelKey: 'nav.calendar', icon: Calendar, path: '/calendario' },

@@ -1,6 +1,7 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
-  ArrowRightCircle, Trash2, FileSignature,
+  ArrowRightCircle, Trash2, FileSignature, Repeat, UserCheck,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -15,11 +16,12 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet';
+import { Notice } from '@/components/fatture/fatture-ui';
 import { cn } from '@/lib/utils';
 import { GeoAuditPanel } from './geo-audit-panel';
 import { PalettePanel } from './palette-panel';
 import type { Lead, LeadStatus, LeadSource } from '@/types/lead';
-import { LEAD_STATUS_CONFIG, LEAD_SOURCE_CONFIG } from '@/types/lead';
+import { LEAD_STATUS_CONFIG, LEAD_SOURCE_CONFIG, leadCustomerLink } from '@/types/lead';
 import { useI18n } from '@/hooks/use-i18n';
 
 interface LeadDetailProps {
@@ -65,6 +67,7 @@ export function LeadDetail({ lead, open, onClose, onSave, onDelete, onConvert, o
   };
 
   const statusConfig = LEAD_STATUS_CONFIG[lead.status];
+  const customerLink = leadCustomerLink(lead);
 
   return (
     <Sheet open={open} onOpenChange={(v) => !v && onClose()}>
@@ -77,6 +80,27 @@ export function LeadDetail({ lead, open, onClose, onSave, onDelete, onConvert, o
             </Badge>
           </div>
         </SheetHeader>
+
+        {/* Fase 5: la persona è già cliente (o la trattativa lo è diventata) */}
+        {customerLink && (
+          <Notice
+            tone={customerLink.returning ? 'info' : 'neutral'}
+            icon={customerLink.returning ? Repeat : UserCheck}
+            title={customerLink.returning ? 'Cliente che torna' : 'Diventata cliente'}
+            className="mt-4"
+            actions={
+              <Button size="sm" variant="outline" asChild>
+                <Link to={`/clienti/${customerLink.customerId}`}>Apri la scheda cliente</Link>
+              </Button>
+            }
+          >
+            <p>
+              {customerLink.returning
+                ? 'Chi scrive è già tra i tuoi clienti: prima di rispondere guarda lavori, pagamenti e note nella sua scheda.'
+                : 'Questa trattativa è collegata al cliente creato dalla conversione.'}
+            </p>
+          </Notice>
+        )}
 
         <div className="space-y-4 mt-6">
           {/* Name */}

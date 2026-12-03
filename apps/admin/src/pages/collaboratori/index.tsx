@@ -152,9 +152,9 @@ export default function CollaboratoriPage() {
                   {c.phone && <div className="flex items-center gap-1"><Phone className="h-3 w-3" /> {c.phone}</div>}
                 </div>
 
-                <div className="flex items-center justify-between pt-1 border-t text-[10px] text-muted-foreground">
-                  <span>{c.total_projects || 0} progetti</span>
-                  <span>€{parseFloat(c.total_revenue || '0').toLocaleString('it-IT')}</span>
+                {/* Fase 5: total_revenue non esiste più (mai aggiornato); restano i progetti. */}
+                <div className="pt-1 border-t text-[10px] text-muted-foreground">
+                  <span>{Number(c.total_projects) === 1 ? '1 progetto' : `${Number(c.total_projects) || 0} progetti`}</span>
                 </div>
                 </div>
               </RowContextMenu>
