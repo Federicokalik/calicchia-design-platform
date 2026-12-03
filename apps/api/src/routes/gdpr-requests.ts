@@ -83,6 +83,17 @@ gdprRequests.post('/', async (c) => {
     )
     .catch((err) => log.error({ err }, 'Email notify failed'));
 
+  // Campanella + Telegram: la scadenza legale è di 30 giorni (l'email
+  // dettagliata parte qui sopra).
+  const { notify } = await import('../lib/notify');
+  await notify('gdpr.request', {
+    title: `Richiesta GDPR (${request_type}) da ${normEmail}`,
+    body: 'Risposta dovuta entro 30 giorni.',
+    entity: { type: 'gdpr_request', id: String(inserted.id) },
+    url: '/privacy/gdpr-requests',
+    channels: { email: false },
+  });
+
   return c.json({ success: true, message: 'Richiesta inviata. Riceverai riscontro entro 30 giorni.' });
 });
 

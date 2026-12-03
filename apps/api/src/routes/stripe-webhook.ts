@@ -188,6 +188,15 @@ stripeWebhook.post('/', async (c) => {
       case 'invoice.payment_failed': {
         const invoice = event.data.object as Stripe.Invoice;
         const stripeCustomerId = typeof invoice.customer === 'string' ? invoice.customer : invoice.customer?.id ?? null;
+        if (event.type === 'invoice.payment_failed') {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: `Pagamento non riuscito: fattura Stripe ${invoice.number ?? invoice.id}`,
+            body: `${((invoice.amount_due ?? 0) / 100).toLocaleString('it-IT', { minimumFractionDigits: 2 })} ${(invoice.currency ?? 'eur').toUpperCase()}${invoice.customer_email ? ` · ${invoice.customer_email}` : ''}`,
+            url: '/fatturazione',
+            dedupeKey: `stripe:${event.id}`,
+          });
+        }
 
         const [customer] = await sql`SELECT id FROM customers WHERE stripe_customer_id = ${stripeCustomerId}`;
         if (customer) {
@@ -235,6 +244,15 @@ stripeWebhook.post('/', async (c) => {
       case 'payment_intent.succeeded':
       case 'payment_intent.payment_failed': {
         const paymentIntent = event.data.object as Stripe.PaymentIntent;
+        if (event.type === 'payment_intent.payment_failed') {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: 'Pagamento con carta non riuscito',
+            body: `${(paymentIntent.amount / 100).toLocaleString('it-IT', { minimumFractionDigits: 2 })} ${paymentIntent.currency.toUpperCase()}${paymentIntent.last_payment_error?.message ? ` · ${paymentIntent.last_payment_error.message}` : ''}`,
+            url: '/fatturazione',
+            dedupeKey: `stripe:${event.id}`,
+          });
+        }
 
         if (paymentIntent.customer) {
           const stripeCustomerId = typeof paymentIntent.customer === 'string' ? paymentIntent.customer : paymentIntent.customer.id;

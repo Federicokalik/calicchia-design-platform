@@ -113,6 +113,7 @@ import { mcpTokens } from './routes/mcp-tokens';
 import { caldavTokens } from './routes/caldav-tokens';
 import { device } from './routes/device';
 import { backup } from './routes/backup';
+import { system } from './routes/system';
 import { analyticsTrack } from './routes/analytics-track';
 import { mcpAuthMiddleware } from './middleware/mcp-auth';
 import { setGatewayApp } from './lib/mcp/api-gateway';
@@ -530,6 +531,8 @@ const protectedPaths = [
   '/api/mcp-tokens',
   '/api/caldav-tokens',
   '/api/backup',
+  // Stato dei job in background (Impostazioni → Sistema).
+  '/api/system',
   '/api/whatsapp-admin',
   '/api/admin/kb',
   '/api/cms',
@@ -620,6 +623,7 @@ app.use('/api/backup/import', backupRateLimit);
 // Backup coordinato su richiesta: limite proprio, non condiviso con export/import.
 app.use('/api/backup/stack/run', createRateLimit(6, 60 * 60 * 1000));
 app.route('/api/backup', backup);
+app.route('/api/system', system);
 
 // MCP endpoints (service-token auth, separato dal JWT admin)
 app.use('/api/mcp', mcpAuthMiddleware);

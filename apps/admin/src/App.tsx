@@ -13,6 +13,7 @@ import QuoteSignPage from '@/pages/preventivi/sign';
 // Main pages
 import DashboardPage from '@/pages/dashboard';
 import OggiPage from '@/pages/oggi';
+import NotifichePage from '@/pages/notifiche';
 import PostaPage from '@/pages/posta';
 import PipelinePage from '@/pages/pipeline';
 import ClientiPage from '@/pages/clienti';
@@ -150,6 +151,8 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="oggi" element={<OggiPage />} />
         <Route path="today" element={<OggiPage />} />
+        <Route path="notifiche" element={<NotifichePage />} />
+        <Route path="notifications" element={<NotifichePage />} />
         <Route path="posta" element={<PostaPage />} />
         <Route path="mail" element={<PostaPage />} />
         <Route path="whatsapp" element={<WhatsAppInboxPage />} />

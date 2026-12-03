@@ -303,5 +303,15 @@ signablesPublic.post('/:token/sign', async (c) => {
     metadata: { signer_name: signerName, pdf_hash: pdfHash },
   });
 
+  // Prima nessuno veniva avvisato della firma di un documento.
+  const { notify } = await import('../lib/notify');
+  await notify('signable.signed', {
+    title: `Documento firmato: ${doc.title ?? 'documento'}`,
+    body: `Firmato da ${signerName}`,
+    entity: { type: 'signable', id: String(doc.id) },
+    url: '/firme',
+    dedupeKey: `signable:${doc.id}:signed`,
+  });
+
   return c.json({ success: true, signed_at: signedAt });
 });

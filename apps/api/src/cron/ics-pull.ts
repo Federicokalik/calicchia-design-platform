@@ -21,21 +21,33 @@
 import { readStoreKind } from '../lib/calendar/backend-mode';
 import { syncAllSubscriptions } from '../lib/calendar/subscriptions';
 import { pullAllSubscriptionsToIndex } from '../lib/calendar/subscriptions/pull';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'ics-pull' });
+const JOB = 'ics-pull';
 
 export async function runIcsPull(): Promise<void> {
   const { total, ok, failed, notModified } = await syncAllSubscriptions();
   if (total > 0) {
     log.info(`synced ${ok}/${total} subscriptions (${notModified} unchanged, ${failed} failed)`);
   }
+  // L'errore della singola iscrizione resta sulla sua riga; qui il conteggio rende visibile il run.
+  if (failed > 0) {
+    reportJobProblem(JOB, `${failed} iscrizioni ICS su ${total} non sincronizzate`, { failed, total });
+  }
 
   // Store postgres: pull verso l'indice delle iscrizioni con sidecar (con lo store Radicale lo ha già fatto la facade).
   if ((await readStoreKind()) !== 'postgres') return;
   try {
-    await pullAllSubscriptionsToIndex();
+    const results = await pullAllSubscriptionsToIndex();
+    const rejected = results.filter((r) => r.status === 'rejected').length;
+    if (rejected > 0) {
+      reportJobProblem(JOB, `${rejected} iscrizioni su ${results.length} non scaricate verso l'indice`, { rejected, total: results.length });
+    }
   } catch (err) {
-    log.error({ err: err instanceof Error ? err.message : String(err) }, 'pull delle iscrizioni verso l\'indice non riuscito');
+    const message = err instanceof Error ? err.message : String(err);
+    log.error({ err: message }, 'pull delle iscrizioni verso l\'indice non riuscito');
+    reportJobProblem(JOB, `Pull delle iscrizioni verso l'indice non riuscito: ${message}`);
   }
 }

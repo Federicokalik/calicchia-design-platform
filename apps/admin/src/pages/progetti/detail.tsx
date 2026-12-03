@@ -110,6 +110,15 @@ function ProgettoDetailPage() {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const openTaskId = searchParams.get('task');
+  // Tab nell'URL (?tab=): i link delle notifiche aprono la tab giusta e il
+  // ricaricamento la mantiene.
+  const activeTab = searchParams.get('tab') || 'tasks';
+  const setActiveTab = (value: string) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', value);
+      return next;
+    }, { replace: true });
   const openTask = (taskId: string | null) => {
     setSearchParams((prev) => {
       const next = new URLSearchParams(prev);
@@ -386,7 +395,7 @@ function ProgettoDetailPage() {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="tasks" className="space-y-4">
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-4">
         <TabsList>
           <TabsTrigger value="tasks" className="gap-1.5">
             <CheckSquare className="h-3.5 w-3.5" />

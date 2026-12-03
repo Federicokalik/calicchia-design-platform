@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { sql, sqlv } from '../db';
 import { logger } from '../lib/logger';
 import { defaultTaxRate } from '../lib/tax/default-rate';
+import { customerEmbedJson } from '../lib/customers/embed';
 
 const log = logger.child({ scope: 'quotes' });
 
@@ -457,7 +458,7 @@ quotes.get('/:id', async (c) => {
   const id = c.req.param('id');
 
   const rows = await sql`
-    SELECT q.*, to_jsonb(c.*) AS customers,
+    SELECT q.*, ${customerEmbedJson()} AS customers,
       jsonb_build_object('id', p.id, 'name', p.name) AS client_projects
     FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id

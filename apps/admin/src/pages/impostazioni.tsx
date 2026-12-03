@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
+import { Bell,
   User, Link2, Key, KeyRound, History, Palette, FileSignature, Sparkles,
   Trash2, CheckCircle2, XCircle, RefreshCw, Building2, CreditCard, MapPin,
   Shield, Activity, ChevronDown, Scale, Database, Download, Upload, AlertTriangle,
-  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock,
+  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog,
 } from 'lucide-react';
 import { DEFAULT_CONTRACT_ARTICLES, DEFAULT_CLAUSOLE_VESSATORIE, parseContractArticle } from '@calicchia/shared';
 import { McpTokensSection } from './impostazioni/mcp-tokens-section';
@@ -16,6 +16,8 @@ import { MfaSection } from './impostazioni/mfa-section';
 import { KnowledgeBaseSection } from './impostazioni/knowledge-base-section';
 import { CaptchaSection } from './impostazioni/captcha-section';
 import { StackBackupSection } from './impostazioni/stack-backup-section';
+import { SystemJobsSection } from './impostazioni/system-jobs-section';
+import { NotificationsSection } from './impostazioni/notifications-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -87,6 +89,8 @@ const NAV_GROUPS = [
   {
     label: 'Sistema',
     items: [
+      { id: 'notifiche', label: 'Notifiche', icon: Bell },
+      { id: 'sistema', label: 'Job in background', icon: ServerCog },
       { id: 'backup', label: 'Backup', icon: Database },
       { id: 'audit', label: 'Audit Log', icon: History },
     ],
@@ -97,9 +101,11 @@ export default function ImpostazioniPage() {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const location = useLocation();
-  // Allow deep-link from KB warning banner: <Link state={{ activeTab: 'knowledge-base' }} />.
+  // Deep link: dallo stato della navigazione (banner KB) o dall'URL ?tab=
+  // (link delle notifiche, es. ?tab=sistema per i job non riusciti).
+  const [searchParams] = useSearchParams();
   const initialTab =
-    (location.state as { activeTab?: string } | null)?.activeTab ?? 'profilo';
+    (location.state as { activeTab?: string } | null)?.activeTab ?? searchParams.get('tab') ?? 'profilo';
   const [activeTab, setActiveTab] = useState(initialTab);
   useEffect(() => {
     const fromState = (location.state as { activeTab?: string } | null)?.activeTab;
@@ -961,6 +967,12 @@ export default function ImpostazioniPage() {
 
         {/* === WHATSAPP === */}
         {activeTab === 'whatsapp' && <WhatsAppSection />}
+
+        {/* === NOTIFICHE: CANALI PER EVENTO === */}
+        {activeTab === 'notifiche' && <NotificationsSection />}
+
+        {/* === SISTEMA: JOB IN BACKGROUND === */}
+        {activeTab === 'sistema' && <SystemJobsSection />}
 
         {/* === BACKUP === */}
         {activeTab === 'backup' && <BackupSection />}

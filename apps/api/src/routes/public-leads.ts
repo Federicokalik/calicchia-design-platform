@@ -106,6 +106,15 @@ publicLeads.post('/', async (c) => {
       RETURNING id, created_at
     `;
 
+    // Prima i lead dal form incorporato arrivavano senza alcun avviso.
+    const { notify } = await import('../lib/notify');
+    await notify('lead.new', {
+      title: `Nuovo lead dal form incorporato: ${name}`,
+      body: `${email}${body.company ? ` · ${String(body.company)}` : ''}`,
+      entity: { type: 'lead', id: String(lead.id) },
+      url: '/pipeline',
+    });
+
     return c.json({ ok: true, lead_id: lead.id }, 201);
   } catch (err) {
     log.error({ err }, 'error');

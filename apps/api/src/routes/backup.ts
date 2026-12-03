@@ -101,6 +101,9 @@ const STATE_TABLES: ReadonlySet<string> = new Set([
   // rimetterebbe in coda (o "in corso") run che nessuno esegue più.
   'public.stack_backup_runs',
   'public.stack_backup_agent',
+  // Registro dei run dei job (176): ripristinarlo da un file farebbe mostrare
+  // al pannello Sistema esiti vecchi come se fossero gli ultimi.
+  'public.job_runs',
 ]);
 
 /** Prefisso del gruppo S per le tabelle dello strumento di migrazione nate dopo la 165. */

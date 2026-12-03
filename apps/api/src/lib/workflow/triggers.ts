@@ -4,7 +4,8 @@
  */
 
 import { sql } from '../../db';
-import { executeWorkflow } from './engine';
+import { executeWorkflow, WORKFLOW_EVENT_JOB } from './engine';
+import { recordJobRun } from '../jobs/report';
 import { logger } from '../logger';
 
 const log = logger.child({ scope: 'workflow-triggers' });
@@ -23,9 +24,12 @@ export async function fireEvent(eventType: string, eventData: any = {}) {
 
     for (const wf of workflows) {
       log.info(`Firing event "${eventType}" → workflow ${wf.id}`);
-      // Execute asynchronously (don't block the event)
-      executeWorkflow(wf.id, { event_type: eventType, ...eventData })
-        .catch((err) => log.error({ err }, `Error executing ${wf.id}`));
+      // Execute asynchronously (don't block the event). Ogni esecuzione è un
+      // run del job workflow-eventi (job_runs): l'engine ne segnala il fallimento.
+      void recordJobRun(WORKFLOW_EVENT_JOB, () => executeWorkflow(wf.id, { event_type: eventType, ...eventData }), { trigger: 'event' })
+        .then((outcome) => {
+          if (outcome.thrown) log.error({ err: outcome.error }, `Error executing ${wf.id}`);
+        });
     }
 
     return workflows.length;

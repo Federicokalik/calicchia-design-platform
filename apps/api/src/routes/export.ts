@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { withoutCustomerInternals } from '../lib/customers/embed';
 
 export const exportRoutes = new Hono();
 
@@ -19,7 +20,8 @@ exportRoutes.get('/customers', async (c) => {
   const format = c.req.query('format') || 'csv';
   const customers = await sql`SELECT * FROM customers ORDER BY created_at DESC`;
 
-  if (format === 'json') return c.json({ customers });
+  // Righe intere ma senza hash del codice del portale né search_vector.
+  if (format === 'json') return c.json({ customers: customers.map((row) => withoutCustomerInternals(row)) });
 
   const headers = ['id', 'contact_name', 'email', 'company_name', 'phone', 'status', 'total_revenue', 'created_at'];
   return new Response(toCsv(customers as Record<string, unknown>[], headers), {
@@ -70,7 +72,8 @@ exportRoutes.get('/collaborators', async (c) => {
   const format = c.req.query('format') || 'csv';
   const collaborators = await sql`SELECT * FROM collaborators ORDER BY created_at DESC`;
 
-  if (format === 'json') return c.json({ collaborators });
+  // Come i clienti: l'hash bcrypt del codice del portale non esce dall'API.
+  if (format === 'json') return c.json({ collaborators: collaborators.map(({ portal_access_code_hash: _h, ...row }) => row) });
 
   const headers = ['id', 'contact_name', 'email', 'company_name', 'phone', 'status', 'total_revenue', 'created_at'];
   return new Response(toCsv(collaborators as Record<string, unknown>[], headers), {

@@ -26,6 +26,7 @@
  */
 import { sql } from '../db';
 import { enqueueExpiredProjectionRewrites, purgeMigrationArtifacts } from '../lib/calendar/gdpr';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'data-retention' });
@@ -37,6 +38,7 @@ async function isolated(step: string, fn: () => Promise<unknown>): Promise<void>
     log.info({ result }, step);
   } catch (err) {
     log.error({ err: err instanceof Error ? err.message : String(err), step }, `${step}: passo della retention non riuscito`);
+    reportJobProblem('data-retention', `${step}: passo della retention non riuscito: ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 

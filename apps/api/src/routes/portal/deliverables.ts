@@ -55,16 +55,15 @@ deliverableRoutes.post('/deliverables/:id/approve', portalClientAuth, async (c) 
     `;
   });
 
-  // Send Telegram notification (audit B-026: log failures instead of silence)
-  try {
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Deliverable approvato',
-      `Progetto: ${projectName}\nDeliverable: ${deliverableTitle}${comment ? '\nCommento: ' + comment : ''}`
-    );
-  } catch (err) {
-    log.warn({ err, deliverableTitle }, 'telegram notify failed (approval)');
-  }
+  const { notify } = await import('../../lib/notify');
+  await notify('deliverable.reviewed', {
+    title: `Consegna approvata: ${deliverableTitle}`,
+    body: `Progetto: ${projectName}${comment ? '\nCommento: ' + comment : ''}`,
+    severity: 'success',
+    entity: { type: 'project', id: projectId },
+    url: `/progetti/${projectId}?tab=consegne`,
+    metadata: { deliverable_id: deliverableId, outcome: 'approved' },
+  });
 
   return c.json({ ok: true, status: 'approved' });
 });
@@ -129,16 +128,15 @@ deliverableRoutes.post('/deliverables/:id/reject', portalClientAuth, async (c) =
     `;
   });
 
-  // Send Telegram notification (audit B-026)
-  try {
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Modifiche richieste',
-      `Progetto: ${projectName}\nDeliverable: ${deliverableTitle}\nCommento: ${comment}`
-    );
-  } catch (err) {
-    log.warn({ err, deliverableTitle }, 'telegram notify failed (revisions)');
-  }
+  const { notify } = await import('../../lib/notify');
+  await notify('deliverable.reviewed', {
+    title: `Modifiche richieste: ${deliverableTitle}`,
+    body: `Progetto: ${projectName}\nCommento: ${comment}`,
+    severity: 'warning',
+    entity: { type: 'project', id: projectId },
+    url: `/progetti/${projectId}?tab=consegne`,
+    metadata: { deliverable_id: deliverableId, outcome: 'revision_requested' },
+  });
 
   return c.json({ ok: true, status: 'revision_requested' });
 });

@@ -142,6 +142,14 @@ const server = serve({
 // Start cron jobs
 startCronEngine();
 
+// Job non riusciti → campanella + Telegram (lib/notify/job-failures.ts).
+{
+  const { listCronJobs } = await import('./cron');
+  const { registerJobFailureNotifications } = await import('./lib/notify/job-failures');
+  const labels = new Map(listCronJobs().map((j) => [j.name, j.label]));
+  registerJobFailureNotifications((name) => labels.get(name));
+}
+
 // Control-plane di Radicale (F1, docs/calendar-radicale/contracts/control-plane.md):
 // policy.json derivata da calendar_backend_state e heartbeat.json ogni 30 s sul
 // volume caldes_control. Attivo solo se il volume è montato (CALDES_CONTROL_PLANE);

@@ -12,6 +12,7 @@
 
 import { isWhatsAppConfigured, getWhatsAppStatus } from '../lib/whatsapp';
 import { notifyTelegram } from '../lib/telegram';
+import { reportJobProblem, reportJobWarning } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'whatsapp-watchdog' });
@@ -49,6 +50,12 @@ export async function runWhatsAppWatchdog(): Promise<void> {
 
   consecutiveFailures++;
   log.warn({ consecutiveFailures, detail }, 'GOWA check failed');
+  // Stessa soglia anti-flap dell'alert: il run è fallito finché GOWA resta giù.
+  if (consecutiveFailures >= FAILURES_BEFORE_ALERT) {
+    reportJobProblem('whatsapp-watchdog', `WhatsApp (GOWA) non disponibile: ${detail || 'sessione non disponibile'}`, { consecutive_checks: consecutiveFailures });
+  } else {
+    reportJobWarning('whatsapp-watchdog', `Controllo GOWA non riuscito: ${detail || 'sessione non disponibile'}`);
+  }
 
   if (consecutiveFailures === FAILURES_BEFORE_ALERT && lastKnownUp !== false) {
     notifyTelegram('🔴 WhatsApp (GOWA) DOWN', `${detail || 'sessione non disponibile'}\nGli invii WhatsApp (preventivi, chat, marketing) falliranno finché non torna su.`)

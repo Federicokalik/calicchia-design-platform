@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -92,7 +92,11 @@ function ClienteDetailPage() {
   const { data: uploadsData } = useClientUploads({ customerId: id });
 
   // Fetch portal preview (lazy: only when tab opens)
-  const [portalTabActive, setPortalTabActive] = useState(false);
+  // Tab nell'URL (?tab=): i link delle notifiche (es. ?tab=files) aprono la
+  // tab giusta e il ricaricamento la mantiene.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'overview';
+  const portalTabActive = activeTab === 'portal-preview';
   const { data: portalPreviewData, isLoading: portalPreviewLoading } = useQuery<{
     customer: { id: string; email: string | null; contact_name: string | null; company_name: string | null };
     projects: Array<{
@@ -406,9 +410,15 @@ function ClienteDetailPage() {
 
       {/* Tabs */}
       <Tabs
-        defaultValue="overview"
+        value={activeTab}
         className="space-y-4"
-        onValueChange={(v) => setPortalTabActive(v === 'portal-preview')}
+        onValueChange={(v) =>
+          setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', v);
+            return next;
+          }, { replace: true })
+        }
       >
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>

@@ -128,15 +128,15 @@ campaignRoutes.post('/campaigns/assets/:id/approve', portalClientAuth, async (c)
     }
   });
 
-  try {
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Asset campagna approvato',
-      `Campagna: ${campaignName}\nAsset: ${assetName}${comment ? '\nCommento: ' + comment : ''}`
-    );
-  } catch (err) {
-    log.warn({ err, assetName }, 'telegram notify failed (campaign approval)');
-  }
+  const { notify } = await import('../../lib/notify');
+  await notify('campaign_asset.reviewed', {
+    title: `Materiale approvato: ${assetName}`,
+    body: `Campagna: ${campaignName}${comment ? '\nCommento: ' + comment : ''}`,
+    severity: 'success',
+    entity: { type: 'marketing_campaign', id: String(asset!.campaign_id) },
+    url: `/marketing/campagne/${asset!.campaign_id}`,
+    metadata: { asset_id: assetId, outcome: 'approved' },
+  });
 
   return c.json({ ok: true, status: 'approved' });
 });
@@ -178,15 +178,15 @@ campaignRoutes.post('/campaigns/assets/:id/reject', portalClientAuth, async (c) 
     }
   });
 
-  try {
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Modifiche richieste (asset campagna)',
-      `Campagna: ${campaignName}\nAsset: ${assetName}\nCommento: ${comment}`
-    );
-  } catch (err) {
-    log.warn({ err, assetName }, 'telegram notify failed (campaign revisions)');
-  }
+  const { notify } = await import('../../lib/notify');
+  await notify('campaign_asset.reviewed', {
+    title: `Modifiche richieste: ${assetName}`,
+    body: `Campagna: ${campaignName}\nCommento: ${comment}`,
+    severity: 'warning',
+    entity: { type: 'marketing_campaign', id: String(asset!.campaign_id) },
+    url: `/marketing/campagne/${asset!.campaign_id}`,
+    metadata: { asset_id: assetId, outcome: 'revision_requested' },
+  });
 
   return c.json({ ok: true, status: 'revision_requested' });
 });

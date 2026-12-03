@@ -14,6 +14,7 @@
 import { sql, sqlv } from '../db';
 import { sendEmail } from '../lib/email';
 import { logger } from '../lib/logger';
+import { reportJobProblem } from '../lib/jobs/report';
 import { billingRecipients } from '../lib/customer-recipients';
 
 const log = logger.child({ scope: 'dunning' });
@@ -93,6 +94,16 @@ export async function runDunningEngine(): Promise<void> {
           WHERE id = ${row.id}
         `;
         await writeAudit('SUSPEND', row);
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('subscription.suspended', {
+            title: `Abbonamento sospeso: ${row.name}`,
+            body: `${daysLate} giorni di ritardo · ${row.customer_email ?? ''}`.trim(),
+            entity: { type: 'subscription', id: String(row.id) },
+            url: '/fatturazione?tab=subscriptions',
+            dedupeKey: `subscription:${row.id}:suspended:${new Date().toISOString().slice(0, 7)}`,
+          });
+        }
 
         const to = billingRecipients({ email: row.customer_email, billing_emails: row.billing_emails });
         if (to.length) {
@@ -101,7 +112,14 @@ export async function runDunningEngine(): Promise<void> {
             subject: `Sospensione abbonamento "${row.name}" - ritardo pagamento`,
             html: renderSuspendHtml(row, daysLate),
             transport: 'critical',
-          }).catch((err: unknown) => log.error({ err }, 'suspend mail error'));
+          })
+            .then((res) => {
+              if (!res.success) reportJobProblem('dunning-engine', `Email di sospensione non inviata per "${row.name}": ${res.error ?? 'errore sconosciuto'}`, { subscription_id: row.id });
+            })
+            .catch((err: unknown) => {
+              log.error({ err }, 'suspend mail error');
+              reportJobProblem('dunning-engine', `Email di sospensione non inviata per "${row.name}": ${err instanceof Error ? err.message : String(err)}`, { subscription_id: row.id });
+            });
         }
       }
       continue;
@@ -121,6 +139,10 @@ export async function runDunningEngine(): Promise<void> {
           return { success: false };
         });
 
+        if (!sent.success) {
+          // Non segnato come trattato: il promemoria di oggi non è partito (non si ritenta da solo).
+          reportJobProblem('dunning-engine', `Promemoria di pagamento non inviato per "${row.name}" (${daysLate} giorni di ritardo)`, { subscription_id: row.id });
+        }
         if (sent.success) {
           await sql`
             UPDATE subscriptions
