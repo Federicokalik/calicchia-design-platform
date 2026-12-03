@@ -26,7 +26,7 @@ export function AppLayout() {
     <AiEntityContextProvider>
     <AiPanelProvider>
     <TooltipProvider>
-      <div className="min-h-screen bg-muted/40">
+      <div className="min-h-screen bg-background">
         <Sidebar
           collapsed={sidebar.collapsed}
           onToggle={sidebar.toggle}

@@ -198,13 +198,19 @@ function NavItemLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
         cn(
           // min-h-11 guarantees 44px touch target on mobile (lg+ shrinks via
           // override below). Below lg we keep desktop density but compliant.
-          'flex items-center transition-all duration-150 min-h-11 lg:min-h-0',
+          // Pattern di PortalNav: voce squadrata, tick d'accento a sinistra
+          // sull'attiva (.nav-item-active), hover neutro. Outline di focus
+          // interno così il contenitore scrollabile non lo taglia.
+          'flex items-center transition-colors duration-150 min-h-11 lg:min-h-0 focus-visible:outline-offset-[-2px]',
           collapsed
-            ? 'justify-center rounded-md p-1.5 lg:p-1.5'
-            : 'gap-3 rounded-md px-3 py-2.5 lg:py-2 text-sm',
+            ? 'justify-center rounded-sm p-1.5 lg:p-1.5'
+            : 'gap-3 border-l-2 px-3 py-2.5 lg:py-1.5 text-sm',
           isActive
-            ? collapsed ? 'bg-primary/15 text-primary' : 'nav-item-active'
-            : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground font-normal'
+            ? collapsed ? 'bg-primary/15 text-foreground' : 'nav-item-active'
+            : cn(
+                'text-muted-foreground hover:bg-muted hover:text-foreground font-normal',
+                !collapsed && 'border-transparent'
+              )
         )
       }
     >
@@ -238,11 +244,11 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
         {navigation.map((group, i) => (
           <div key={i} className={collapsed ? 'w-full flex flex-col items-center' : ''}>
             {group.labelKey && !collapsed && (
-              <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/50">
+              <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
                 {t(group.labelKey)}
               </p>
             )}
-            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-1')}>
+            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
               {group.items.map((item) => (
                 <NavItemLink key={item.path} item={item} collapsed={collapsed} />
               ))}
@@ -252,11 +258,11 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
 
         <div className={collapsed ? 'w-full flex flex-col items-center' : ''}>
           {!collapsed && (
-            <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/50">
+            <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
               {t('nav.secondBrain')}
             </p>
           )}
-          <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-1')}>
+          <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
             {brainItems.map((item) => (
               <NavItemLink key={item.path} item={item} collapsed={collapsed} />
             ))}
@@ -266,11 +272,11 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
         {bottomNavigation.map((group, i) => (
           <div key={`b${i}`} className={collapsed ? 'w-full flex flex-col items-center' : ''}>
             {group.labelKey && !collapsed && (
-              <p className="mb-1.5 px-3 text-[10px] font-semibold uppercase tracking-[0.08em] text-muted-foreground/50">
+              <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
                 {t(group.labelKey)}
               </p>
             )}
-            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-1')}>
+            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
               {group.items.map((item) => (
                 <NavItemLink key={item.path} item={item} collapsed={collapsed} />
               ))}
@@ -279,7 +285,7 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
         ))}
       </nav>
 
-      <div className={cn('border-t border-foreground/5 flex', collapsed ? 'py-1.5 justify-center' : 'p-3')}>
+      <div className={cn('border-t border-border flex flex-col', collapsed ? 'py-1.5 items-center' : 'p-3')}>
         <NavItemLink item={settingsItem} collapsed={collapsed} />
       </div>
     </div>

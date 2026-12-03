@@ -44,7 +44,7 @@ export function Logo({ collapsed = false, className = '' }: LogoProps) {
       viewBox={collapsed ? VIEWBOX_COLLAPSED : VIEWBOX_FULL}
       xmlns="http://www.w3.org/2000/svg"
       role="img"
-      aria-label="Federico Calicchia"
+      aria-label="Calicchia Design"
       preserveAspectRatio="xMinYMid meet"
     >
       {!collapsed && (

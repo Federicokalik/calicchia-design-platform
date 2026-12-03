@@ -36,7 +36,7 @@ export function FloatingActionMenu({ actions, x, y, onClose }: FloatingActionMen
   return (
     <div
       role="menu"
-      className="fixed z-[var(--z-popper)] min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-md"
+      className="fixed z-[var(--z-popper)] min-w-[10rem] overflow-hidden rounded-md border bg-popover p-1 text-popover-foreground shadow-elevated"
       style={{ left: x, top: y }}
       onClick={(e) => e.stopPropagation()}
       onContextMenu={(e) => { e.preventDefault(); onClose(); }}

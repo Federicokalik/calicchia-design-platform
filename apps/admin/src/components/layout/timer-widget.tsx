@@ -141,7 +141,7 @@ export function TimerWidget() {
         >
           {active ? (
             <>
-              <Square className="h-3 w-3 fill-current text-red-500" />
+              <Square className="h-3 w-3 fill-current text-status-danger" />
               <span className="text-xs tabular-nums">{elapsed}</span>
             </>
           ) : (
@@ -153,7 +153,7 @@ export function TimerWidget() {
         {active ? (
           <div className="space-y-3">
             <div>
-              <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                 Timer in corso
               </p>
               <p className="text-3xl font-mono tabular-nums mt-1">{elapsed}</p>
@@ -179,7 +179,7 @@ export function TimerWidget() {
           </div>
         ) : (
           <div className="space-y-3">
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+            <p className="text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
               Avvia timer
             </p>
             <div className="space-y-1">

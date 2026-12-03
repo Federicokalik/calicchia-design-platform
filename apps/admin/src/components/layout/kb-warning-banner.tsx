@@ -56,7 +56,7 @@ export function KbWarningBanner() {
   if (!empty && data.snoozed_until) return null;
 
   return (
-    <div className="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
+    <div className="mt-2 mb-3 rounded-sm border border-status-warning/40 bg-status-warning-soft px-4 py-2 text-sm text-status-warning-foreground">
       <div className="flex items-center gap-2 flex-wrap">
         <AlertTriangle className="h-4 w-4 shrink-0" />
         <span>
@@ -79,7 +79,7 @@ export function KbWarningBanner() {
               onClick={() => snooze.mutate()}
               disabled={snooze.isPending}
               title="Nascondi per 7 giorni"
-              className="inline-flex items-center justify-center min-h-11 lg:min-h-0 rounded p-1 hover:bg-amber-100 disabled:opacity-50"
+              className="inline-flex items-center justify-center min-h-11 lg:min-h-0 rounded-sm p-1 hover:bg-status-warning/15 disabled:opacity-50"
             >
               <X className="h-4 w-4" />
             </button>
