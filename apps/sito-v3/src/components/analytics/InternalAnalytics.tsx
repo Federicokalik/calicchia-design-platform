@@ -89,7 +89,7 @@ export function InternalAnalytics() {
   const [analyticsAllowed, setAnalyticsAllowed] = useState(false);
 
   // Subscribe to consent changes. Initial read happens in the same effect
-  // because hasConsent() touches document.cookie and must run client-side.
+  // because hasConsent() reads the consent cookie and must run client-side.
   useEffect(() => {
     installCookieConsentGlobals();
     setAnalyticsAllowed(hasConsent('analytics'));

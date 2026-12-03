@@ -5,10 +5,14 @@
  *
  * Same cookieless invariants as InternalAnalytics.tsx.
  * Listens for document-level click events; doesn't intercept navigation.
+ *
+ * Solo con il consenso analytics, come le pageview e trackEvent: l'API lega
+ * ogni click a session_id/visit_id derivati da IP e user agent (audit A-022).
  */
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { hasConsent } from '@/lib/cookie-consent';
 
 const TRACK_URL = (() => {
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -65,6 +69,8 @@ export function OutboundLinkTracker() {
 
   useEffect(() => {
     const handler = (e: MouseEvent) => {
+      // Consenso letto al click: segue anche un cambio di scelta a metà visita.
+      if (!hasConsent('analytics')) return;
       // Walk up the DOM to find the closest anchor element.
       let el = e.target as HTMLElement | null;
       while (el && el !== document.body) {
