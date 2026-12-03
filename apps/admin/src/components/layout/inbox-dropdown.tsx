@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
-import { Bell, AlertCircle, FileSignature, Receipt, UserPlus, Calendar } from 'lucide-react';
+import { Bell, ListTodo, AlertCircle, FileSignature, Receipt, UserPlus, Calendar } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
@@ -120,14 +120,15 @@ export function InboxDropdown() {
           variant="ghost"
           size="icon"
           className="h-8 w-8 relative"
-          aria-label="Inbox"
+          aria-label={total ? `Da fare, ${total} elementi` : 'Da fare'}
+          title="Da fare: task, preventivi, fatture e lead in attesa"
         >
-          <Bell className="h-4 w-4" />
+          <ListTodo className="h-4 w-4" />
           {total > 0 && (
             <span className={cn(
-              // Contatore = unico accento della topbar: arancio con testo ink (7,2:1).
+              // Neutro: l'accento della topbar è riservato alle notifiche non lette.
               'absolute -top-0.5 -right-0.5 min-w-[16px] h-4 rounded-sm px-1 flex items-center justify-center text-[10px] font-semibold tabular-nums',
-              total > 0 && 'bg-primary text-primary-foreground'
+              'bg-muted text-foreground border border-border'
             )}>
               {total > 99 ? '99+' : total}
             </span>
@@ -136,8 +137,8 @@ export function InboxDropdown() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0 max-h-[70vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <h3 className="font-display text-sm font-medium">Inbox</h3>
-          <span className="text-xs text-muted-foreground">{total} item{total === 1 ? '' : 's'}</span>
+          <h3 className="font-display text-sm font-medium">Da fare</h3>
+          <span className="text-xs text-muted-foreground">{total} {total === 1 ? 'elemento' : 'elementi'}</span>
         </div>
         <div className="flex-1 overflow-auto">
           {sections.length === 0 ? (

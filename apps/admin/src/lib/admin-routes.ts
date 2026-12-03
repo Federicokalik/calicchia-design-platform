@@ -8,6 +8,7 @@ interface LocalizedRoute {
 const ROUTES: LocalizedRoute[] = [
   { it: '/', en: '/' },
   { it: '/oggi', en: '/today' },
+  { it: '/notifiche', en: '/notifications' },
   { it: '/posta', en: '/mail' },
   { it: '/pipeline', en: '/pipeline' },
   { it: '/clienti/:id', en: '/clients/:id' },
