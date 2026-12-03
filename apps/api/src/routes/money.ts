@@ -134,13 +134,17 @@ money.get('/payments/:id', async (c) => {
   if (!UUID.safeParse(id).success) return c.json({ error: 'id non valido' }, 400);
   const payment = await getPayment(id);
   if (!payment) return c.json({ error: 'Incasso non trovato' }, 404);
+  const [names] = await sql`
+    SELECT (SELECT COALESCE(company_name, contact_name) FROM customers WHERE id = ${payment.customer_id}) AS customer_name,
+           (SELECT name FROM client_projects WHERE id = ${payment.project_id}) AS project_name
+  `;
   const allocations = await sql`
     SELECT a.receivable_id, a.amount_cents, a.created_at, r.description, r.amount_cents AS receivable_amount_cents, r.due_on
     FROM payment_allocations a JOIN receivables r ON r.id = a.receivable_id
     WHERE a.payment_id = ${id} ORDER BY a.created_at
   `;
   return c.json({
-    payment,
+    payment: { ...payment, customer_name: names?.customer_name ?? null, project_name: names?.project_name ?? null },
     allocations: allocations.map((a) => ({
       ...a,
       amount_cents: Number(a.amount_cents),
@@ -194,8 +198,12 @@ money.post('/payments/:id/refund', async (c) => {
   if (payment.source === 'payment_link' || payment.source === 'stripe' || payment.source === 'paypal') {
     return c.json({ error: 'Rimborso di un pagamento online: si fa dal link di pagamento, che lo esegue anche sul provider' }, 409);
   }
-  const updated = await refundPayment({ paymentId: id }, data.amount_cents, { reason: data.reason ?? null });
-  return c.json({ payment: updated });
+  try {
+    const updated = await refundPayment({ paymentId: id }, data.amount_cents, { reason: data.reason ?? null });
+    return c.json({ payment: updated });
+  } catch (err) {
+    return fail(c, err);
+  }
 });
 
 money.post('/payments/:id/allocations', async (c) => {
@@ -298,13 +306,23 @@ money.get('/receivables/:id', async (c) => {
   if (!UUID.safeParse(id).success) return c.json({ error: 'id non valido' }, 400);
   const receivable = await getReceivable(id);
   if (!receivable) return c.json({ error: 'Credito non trovato' }, 404);
+  const [names] = await sql`
+    SELECT (SELECT COALESCE(company_name, contact_name) FROM customers WHERE id = ${receivable.customer_id}) AS customer_name,
+           (SELECT name FROM client_projects WHERE id = ${receivable.project_id}) AS project_name,
+           (SELECT number FROM proformas WHERE id = ${receivable.proforma_id}) AS proforma_number
+  `;
   const allocations = await sql`
     SELECT a.payment_id, a.amount_cents, a.created_at, p.received_on, p.method, p.description
     FROM payment_allocations a JOIN payments p ON p.id = a.payment_id
     WHERE a.receivable_id = ${id} ORDER BY p.received_on
   `;
   return c.json({
-    receivable,
+    receivable: {
+      ...receivable,
+      customer_name: names?.customer_name ?? null,
+      project_name: names?.project_name ?? null,
+      proforma_number: names?.proforma_number ?? null,
+    },
     allocations: allocations.map((a) => ({ ...a, amount_cents: Number(a.amount_cents), received_on: romeDate(a.received_on as Date) })),
   });
 });

@@ -146,7 +146,8 @@ describe('recordPayment e crediti', () => {
     await assert.rejects(allocatePayment(pid, rid, 1), LedgerError);
     // Vincolo del database: anche scrivendo direttamente.
     await assert.rejects(
-      sql.begin(async (tx) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tx di postgres-js
+      sql.begin(async (tx: any) => {
         await tx`UPDATE payment_allocations SET amount_cents = 70000 WHERE payment_id = ${pid}`;
       }),
       /oltre/,
@@ -169,6 +170,29 @@ describe('recordPayment e crediti', () => {
     await voidPayment(res.payment.id, 'registrato due volte');
     const after = await collectedSummary({ from: `${YEAR}-06-01`, to: `${YEAR}-06-01` }, { customerId: customer.id });
     assert.equal(before.total_cents - after.total_cents, 1_000);
+  });
+});
+
+describe('controlli sugli incassi', () => {
+  test('un incasso annullato non si rimborsa; il progetto deve essere del cliente', async () => {
+    const [a, b] = [await crm.customer(), await crm.customer()];
+    const projectOfB = await project(b.id);
+    const res = await api.post('/api/money/payments', {
+      auth: 'admin',
+      body: { amount_cents: 5_000, received_on: `${YEAR}-07-01`, method: 'cash', customer_id: a.id, description: `${marker} controlli` },
+    });
+    const id = res.json.payment.id as string;
+
+    const wrongProject = await api.patch(`/api/money/payments/${id}`, { auth: 'admin', body: { project_id: projectOfB } });
+    assert.equal(wrongProject.status, 422, wrongProject.text);
+
+    await voidPayment(id, 'errore di prova');
+    const refund = await api.post(`/api/money/payments/${id}/refund`, { auth: 'admin', body: { amount_cents: 1_000 } });
+    assert.equal(refund.status, 409, refund.text);
+
+    const detail = await api.get(`/api/money/payments/${id}`, { auth: 'admin' });
+    assert.equal(detail.status, 200);
+    assert.ok(detail.json.payment.customer_name, 'nome del cliente nel dettaglio');
   });
 });
 

@@ -398,6 +398,7 @@ export async function refundPayment(
       : await tx`SELECT id FROM payments WHERE provider = ${locator.provider} AND provider_ref = ${locator.providerRef} FOR UPDATE`;
     if (!row) return null;
     const payment = (await getPayment(row.id, tx))!;
+    if (payment.voided_at) throw new LedgerError('Incasso annullato: non si rimborsa', 409);
     const refunds = Array.isArray(payment.metadata?.refunds) ? payment.metadata.refunds as Array<{ ref?: string | null }> : [];
     if (opts.refundRef && refunds.some((r) => r.ref === opts.refundRef)) return payment;
     const cents = Math.min(Math.round(refundCents), payment.amount_cents - payment.refunded_cents);
@@ -451,9 +452,19 @@ export async function updatePayment(paymentId: string, patch: {
     if (patch.customer_id !== undefined && payment.allocated_cents > 0 && patch.customer_id !== payment.customer_id) {
       throw new LedgerError('Togli prima gli abbinamenti: l\'incasso paga crediti di questo cliente', 409);
     }
+    const nextCustomer = patch.customer_id !== undefined ? patch.customer_id : payment.customer_id;
+    const nextProject = patch.project_id !== undefined ? patch.project_id : payment.project_id;
+    if (nextProject) {
+      const projectCustomer = await customerForProject(nextProject, tx);
+      if (nextCustomer && projectCustomer && projectCustomer !== nextCustomer) {
+        throw new LedgerError('Il progetto è di un altro cliente', 422);
+      }
+    }
     const set: Record<string, unknown> = { updated_at: new Date() };
     if (patch.customer_id !== undefined) set.customer_id = patch.customer_id;
     if (patch.project_id !== undefined) set.project_id = patch.project_id;
+    // Progetto senza cliente indicato: il cliente è quello del progetto.
+    if (nextProject && !nextCustomer) set.customer_id = await customerForProject(nextProject, tx);
     if (patch.description !== undefined) set.description = patch.description;
     if (patch.notes !== undefined) set.notes = patch.notes;
     if (patch.received_on !== undefined) set.received_on = romeDate(patch.received_on);
@@ -570,8 +581,11 @@ export async function cancelReceivable(id: string, reason: string): Promise<Rece
 export async function suggestReceivables(opts: { customerId?: string | null; projectId?: string | null; amountCents?: number | null; limit?: number }) {
   const limit = Math.min(Math.max(opts.limit ?? 10, 1), 50);
   const rows = await sql`
-    SELECT r.*, b.allocated_cents, b.outstanding_cents, b.status
+    SELECT r.*, b.allocated_cents, b.outstanding_cents, b.status,
+           COALESCE(c.company_name, c.contact_name) AS customer_name, cp.name AS project_name
     FROM receivables r JOIN receivable_balances b ON b.receivable_id = r.id
+    LEFT JOIN customers c ON c.id = r.customer_id
+    LEFT JOIN client_projects cp ON cp.id = r.project_id
     WHERE b.status IN ('open', 'partial', 'overdue')
       AND (
         ${opts.customerId ?? null}::uuid IS NULL AND ${opts.projectId ?? null}::uuid IS NULL
@@ -584,7 +598,7 @@ export async function suggestReceivables(opts: { customerId?: string | null; pro
       r.created_at
     LIMIT ${limit}
   `;
-  return rows.map(mapReceivable);
+  return rows.map((r) => ({ ...mapReceivable(r), customer_name: (r.customer_name as string) ?? null, project_name: (r.project_name as string) ?? null }));
 }
 
 export { mapPayment, mapReceivable, log as ledgerLog };
