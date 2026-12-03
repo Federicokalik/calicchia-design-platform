@@ -105,7 +105,16 @@ export default function BlogPage() {
       <Button
         variant="outline"
         size="sm"
-        onClick={() => generateRandomMutation.mutate()}
+        onClick={async () => {
+          // Un clic generava (e con la pubblicazione automatica pubblicava) un
+          // articolo AI senza alcuna conferma.
+          const ok = await confirm({
+            title: 'Generare un articolo con l’AI?',
+            description: 'Viene scelto un argomento e scritto un articolo. Se nella configurazione del generatore è attiva la pubblicazione automatica, l’articolo va subito online.',
+            confirmText: 'Genera',
+          });
+          if (ok) generateRandomMutation.mutate();
+        }}
         disabled={generateRandomMutation.isPending}
       >
         {generateRandomMutation.isPending ? (

@@ -33,7 +33,9 @@ const VIEW_ICONS: Record<ViewMode, typeof GanttIcon> = {
   list: List,
 };
 
-const KANBAN_COLUMNS: ProjectStatus[] = ['draft', 'proposal', 'approved', 'in_progress', 'review', 'completed'];
+// Tutti gli stati: prima on_hold e cancelled non avevano colonna e quei progetti
+// sparivano dalla board.
+const KANBAN_COLUMNS: ProjectStatus[] = ['draft', 'proposal', 'approved', 'in_progress', 'review', 'on_hold', 'completed', 'cancelled'];
 
 export default function ProgettiPage() {
   const navigate = useNavigate();

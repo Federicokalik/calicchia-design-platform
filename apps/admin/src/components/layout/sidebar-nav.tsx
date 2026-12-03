@@ -1,4 +1,5 @@
-import { NavLink } from 'react-router-dom';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { NavLink, useLocation } from 'react-router-dom';
 import {
   LayoutDashboard,
   Sun,
@@ -43,6 +44,7 @@ import {
   Filter,
   Send,
   FileCode,
+  ChevronRight,
   type LucideIcon,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -233,57 +235,140 @@ function NavItemLink({ item, collapsed }: { item: NavItem; collapsed: boolean })
   return linkContent;
 }
 
+const COLLAPSED_GROUPS_KEY = 'admin.sidebar.collapsed-groups';
+
+function readCollapsedGroups(): Record<string, boolean> {
+  try {
+    const raw = window.localStorage.getItem(COLLAPSED_GROUPS_KEY);
+    return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeCollapsedGroups(value: Record<string, boolean>): void {
+  try {
+    window.localStorage.setItem(COLLAPSED_GROUPS_KEY, JSON.stringify(value));
+  } catch {
+    /* storage non disponibile (finestra privata): la scelta vale per la sessione */
+  }
+}
+
+/**
+ * Prima la sidebar mostrava 47 voci in un'area scrollabile senza indicatori:
+ * a 900px di altezza se ne vedevano 14 e il menu sembrava finire a
+ * "Calendario" (Finanze, Contenuti, Marketing, Privacy… restavano invisibili),
+ * e sulle pagine in fondo la voce attiva era fuori vista.
+ *  - Gruppi comprimibili: di default è aperto solo quello della pagina
+ *    corrente (più il gruppo senza titolo in cima), così tutte le sezioni sono
+ *    visibili; la scelta dell'utente resta salvata in localStorage.
+ *  - La voce attiva viene portata in vista a ogni cambio di pagina.
+ *  - Una sfumatura in fondo segnala che c'è altro da scorrere.
+ */
 export function SidebarNav({ collapsed }: { collapsed: boolean }) {
   const { t } = useI18n();
+  const location = useLocation();
+  const localizedPath = useLocalizedPath();
+  const navRef = useRef<HTMLElement>(null);
+  const [userToggles, setUserToggles] = useState<Record<string, boolean>>(() => readCollapsedGroups());
+  const [canScrollDown, setCanScrollDown] = useState(false);
+
+  const groups = useMemo<NavGroup[]>(
+    () => [...navigation, { labelKey: 'nav.secondBrain', items: brainItems }, ...bottomNavigation],
+    [],
+  );
+
+  const isItemActive = (item: NavItem) => {
+    const to = localizedPath(item.path);
+    if (item.end || to === '/') return location.pathname === to;
+    return location.pathname === to || location.pathname.startsWith(`${to}/`);
+  };
+  const activeGroupKey = groups.find((g) => g.items.some(isItemActive))?.labelKey ?? null;
+
+  const isGroupOpen = (group: NavGroup) => {
+    if (!group.labelKey) return true;
+    if (group.labelKey in userToggles) return !userToggles[group.labelKey];
+    return group.labelKey === activeGroupKey;
+  };
+
+  const toggleGroup = (group: NavGroup) => {
+    if (!group.labelKey) return;
+    const next = { ...userToggles, [group.labelKey]: isGroupOpen(group) };
+    setUserToggles(next);
+    writeCollapsedGroups(next);
+  };
+
+  const updateScrollHint = () => {
+    const el = navRef.current;
+    if (!el) return;
+    setCanScrollDown(el.scrollHeight - el.scrollTop - el.clientHeight > 8);
+  };
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el) return;
+    const active = el.querySelector<HTMLElement>('.nav-item-active, [aria-current="page"]');
+    active?.scrollIntoView({ block: 'nearest' });
+    updateScrollHint();
+  }, [location.pathname, collapsed, userToggles]);
+
+  useEffect(() => {
+    const el = navRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => updateScrollHint());
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="flex h-full flex-col">
-      <nav className={cn(
-        'flex-1 overflow-y-auto scrollbar-auto',
-        collapsed ? 'py-1.5 flex flex-col items-center space-y-0.5' : 'p-3 space-y-5'
-      )}>
-        {navigation.map((group, i) => (
-          <div key={i} className={collapsed ? 'w-full flex flex-col items-center' : ''}>
-            {group.labelKey && !collapsed && (
-              <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                {t(group.labelKey)}
-              </p>
-            )}
-            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
-              {group.items.map((item) => (
-                <NavItemLink key={item.path} item={item} collapsed={collapsed} />
-              ))}
-            </div>
-          </div>
-        ))}
-
-        <div className={collapsed ? 'w-full flex flex-col items-center' : ''}>
-          {!collapsed && (
-            <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-              {t('nav.secondBrain')}
-            </p>
+    <div className="flex h-full min-h-0 flex-col">
+      <div className="relative min-h-0 flex-1">
+        <nav
+          ref={navRef}
+          onScroll={updateScrollHint}
+          className={cn(
+            'h-full overflow-y-auto scrollbar-auto',
+            collapsed ? 'py-1.5 flex flex-col items-center space-y-0.5' : 'p-3 space-y-3'
           )}
-          <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
-            {brainItems.map((item) => (
-              <NavItemLink key={item.path} item={item} collapsed={collapsed} />
-            ))}
-          </div>
-        </div>
-
-        {bottomNavigation.map((group, i) => (
-          <div key={`b${i}`} className={collapsed ? 'w-full flex flex-col items-center' : ''}>
-            {group.labelKey && !collapsed && (
-              <p className="mb-1.5 px-3 text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground">
-                {t(group.labelKey)}
-              </p>
-            )}
-            <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
-              {group.items.map((item) => (
-                <NavItemLink key={item.path} item={item} collapsed={collapsed} />
-              ))}
-            </div>
-          </div>
-        ))}
-      </nav>
+        >
+          {groups.map((group, i) => {
+            const open = collapsed || isGroupOpen(group);
+            const hasActive = group.labelKey !== null && group.labelKey === activeGroupKey;
+            return (
+              <div key={group.labelKey ?? `g${i}`} className={collapsed ? 'w-full flex flex-col items-center' : ''}>
+                {group.labelKey && !collapsed && (
+                  <button
+                    type="button"
+                    onClick={() => toggleGroup(group)}
+                    aria-expanded={open}
+                    className="group/nav-heading mb-1 flex w-full items-center gap-1.5 rounded-sm px-3 py-1 text-left text-[11px] font-medium uppercase tracking-[0.18em] text-muted-foreground hover:text-foreground focus-visible:outline-offset-[-2px]"
+                  >
+                    <ChevronRight
+                      className={cn('h-3 w-3 shrink-0 transition-transform duration-150', open && 'rotate-90')}
+                      aria-hidden
+                    />
+                    <span className="flex-1">{t(group.labelKey)}</span>
+                    {!open && hasActive && <span className="h-1.5 w-1.5 rounded-full bg-primary" aria-label="pagina corrente" />}
+                  </button>
+                )}
+                {open && (
+                  <div className={cn(collapsed ? 'space-y-0.5 flex flex-col items-center' : 'space-y-0.5')}>
+                    {group.items.map((item) => (
+                      <NavItemLink key={item.path} item={item} collapsed={collapsed} />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </nav>
+        {canScrollDown && (
+          <div
+            aria-hidden
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-10 bg-gradient-to-t from-card to-transparent"
+          />
+        )}
+      </div>
 
       <div className={cn('border-t border-border flex flex-col', collapsed ? 'py-1.5 items-center' : 'p-3')}>
         <NavItemLink item={settingsItem} collapsed={collapsed} />

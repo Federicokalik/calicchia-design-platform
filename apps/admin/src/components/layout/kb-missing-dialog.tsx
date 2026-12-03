@@ -37,9 +37,9 @@ interface KbStatusResponse {
 export function KbMissingDialog() {
   const location = useLocation();
   const navigate = useNavigate();
-  const onSettings =
-    location.pathname.startsWith('/impostazioni') ||
-    location.pathname.startsWith('/settings');
+  // Solo nei preventivi (unica funzione che usa la KB): prima il dialog si
+  // apriva da solo all'ingresso in dashboard, sopra il banner con lo stesso avviso.
+  const onSettings = !/^\/(preventivi|quotes)(\/|$)/.test(location.pathname);
 
   const { data } = useQuery<KbStatusResponse>({
     queryKey: ['kb-status'],

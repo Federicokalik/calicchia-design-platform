@@ -11,6 +11,15 @@ import {
   PAYMENT_METHOD_LABELS, PAYMENT_METHOD_COLORS, type PaymentMethod,
 } from '@/types/projects';
 
+/**
+ * Etichette dell'asse Y: "0 €", "360 €", "1,2k €". Prima una regex toglieva
+ * il primo "0" della stringa e "0,36 €k" diventava ",36 €k".
+ */
+function formatAxisEuro(value: number): string {
+  if (Math.abs(value) < 1000) return `${Math.round(value)} €`;
+  return `${(value / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k €`;
+}
+
 export function WidgetRevenue() {
   const { t, intlLocale, formatCurrency } = useI18n();
   const { data } = useQuery({
@@ -74,7 +83,7 @@ export function WidgetRevenue() {
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
             <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} tickFormatter={(v) => formatCurrency(v / 1000).replace(/\s?0([,.]00)?/, '') + 'k'} />
+            <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} tickFormatter={formatAxisEuro} />
             <Tooltip
               contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '8px', fontSize: '12px' }}
               formatter={(value: number) => [formatCurrency(value), t('dashboard.widgets.revenue.title')]}

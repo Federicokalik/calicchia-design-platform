@@ -25,8 +25,10 @@ interface KbHealth {
 export function KbWarningBanner() {
   const location = useLocation();
   const queryClient = useQueryClient();
-  const onSettings = location.pathname.startsWith('/impostazioni') || location.pathname.startsWith('/settings');
-  const onCanvas = /^\/boards\/(sketch|mindmap|mind-maps)\//.test(location.pathname);
+  // La knowledge base serve solo al generatore di preventivi: l'avviso compare
+  // lì e non più su ogni pagina (occupava spazio ovunque e si confondeva con
+  // il tab "Knowledge" del Second Brain).
+  const onQuotes = /^\/(preventivi|quotes)(\/|$)/.test(location.pathname);
 
   const { data } = useQuery<KbHealth>({
     queryKey: ['kb-health'],
@@ -46,7 +48,7 @@ export function KbWarningBanner() {
     onError: (err: Error) => toast.error(err.message || 'Impossibile silenziare l\'avviso'),
   });
 
-  if (onSettings || onCanvas) return null;
+  if (!onQuotes) return null;
   if (!data) return null;
   if (data.status === 'healthy' && data.file_count > 0) return null;
 
