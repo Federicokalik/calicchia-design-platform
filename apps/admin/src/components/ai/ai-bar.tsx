@@ -39,6 +39,7 @@ const CONTEXT_BY_PREFIX: Array<readonly [string, string]> = [
   ['/servizi', 'servizi'],
   ['/domini', 'domini'],
   ['/incassi', 'incassi'],
+  ['/fatture', 'fatture'],
   ['/fatturazione', 'fatturazione'],
   ['/spese', 'spese'],
   ['/tasse', 'tasse'],

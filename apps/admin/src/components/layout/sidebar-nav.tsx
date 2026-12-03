@@ -29,6 +29,7 @@ import {
   Calculator,
   Wallet,
   Banknote,
+  ReceiptText,
   Inbox,
   MailPlus,
   Megaphone,
@@ -115,6 +116,7 @@ const navigation: NavGroup[] = [
     labelKey: 'nav.group.money',
     items: [
       { labelKey: 'nav.income', icon: Banknote, path: '/incassi' },
+      { labelKey: 'nav.einvoices', icon: ReceiptText, path: '/fatture' },
       { labelKey: 'nav.billing', icon: Receipt, path: '/fatturazione' },
       { labelKey: 'nav.expenses', icon: Wallet, path: '/spese' },
       { labelKey: 'nav.taxes', icon: Calculator, path: '/tasse' },

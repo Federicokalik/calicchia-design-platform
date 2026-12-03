@@ -39,6 +39,7 @@ import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
 import { useClientUploads } from '@/hooks/use-client-uploads';
 import { CustomerMoneyPanel } from '@/components/money/customer-money-panel';
 import { fetchCustomerSummary, formatCents } from '@/lib/money';
+import { INVOICE_TIMING_OPTIONS } from '@/lib/einvoices';
 import type { Customer, CustomerNote } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 
@@ -532,6 +533,53 @@ function ClienteDetailPage() {
                   />
                 </div>
               ))}
+              {/* Indirizzo di fatturazione: obbligatorio nella fattura elettronica (fase 4). */}
+              <div className="sm:col-span-2 border-t pt-4">
+                <p className="text-sm font-medium">Indirizzo di fatturazione</p>
+                <p className="text-xs text-muted-foreground">Serve per emettere la fattura elettronica: via, CAP, città e provincia.</p>
+              </div>
+              {([
+                ['street', 'Via e numero civico', 'Via Roma 1', 'sm:col-span-2'],
+                ['postal_code', 'CAP', '00100', ''],
+                ['city', 'Città', 'Roma', ''],
+                ['province', 'Provincia (sigla)', 'RM', ''],
+                ['country', 'Paese (codice)', 'IT', ''],
+              ] as const).map(([field, label, placeholder, span]) => {
+                const current = String((customer.billing_address as Record<string, unknown> | null)?.[field] ?? '');
+                return (
+                  <div key={field} className={`space-y-1.5 ${span}`}>
+                    <Label htmlFor={`customer-address-${field}`}>{label}</Label>
+                    <Input
+                      id={`customer-address-${field}`}
+                      defaultValue={current}
+                      placeholder={placeholder}
+                      maxLength={field === 'province' || field === 'country' ? 2 : undefined}
+                      onBlur={(e) => {
+                        let value = e.target.value.trim();
+                        if (field === 'province' || field === 'country') value = value.toUpperCase();
+                        if (value !== current) updateMutation.mutate({ billing_address: { [field]: value || null } });
+                      }}
+                    />
+                  </div>
+                );
+              })}
+              <div className="space-y-1.5 sm:col-span-2 border-t pt-4">
+                <Label htmlFor="customer-invoice-timing">Fatture elettroniche</Label>
+                <Select
+                  value={customer.invoice_timing ?? 'per_payment'}
+                  onValueChange={(v) => {
+                    if (v !== (customer.invoice_timing ?? 'per_payment')) updateMutation.mutate({ invoice_timing: v as Customer['invoice_timing'] });
+                  }}
+                >
+                  <SelectTrigger id="customer-invoice-timing" className="sm:max-w-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {INVOICE_TIMING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {INVOICE_TIMING_OPTIONS.find((o) => o.value === (customer.invoice_timing ?? 'per_payment'))?.hint}
+                </p>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label>Note generali</Label>

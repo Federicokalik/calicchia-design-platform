@@ -23,6 +23,7 @@ import ProgettoDetailPage from '@/pages/progetti/detail';
 import TimeTrackingPage from '@/pages/time-tracking';
 import TassePage from '@/pages/tasse';
 import IncassiPage from '@/pages/incassi';
+import FatturePage from '@/pages/fatture';
 import SpesePage from '@/pages/spese';
 import FirmePage from '@/pages/firme';
 import CalendarioPage from '@/pages/calendario';
@@ -195,6 +196,9 @@ export default function App() {
         {/* Soldi: registro incassi, crediti, da abbinare (fase 3) */}
         <Route path="incassi" element={<IncassiPage />} />
         <Route path="income" element={<IncassiPage />} />
+        {/* Fatture elettroniche (fase 4) */}
+        <Route path="fatture" element={<FatturePage />} />
+        <Route path="invoices" element={<FatturePage />} />
 
         {/* Tasse / fiscal */}
         <Route path="tasse" element={<TassePage />} />

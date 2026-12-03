@@ -14,6 +14,8 @@ export interface Customer {
   fiscal_code: string | null;
   sdi_code: string | null;
   pec: string | null;
+  /** Fase 4: una fattura per ogni incasso (default) o una sola a fine lavoro. */
+  invoice_timing?: 'per_payment' | 'final';
   notes: string | null;
   tags: string[];
   status: CustomerStatus;

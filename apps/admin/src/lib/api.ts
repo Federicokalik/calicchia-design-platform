@@ -69,12 +69,17 @@ export async function apiFetch(
   throw buildApiError(data, res.status);
 }
 
+/** Errore di apiFetch: messaggio del server, stato HTTP e corpo della risposta. */
+export type ApiError = Error & { details?: unknown; status?: number; body?: unknown };
+
 /**
  * Errore con il messaggio del server e, se presenti, i dettagli di
  * validazione ({ path, message }[]): con il solo "Validazione fallita"
- * l'utente non poteva sapere quale campo correggere.
+ * l'utente non poteva sapere quale campo correggere. Stato e corpo restano
+ * sull'errore per le risposte che portano altro (es. i 422 delle fatture
+ * elettroniche con `send_errors` o `details.missing`).
  */
-function buildApiError(data: unknown, status: number): Error & { details?: unknown } {
+function buildApiError(data: unknown, status: number): ApiError {
   const body = (data && typeof data === 'object' ? data : {}) as { error?: unknown; details?: unknown };
   let message = typeof body.error === 'string' && body.error ? body.error : `HTTP ${status}`;
   if (Array.isArray(body.details) && body.details.length > 0) {
@@ -89,7 +94,7 @@ function buildApiError(data: unknown, status: number): Error & { details?: unkno
       .filter((x): x is string => !!x);
     if (parts.length) message = `${message} — ${parts.slice(0, 3).join('; ')}`;
   }
-  return Object.assign(new Error(message), { details: body.details });
+  return Object.assign(new Error(message), { details: body.details, status, body: data });
 }
 
 /**
