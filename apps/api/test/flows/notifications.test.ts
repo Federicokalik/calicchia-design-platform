@@ -143,3 +143,34 @@ describe('preferenze per evento', () => {
     await api.put('/api/notifications/preferences', { auth: 'admin', body: { events: { 'portal.upload': { telegram: true, email: false } } } });
   });
 });
+
+describe('job in background non riusciti', () => {
+  test('primo fallimento → notifica con link al pannello; i successivi solo a soglie', async () => {
+    const { recordJobRun } = await import('../../src/lib/jobs/report');
+    const { registerJobFailureNotifications, shouldNotifyJobFailure } = await import('../../src/lib/notify/job-failures');
+    const jobName = `test-job-${marker}`;
+    const off = registerJobFailureNotifications((name) => (name === jobName ? 'Job di prova' : undefined));
+    try {
+      for (let i = 0; i < 3; i++) {
+        await recordJobRun(jobName, async () => { throw new Error(`guasto ${i + 1}`); }).catch(() => undefined);
+      }
+      // Gli ascoltatori sono asincroni: attesa breve per le scritture.
+      await new Promise((r) => setTimeout(r, 300));
+      const rows = await sql<Array<{ title: string; action_url: string; event_key: string }>>`
+        SELECT title, action_url, event_key FROM notifications
+        WHERE user_id = ${TEST_ADMIN.id} AND metadata->>'job' = ${jobName}
+      `;
+      assert.equal(rows.length, 1, 'tre fallimenti di fila → una sola notifica (la prima)');
+      assert.equal(rows[0].event_key, 'job.failed');
+      assert.equal(rows[0].action_url, '/impostazioni?tab=sistema');
+      assert.match(rows[0].title, /^Job di prova: non riuscito/);
+    } finally {
+      off();
+      await sql`DELETE FROM notifications WHERE metadata->>'job' = ${jobName}`;
+      await sql`DELETE FROM job_runs WHERE job_name = ${jobName}`;
+    }
+    assert.equal(shouldNotifyJobFailure({ late: false, consecutiveFailures: 5 }), true);
+    assert.equal(shouldNotifyJobFailure({ late: false, consecutiveFailures: 6 }), false);
+    assert.equal(shouldNotifyJobFailure({ late: true, consecutiveFailures: 1 }), false);
+  });
+});

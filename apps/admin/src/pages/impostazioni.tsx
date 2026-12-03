@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -99,9 +99,11 @@ export default function ImpostazioniPage() {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const location = useLocation();
-  // Allow deep-link from KB warning banner: <Link state={{ activeTab: 'knowledge-base' }} />.
+  // Deep link: dallo stato della navigazione (banner KB) o dall'URL ?tab=
+  // (link delle notifiche, es. ?tab=sistema per i job non riusciti).
+  const [searchParams] = useSearchParams();
   const initialTab =
-    (location.state as { activeTab?: string } | null)?.activeTab ?? 'profilo';
+    (location.state as { activeTab?: string } | null)?.activeTab ?? searchParams.get('tab') ?? 'profilo';
   const [activeTab, setActiveTab] = useState(initialTab);
   useEffect(() => {
     const fromState = (location.state as { activeTab?: string } | null)?.activeTab;
