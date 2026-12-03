@@ -49,28 +49,9 @@ analytics.get('/overview', async (c) => {
   let delta: Record<string, number | null> | null = null;
 
   if (compare) {
-    // Re-query against the previous period of equal length.
-    const [prev] = await sql`
-      WITH base AS (
-        SELECT session_id, visit_id, event_type, duration_ms
-        FROM analytics
-        WHERE website_id = ${websiteId}
-          AND created_at >= NOW() - CAST(${period} AS INTERVAL) - CAST(${period} AS INTERVAL)
-          AND created_at <  NOW() - CAST(${period} AS INTERVAL)
-      ),
-      visits AS (
-        SELECT visit_id, COUNT(*) FILTER (WHERE event_type='pageview') AS pv, SUM(duration_ms) AS dur
-        FROM base WHERE visit_id IS NOT NULL GROUP BY visit_id
-      )
-      SELECT
-        (SELECT COUNT(*) FROM base WHERE event_type='pageview')::int AS pageviews,
-        (SELECT COUNT(DISTINCT session_id) FROM base WHERE session_id IS NOT NULL)::int AS visitors,
-        (SELECT COUNT(*) FROM visits)::int AS sessions,
-        COALESCE(ROUND(100.0*(SELECT COUNT(*) FROM visits WHERE pv<=1)/NULLIF((SELECT COUNT(*) FROM visits),0),1),0)::float AS bounce_rate,
-        COALESCE(ROUND(AVG(dur) FILTER (WHERE dur>0)),0)::int AS avg_duration_ms
-      FROM visits
-    ` as Array<typeof current>;
-    previous = prev || { pageviews: 0, visitors: 0, sessions: 0, bounce_rate: 0, avg_duration_ms: 0 };
+    // Periodo precedente di pari durata, con le stesse definizioni dei KPI
+    // (prima era una copia della query e le due potevano divergere).
+    previous = await fetchOverview(period, websiteId, period);
 
     const pct = (cur: number, prev: number) => {
       if (prev === 0) return cur === 0 ? 0 : null; // undefined direction when prev is zero
@@ -82,6 +63,7 @@ analytics.get('/overview', async (c) => {
       sessions: pct(current.sessions, previous.sessions),
       bounce_rate: pct(current.bounce_rate, previous.bounce_rate),
       avg_duration_ms: pct(current.avg_duration_ms, previous.avg_duration_ms),
+      page_loads: pct(current.page_loads, previous.page_loads),
     };
   }
 

@@ -5,10 +5,17 @@
  * web-vitals library. Reports to our cookieless /api/track endpoint.
  *
  * Same cookieless invariants as InternalAnalytics.tsx.
+ *
+ * A differenza delle pageview parte anche senza consenso, come misura anonima
+ * delle prestazioni: ogni invio dichiara `consent` (letto al momento
+ * dell'invio) e l'API deriva session_id/visit_id solo con `consent: true`
+ * (analytics-track.ts, hitCarriesIdentity). Senza consenso il web vital resta
+ * senza identità e non conta tra visitatori e sessioni (audit A-022).
  */
 
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { hasConsent } from '@/lib/cookie-consent';
 
 const TRACK_URL = (() => {
   const base = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
@@ -30,6 +37,7 @@ function send(metric: Metric, page: string): void {
       event_name: metric.name,
       event_value: metric.value,
       metadata: { rating: metric.rating, id: metric.id },
+      consent: hasConsent('analytics'),
     });
     if (navigator.sendBeacon) {
       // text/plain → simple cross-origin POST, no CORS preflight. sendBeacon non
