@@ -141,6 +141,15 @@ export async function recordPaymentSuccess(
         status: 'received',
       })}
     `;
+    // Soldi arrivati ma non abbinati: prima restavano in una tabella che
+    // nessuna schermata legge.
+    const { notify } = await import('./notify');
+    await notify('payment.orphan', {
+      title: `Pagamento da abbinare: ${input.amount} ${currency}`,
+      body: `${input.provider} · ordine ${input.providerOrderId}${input.payerEmail ? ` · ${input.payerEmail}` : ''}`,
+      dedupeKey: `payment:${input.provider}:${input.providerOrderId}:orphan`,
+      metadata: { provider: input.provider, provider_order_id: input.providerOrderId },
+    });
     return {
       alreadyProcessed: false,
       paymentLinkId: null,
@@ -284,7 +293,25 @@ export async function recordPaymentSuccess(
     return null;
   });
 
-  // ── 5. Send confirmation email (best-effort) ─
+  // ── 5. Notify the admin (prima solo il cliente riceveva una conferma) ─
+  {
+    let who = 'Cliente';
+    if (customerId) {
+      const [cust] = await sql`SELECT company_name, contact_name FROM customers WHERE id = ${customerId}` as Array<{ company_name: string | null; contact_name: string | null }>;
+      who = cust?.company_name || cust?.contact_name || who;
+    }
+    const { notify } = await import('./notify');
+    await notify('payment.received', {
+      title: `Pagamento ricevuto: ${Number(input.amount).toLocaleString('it-IT', { minimumFractionDigits: 2 })} ${currency}`,
+      body: `${who} · ${input.provider}`,
+      entity: customerId ? { type: 'customer', id: customerId } : null,
+      url: customerId ? `/clienti/${customerId}?tab=payments` : '/fatturazione',
+      dedupeKey: `payment:${input.provider}:${input.providerOrderId}:received`,
+      metadata: { payment_link_id: link.id, schedule_id: scheduleId, invoice_id: invoiceId },
+    });
+  }
+
+  // ── 6. Send confirmation email (best-effort) ─
   void sendPaymentConfirmedEmail({
     linkId: link.id,
     scheduleId,

@@ -163,6 +163,15 @@ paypalWebhook.post('/', async (c) => {
 
       case 'PAYMENT.CAPTURE.DENIED': {
         const orderId = readOrderId(resource);
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: 'Pagamento PayPal rifiutato',
+            body: orderId ? `Ordine ${orderId}` : null,
+            url: '/fatturazione',
+            dedupeKey: `paypal:${eventId}`,
+          });
+        }
         if (orderId) {
           await sql`
             UPDATE payment_links
@@ -246,6 +255,15 @@ paypalWebhook.post('/', async (c) => {
 
       case 'BILLING.SUBSCRIPTION.PAYMENT.FAILED': {
         log.warn({ resourceId: resource.id ?? eventId }, 'subscription payment failed');
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: 'Rinnovo abbonamento PayPal non riuscito',
+            body: `Abbonamento ${String(resource.id ?? '')}`,
+            url: '/fatturazione',
+            dedupeKey: `paypal:${eventId}`,
+          });
+        }
         break;
       }
 

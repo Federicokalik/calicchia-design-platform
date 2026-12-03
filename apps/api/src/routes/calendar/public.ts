@@ -230,6 +230,17 @@ calendarPublic.post('/bookings', async (c) => {
       }).catch(() => {});
     }
 
+    // Campanella dell'admin (email e Telegram per le prenotazioni partono già
+    // dai flussi del calendario qui sotto).
+    import('../../lib/notify').then(({ notify }) => notify('lead.new', {
+      title: `Nuova prenotazione: ${booking.attendee_name || booking.attendee_email}`,
+      body: `${eventType?.title ?? 'Appuntamento'} · ${new Date(booking.start_time).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
+      entity: leadId ? { type: 'lead', id: leadId } : null,
+      url: '/calendario/prenotazioni',
+      channels: { telegram: false, email: false },
+      dedupeKey: `booking:${booking.uid}:created`,
+    })).catch((err) => log.error({ err }, 'notify failed'));
+
     // Send emails (non-blocking, claim+mark idempotenza in lib/calendar/email.ts).
     // Pending (requires_approval): richiesta ricevuta + avviso admin da approvare;
     // la conferma con .ics parte solo all'approve.

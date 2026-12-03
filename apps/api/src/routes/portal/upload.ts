@@ -260,26 +260,26 @@ uploadRoutes.post('/done', portalClientAuth, async (c) => {
     `;
   }
 
-  // Send Telegram notification
-  try {
+  // Notifica all'admin (campanella + Telegram, email se Telegram non va).
+  // Prima solo Telegram: con il bot giù l'upload passava inosservato.
+  {
     const [customer] = await sql`
       SELECT contact_name, company_name FROM customers WHERE id = ${customerId} LIMIT 1
-    ` as Array<{ contact_name: string; company_name: string }>;
-
+    ` as Array<{ contact_name: string | null; company_name: string | null }>;
     let projectName = '';
     if (uploadProjectId) {
       const [proj] = await sql`SELECT name FROM client_projects WHERE id = ${uploadProjectId} LIMIT 1` as Array<{ name: string }>;
       projectName = proj?.name || '';
     }
-
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Nuovo file caricato',
-      `Cliente: ${customer?.company_name || customer?.contact_name}\nFile: ${uploadName}\nDimensione: ${formatBytes(uploadSize)}${projectName ? '\nProgetto: ' + projectName : ''}`
-    );
-  } catch (err) {
-    // Audit B-026: was silenced — surface so a revoked bot token shows up.
-    log.warn({ err, uploadName }, 'telegram notify failed (upload)');
+    const who = customer?.company_name || customer?.contact_name || 'Cliente';
+    const { notify } = await import('../../lib/notify');
+    await notify('portal.upload', {
+      title: `${who} ha caricato un file`,
+      body: `${uploadName} (${formatBytes(uploadSize)})${projectName ? `\nProgetto: ${projectName}` : '\nSenza progetto: associalo dalla scheda del progetto'}`,
+      entity: { type: 'client_upload', id: String(upload.id) },
+      url: uploadProjectId ? `/progetti/${uploadProjectId}?tab=file-cliente` : `/clienti/${customerId}?tab=files`,
+      metadata: { customer_id: customerId, project_id: uploadProjectId },
+    });
   }
 
   return c.json({ ok: true, id: upload?.id, key });

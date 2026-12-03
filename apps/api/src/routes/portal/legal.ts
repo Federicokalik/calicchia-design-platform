@@ -169,6 +169,17 @@ legalRoutes.post('/accept', portalClientAuth, async (c) => {
     return results;
   });
 
+  if (inserted.some((d: { existed: boolean }) => !d.existed)) {
+    const [cust] = await sql`SELECT company_name, contact_name FROM customers WHERE id = ${customerId}` as Array<{ company_name: string | null; contact_name: string | null }>;
+    const { notify } = await import('../../lib/notify');
+    await notify('legal.accepted', {
+      title: `${cust?.company_name || cust?.contact_name || 'Un cliente'} ha accettato le condizioni`,
+      body: inserted.filter((d: { existed: boolean }) => !d.existed).map((d: { slug: string; version: string }) => `${d.slug} v${d.version}`).join(', '),
+      entity: { type: 'customer', id: customerId },
+      url: `/clienti/${customerId}`,
+    });
+  }
+
   return c.json({
     accepted: true,
     accepted_at: new Date().toISOString(),

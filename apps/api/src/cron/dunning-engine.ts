@@ -93,6 +93,16 @@ export async function runDunningEngine(): Promise<void> {
           WHERE id = ${row.id}
         `;
         await writeAudit('SUSPEND', row);
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('subscription.suspended', {
+            title: `Abbonamento sospeso: ${row.name}`,
+            body: `${daysLate} giorni di ritardo · ${row.customer_email ?? ''}`.trim(),
+            entity: { type: 'subscription', id: String(row.id) },
+            url: '/fatturazione?tab=subscriptions',
+            dedupeKey: `subscription:${row.id}:suspended:${new Date().toISOString().slice(0, 7)}`,
+          });
+        }
 
         const to = billingRecipients({ email: row.customer_email, billing_emails: row.billing_emails });
         if (to.length) {

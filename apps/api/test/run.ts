@@ -42,6 +42,8 @@ const SUITES: Record<string, string> = {
   // Fase 0 del refactoring: dati riservati nelle risposte, campi scrivibili,
   // portale (commenti interni, stato del cliente, sessioni dopo l'erase GDPR).
   security: 'test/security/**/*.test.ts',
+  // Flussi end-to-end con effetti collaterali (storage finto, notifiche, timeline).
+  flows: 'test/flows/**/*.test.ts',
   // Analytics del sito: identità degli hit di /api/track e KPI della panoramica.
   analytics: 'test/analytics/**/*.test.ts',
 };
