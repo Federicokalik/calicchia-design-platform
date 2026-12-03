@@ -19,7 +19,7 @@ Decisioni già prese con te:
 | F0 Sicurezza e bug bloccanti | **completata** — upload S4, dati riservati, campi scrivibili, portale, CRM, FK fiscali (174), inbox, sidebar, brand sull'admin, KPI analytics, test del calendario indipendenti dalla data | PR #25 |
 | F1 Test e notifiche | **completata** — `notify()` + catalogo eventi (175), campanella e pagina `/notifiche`, preferenze per evento, eventi collegati (portale, preventivi, firme, pagamenti, lead, GDPR, domini, dunning, job), registro dei job e pannello Sistema (176), orari dei job in ora di Roma con recupero all'avvio, timeline delle campagne (177), sweep di tutte le GET admin in CI (233 rotte), test di flusso con S3 finto, sidebar per attività | branch `fase-1-notifiche` |
 | F1 — da decidere | cron interni per `domains/check-expiring` e la pubblicazione programmata del blog: in attesa di sapere se esiste un cron esterno su Portainer (rischio di doppi invii) | — |
-| F2 Accesso | da fare — Better Auth + passkey (Vaultwarden su PC e telefono) | — |
+| F2 Accesso | **completata** — Better Auth su `/api/identity` (178): passkey come accesso principale, password + TOTP come alternativa, sessioni scorrevoli di 90 giorni nel database, conferma d'identità per le operazioni sensibili (15 minuti), TOTP di prima migrato senza nuovo QR, Impostazioni → Accesso e dispositivi (passkey, sessioni, password, codice dell'app, codici di recupero); il cookie `auth_token` e il timeout di 30 minuti spariscono, il JWT resta solo per le chiamate interne | branch `fase-2-accesso` |
 | F3–F8 | da fare | — |
 
 ---

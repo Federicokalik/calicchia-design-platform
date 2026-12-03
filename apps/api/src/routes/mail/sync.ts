@@ -1,21 +1,13 @@
 import { Hono } from 'hono';
 import { sql } from '../../db';
+import { currentUserId } from '../../lib/auth/current-user';
 import { syncAccount } from '../../lib/mail/sync-service';
-import { extractToken } from '../../middleware/auth';
-import { jwtVerify } from 'jose';
-import { getJwtSecret } from '../../lib/jwt';
 
 export const mailSync = new Hono();
 
+// Dietro authMiddleware (/api/mail): l'admin è già verificato.
 async function getUserId(c: any): Promise<string | null> {
-  const token = extractToken(c);
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    return payload.sub as string;
-  } catch {
-    return null;
-  }
+  return currentUserId(c);
 }
 
 // POST /api/mail/sync/:accountId — trigger manual sync

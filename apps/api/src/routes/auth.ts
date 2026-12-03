@@ -1,222 +1,28 @@
 import { Hono, type Context } from 'hono';
 import bcrypt from 'bcrypt';
 import { sql } from '../db';
-import { signToken } from '../lib/jwt';
 import { authMiddleware } from '../middleware/auth';
 import { createRateLimit } from '../middleware/rate-limit';
 import { adminMessage, isAdminLocale } from '../lib/admin-locale';
-import { setAuthCookie, clearAuthCookie, setAdminRefreshCookie, clearAdminRefreshCookie } from '../lib/cookies';
-import { captcha } from '../lib/captcha';
-import { getClientIp } from '../lib/client-ip';
-import { generateTotpSecret, verifyTotp, otpauthUri } from '../lib/totp';
-import { encryptSecret, decryptSecret } from '../lib/crypto';
-import { randomBytes } from 'crypto';
-import {
-  ADMIN_REFRESH_COOKIE_NAME,
-  createAdminSession,
-  revokeAdminSession,
-  rotateAdminSession,
-} from '../lib/admin-sessions';
+import { clearAuthCookie, clearAdminRefreshCookie } from '../lib/cookies';
+import { signOutAdmin } from '../lib/auth/better-auth';
+import { currentUserId } from '../lib/auth/current-user';
+import { ADMIN_REFRESH_COOKIE_NAME, revokeAdminSession } from '../lib/admin-sessions';
 
+/**
+ * Rotte dell'admin attorno all'accesso: profilo, lingua, primo setup, logout.
+ * Il login (passkey, password + TOTP), le sessioni e la sicurezza li gestisce
+ * Better Auth su /api/identity (lib/auth/better-auth.ts).
+ */
 export const auth = new Hono();
 
-const loginRateLimit = createRateLimit(5, 15 * 60 * 1000);
+const setupRateLimit = createRateLimit(5, 15 * 60 * 1000);
 
-function mfaConfigError(c: Context, err: unknown) {
-  console.error('MFA configuration error:', err);
-  return c.json({
-    error: 'Configurazione MFA non valida. Verifica WEBHOOK_ENCRYPTION_KEY sul server e riprova.',
-  }, 500);
+/** Rotte dell'accesso precedente: chi le chiama ha l'admin vecchio in cache. */
+const MOVED = { error: 'Accesso aggiornato: ricarica la pagina.' };
+for (const path of ['/login', '/refresh', '/keep-alive', '/mfa/setup', '/mfa/enable', '/mfa/disable']) {
+  auth.post(path, (c) => c.json(MOVED, 410));
 }
-
-function extractAdminRefreshToken(c: Context): string | null {
-  const cookieHeader = c.req.header('cookie') || '';
-  const match = cookieHeader.match(new RegExp(`(?:^|;\\s*)${ADMIN_REFRESH_COOKIE_NAME}=([^;]+)`));
-  return match?.[1] ?? null;
-}
-
-// POST /api/auth/login
-auth.post('/login', loginRateLimit, async (c) => {
-  const { email, password, turnstile_token, mfa_code, remember_me } = await c.req.json();
-
-  if (!email || !password) {
-    return c.json({ error: adminMessage(c, 'emailPasswordRequired') }, 400);
-  }
-
-  // Anti-bot check before any DB lookup / bcrypt work.
-  const captchaResult = await captcha.verify(turnstile_token || '', {
-    remoteIp: getClientIp(c) ?? undefined,
-    siteKeyId: 'admin_login',
-  });
-  if (!captchaResult.ok) {
-    return c.json({ error: adminMessage(c, 'turnstileFailed') }, 403);
-  }
-
-  const rows = await sql`
-    SELECT u.id, u.email, u.password_hash, u.role,
-           u.mfa_secret, u.mfa_enabled, u.mfa_backup_codes,
-           p.full_name, p.avatar_url, p.ui_locale
-    FROM users u
-    LEFT JOIN profiles p ON p.id = u.id
-    WHERE u.email = ${email.toLowerCase().trim()}
-    LIMIT 1
-  `;
-
-  const user = rows[0];
-
-  if (!user) {
-    return c.json({ error: adminMessage(c, 'invalidCredentials') }, 401);
-  }
-
-  const passwordValid = await bcrypt.compare(password, user.password_hash);
-  if (!passwordValid) {
-    return c.json({ error: adminMessage(c, 'invalidCredentials') }, 401);
-  }
-
-  if (user.role !== 'admin') {
-    return c.json({ error: adminMessage(c, 'adminOnly') }, 403);
-  }
-
-  const rememberMe = remember_me === true;
-  if (rememberMe && !user.mfa_enabled) {
-    return c.json({ error: 'Attiva MFA per ricordare questo dispositivo.' }, 400);
-  }
-
-  // MFA gate (SEC-06): when enabled, a valid TOTP or one-time backup code is
-  // required. Step 1 (password only) replies { mfa_required: true } and sets
-  // no cookie; the client resubmits with `mfa_code`.
-  if (user.mfa_enabled) {
-    const code = typeof mfa_code === 'string' ? mfa_code.trim() : '';
-    if (!code) {
-      return c.json({ mfa_required: true });
-    }
-    let mfaOk = false;
-    try {
-    if (user.mfa_secret && verifyTotp(decryptSecret(user.mfa_secret), code)) {
-      mfaOk = true;
-    } else {
-      // Backup code — single use, consumed on match.
-      const codes: string[] = Array.isArray(user.mfa_backup_codes) ? user.mfa_backup_codes : [];
-      for (let i = 0; i < codes.length; i++) {
-        if (await bcrypt.compare(code, codes[i])) {
-          const remaining = codes.filter((_, idx) => idx !== i);
-          await sql`UPDATE users SET mfa_backup_codes = ${sql.json(remaining)} WHERE id = ${user.id}`;
-          mfaOk = true;
-          break;
-        }
-      }
-    }
-    } catch (err) {
-      return mfaConfigError(c, err);
-    }
-    if (!mfaOk) {
-      return c.json({ error: adminMessage(c, 'invalidCredentials') }, 401);
-    }
-  }
-
-  const token = await signToken({
-    sub: user.id,
-    email: user.email,
-    role: user.role,
-  });
-
-  setAuthCookie(c, token);
-  if (rememberMe) {
-    const refreshToken = await createAdminSession(c, user.id);
-    setAdminRefreshCookie(c, refreshToken);
-  } else {
-    await revokeAdminSession(extractAdminRefreshToken(c));
-    clearAdminRefreshCookie(c);
-  }
-
-  return c.json({
-    user: {
-      id: user.id,
-      email: user.email,
-      role: user.role,
-      full_name: user.full_name,
-      avatar_url: user.avatar_url,
-      ui_locale: user.ui_locale || 'it',
-      mfa_enabled: user.mfa_enabled === true,
-    },
-  });
-});
-
-// ─── MFA (TOTP) — SEC-06 ───────────────────────────────────────
-
-// POST /api/auth/mfa/setup — start enrollment: generate a secret (not yet active).
-auth.post('/mfa/setup', authMiddleware, async (c) => {
-  const userId = (c as any).get('user')?.id as string | undefined;
-  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
-
-  const [row] = await sql`SELECT email, mfa_enabled FROM users WHERE id = ${userId}`;
-  if (!row) return c.json({ error: adminMessage(c, 'userNotFound') }, 404);
-  if (row.mfa_enabled) return c.json({ error: 'MFA già attiva' }, 400);
-
-  const secret = generateTotpSecret();
-  let encryptedSecret: string;
-  try {
-    encryptedSecret = encryptSecret(secret);
-  } catch (err) {
-    return mfaConfigError(c, err);
-  }
-  await sql`UPDATE users SET mfa_secret = ${encryptedSecret} WHERE id = ${userId}`;
-  return c.json({
-    secret,
-    otpauth_uri: otpauthUri(secret, String(row.email), 'Caldes Admin'),
-  });
-});
-
-// POST /api/auth/mfa/enable — verify the first code, activate MFA, return backup codes.
-auth.post('/mfa/enable', authMiddleware, async (c) => {
-  const userId = (c as any).get('user')?.id as string | undefined;
-  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
-
-  const { code } = await c.req.json<{ code?: string }>();
-  const [row] = await sql`SELECT mfa_secret, mfa_enabled FROM users WHERE id = ${userId}`;
-  if (!row) return c.json({ error: adminMessage(c, 'userNotFound') }, 404);
-  if (row.mfa_enabled) return c.json({ error: 'MFA già attiva' }, 400);
-  if (!row.mfa_secret) return c.json({ error: 'Avvia prima il setup MFA' }, 400);
-  try {
-    if (!verifyTotp(decryptSecret(row.mfa_secret as string), String(code ?? ''))) {
-      return c.json({ error: 'Codice non valido' }, 400);
-    }
-  } catch (err) {
-    return mfaConfigError(c, err);
-  }
-
-  // One-time backup codes — shown once, stored only as bcrypt hashes.
-  const backupCodes = Array.from({ length: 10 }, () => randomBytes(5).toString('hex'));
-  const hashed = await Promise.all(backupCodes.map((bc) => bcrypt.hash(bc, 12)));
-  await sql`
-    UPDATE users SET mfa_enabled = true, mfa_backup_codes = ${sql.json(hashed)}
-    WHERE id = ${userId}
-  `;
-  return c.json({ enabled: true, backup_codes: backupCodes });
-});
-
-// POST /api/auth/mfa/disable — turn MFA off (requires a current TOTP code).
-auth.post('/mfa/disable', authMiddleware, async (c) => {
-  const userId = (c as any).get('user')?.id as string | undefined;
-  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
-
-  const { code } = await c.req.json<{ code?: string }>();
-  const [row] = await sql`SELECT mfa_secret, mfa_enabled FROM users WHERE id = ${userId}`;
-  if (!row?.mfa_enabled) return c.json({ error: 'MFA non attiva' }, 400);
-  try {
-    if (!row.mfa_secret || !verifyTotp(decryptSecret(row.mfa_secret as string), String(code ?? ''))) {
-      return c.json({ error: 'Codice non valido' }, 400);
-    }
-  } catch (err) {
-    return mfaConfigError(c, err);
-  }
-
-  await sql`
-    UPDATE users SET mfa_enabled = false, mfa_secret = NULL, mfa_backup_codes = '[]'::jsonb
-    WHERE id = ${userId}
-  `;
-  return c.json({ disabled: true });
-});
 
 // GET /api/auth/me — uses shared authMiddleware so future cookie/refresh logic
 // (e.g., last-activity bump) automatically applies here too.
@@ -226,7 +32,8 @@ auth.get('/me', authMiddleware, async (c) => {
   if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
 
   const rows = await sql`
-    SELECT u.id, u.email, u.role, u.mfa_enabled, p.full_name, p.avatar_url, p.ui_locale
+    SELECT u.id, u.email, u.role, u.mfa_enabled, p.full_name, p.avatar_url, p.ui_locale,
+           (SELECT COUNT(*)::int FROM auth_passkeys k WHERE k.user_id = u.id) AS passkey_count
     FROM users u
     LEFT JOIN profiles p ON p.id = u.id
     WHERE u.id = ${userId}
@@ -260,38 +67,66 @@ auth.patch('/me/locale', authMiddleware, async (c) => {
   return c.json({ locale: profile?.ui_locale || locale });
 });
 
-// POST /api/auth/logout
+// ─── Dispositivi e sessioni (Impostazioni → Sicurezza) ───────────────────────
+// Elenco e revoca senza token: la lista di Better Auth (/list-sessions)
+// restituisce i token e chiede una sessione fresca anche solo per guardare.
+
+const SESSION_ID_RE = /^[0-9a-f-]{36}$/i;
+
+function currentSessionId(c: Context): string | null {
+  const session = c.get('authSession') as { id?: string } | undefined;
+  return session?.id ?? null;
+}
+
+// GET /api/auth/sessions — sessioni aperte dell'admin, la corrente in cima.
+auth.get('/sessions', authMiddleware, async (c) => {
+  const userId = currentUserId(c);
+  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
+  const current = currentSessionId(c);
+  const rows = await sql<Array<Record<string, unknown>>>`
+    SELECT id, ip_address, user_agent, created_at, updated_at, expires_at
+    FROM auth_sessions
+    WHERE user_id = ${userId} AND expires_at > now()
+    ORDER BY updated_at DESC
+  `;
+  const sessions = rows
+    .map((r) => ({ ...r, current: r.id === current }))
+    .sort((a, b) => Number(b.current) - Number(a.current));
+  return c.json({ sessions });
+});
+
+// DELETE /api/auth/sessions/:id — chiude una sessione (anche quella corrente).
+auth.delete('/sessions/:id', authMiddleware, async (c) => {
+  const userId = currentUserId(c);
+  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
+  const id = c.req.param('id');
+  if (!SESSION_ID_RE.test(id)) return c.json({ error: 'id non valido' }, 400);
+  const deleted = await sql`DELETE FROM auth_sessions WHERE id = ${id} AND user_id = ${userId} RETURNING id`;
+  if (!deleted.length) return c.json({ error: 'Sessione non trovata' }, 404);
+  return c.json({ success: true, current: id === currentSessionId(c) });
+});
+
+// POST /api/auth/sessions/revoke-others — esce da tutti gli altri dispositivi.
+auth.post('/sessions/revoke-others', authMiddleware, async (c) => {
+  const userId = currentUserId(c);
+  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
+  const current = currentSessionId(c);
+  const deleted = current
+    ? await sql`DELETE FROM auth_sessions WHERE user_id = ${userId} AND id <> ${current} RETURNING id`
+    : await sql`DELETE FROM auth_sessions WHERE user_id = ${userId} RETURNING id`;
+  return c.json({ success: true, revoked: deleted.length });
+});
+
+// POST /api/auth/logout — chiude la sessione Better Auth del cookie e
+// cancella i cookie dell'accesso precedente, se ci sono ancora.
 auth.post('/logout', async (c) => {
-  await revokeAdminSession(extractAdminRefreshToken(c));
+  for (const cookie of await signOutAdmin(c.req.raw.headers)) c.header('Set-Cookie', cookie, { append: true });
+  const legacy = (c.req.header('cookie') || '').match(new RegExp(`(?:^|;\\s*)${ADMIN_REFRESH_COOKIE_NAME}=([^;]+)`));
+  await revokeAdminSession(legacy?.[1] ?? null);
   clearAuthCookie(c);
   clearAdminRefreshCookie(c);
   return c.json({ success: true });
 });
-
-// POST /api/auth/refresh — rotate remembered-device session and issue a fresh auth cookie.
-auth.post('/refresh', async (c) => {
-  const refreshed = await rotateAdminSession(extractAdminRefreshToken(c));
-  if (!refreshed.ok) {
-    clearAuthCookie(c);
-    clearAdminRefreshCookie(c);
-    return c.json({ error: adminMessage(c, 'invalidOrExpiredToken') }, 401);
-  }
-
-  const token = await signToken({
-    sub: refreshed.user.id,
-    email: refreshed.user.email,
-    role: refreshed.user.role,
-  });
-  setAuthCookie(c, token);
-  // null = richiesta concorrente persa: il browser ha già il cookie valido
-  // impostato dalla richiesta vincitrice.
-  if (refreshed.token) setAdminRefreshCookie(c, refreshed.token);
-
-  return c.json({ ok: true });
-});
-
-// POST /api/auth/keep-alive — refresh session (authMiddleware refreshes the cookie)
-auth.post('/keep-alive', authMiddleware, (c) => c.json({ ok: true }));
 
 // GET /api/auth/profile — get logged-in user's profile.
 // Uses authMiddleware (role check + 30-min session timeout) instead of a manual
@@ -332,45 +167,54 @@ auth.get('/setup-status', async (c) => {
   return c.json({ needs_setup: !hasAdmin });
 });
 
-// POST /api/auth/setup — create first admin (only works if no admins exist).
-// BK-14: rate-limited like /login to blunt brute-force against the setup window.
-auth.post('/setup', loginRateLimit, async (c) => {
+// POST /api/auth/setup — crea il primo admin (solo se non ce n'è nessuno).
+// Non apre la sessione: l'admin passa al login, dove si accede con la password
+// appena scelta e poi si registra la passkey. Rate limit come il vecchio login
+// (BK-14), contro i tentativi nella finestra di setup.
+auth.post('/setup', setupRateLimit, async (c) => {
   const { email, password, full_name } = await c.req.json();
 
   if (!email || !password) {
     return c.json({ error: adminMessage(c, 'emailPasswordRequired') }, 400);
   }
 
-  if (password.length < 8) {
-    return c.json({ error: 'La password deve avere almeno 8 caratteri' }, 400);
+  if (typeof password !== 'string' || password.length < 12) {
+    return c.json({ error: 'La password deve avere almeno 12 caratteri' }, 400);
   }
 
   const password_hash = await bcrypt.hash(password, 12);
   const id = crypto.randomUUID();
-  const emailNorm = email.toLowerCase().trim();
+  const emailNorm = String(email).toLowerCase().trim();
 
-  // Atomic guard: insert only if no admin exists yet (prevents TOCTOU race)
-  const inserted = await sql`
-    INSERT INTO users (id, email, password_hash, full_name, role)
-    SELECT ${id}, ${emailNorm}, ${password_hash}, ${full_name || null}, 'admin'
-    WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')
-    RETURNING id
-  `;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const created = await sql.begin(async (tx: any) => {
+    // Guardia atomica: inserisce solo se non esiste ancora un admin (niente TOCTOU).
+    const inserted = await tx`
+      INSERT INTO users (id, email, password_hash, full_name, role)
+      SELECT ${id}, ${emailNorm}, ${password_hash}, ${full_name || null}, 'admin'
+      WHERE NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')
+      RETURNING id
+    `;
+    if (!inserted.length) return false;
+    // Account "credential" di Better Auth: account_id = id utente.
+    await tx`
+      INSERT INTO auth_accounts (id, user_id, account_id, provider_id, password)
+      VALUES (gen_random_uuid(), ${id}, ${id}, 'credential', ${password_hash})
+    `;
+    await tx`
+      INSERT INTO profiles (id, email, full_name, role)
+      VALUES (${id}, ${emailNorm}, ${full_name || null}, 'admin')
+      ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role
+    `;
+    return true;
+  });
 
-  if (!inserted.length) {
+  if (!created) {
     return c.json({ error: 'Setup già completato. Usa il login.' }, 403);
   }
 
-  await sql`
-    INSERT INTO profiles (id, email, full_name, role)
-    VALUES (${id}, ${emailNorm}, ${full_name || null}, 'admin')
-    ON CONFLICT (id) DO UPDATE SET email = EXCLUDED.email, full_name = EXCLUDED.full_name, role = EXCLUDED.role
-  `;
-
-  const token = await signToken({ sub: id, email: emailNorm, role: 'admin' });
-  setAuthCookie(c, token);
-
   return c.json({
     user: { id, email: emailNorm, role: 'admin', full_name: full_name || null, ui_locale: 'it' },
+    next: 'login',
   }, 201);
 });

@@ -93,7 +93,7 @@ async function settle(page: Page): Promise<void> {
 async function main(): Promise<void> {
   mkdirSync(SHOTS, { recursive: true });
   const res = await fetch(`${CONTROL_URL}/session`, { method: 'POST' });
-  const { token } = (await res.json()) as { token: string };
+  const { cookies } = (await res.json()) as { cookies: Array<{ name: string; value: string }> };
 
   const browser = await chromium.launch({
     executablePath: process.env.E2E_CHROMIUM_PATH || '/opt/pw-browsers/chromium',
@@ -104,7 +104,7 @@ async function main(): Promise<void> {
     locale: 'it-IT',
     timezoneId: 'Europe/Rome',
   });
-  await context.addCookies([{ name: 'auth_token', value: token, domain: new URL(BASE_URL).hostname, path: '/', httpOnly: true, secure: false, sameSite: 'Lax' }]);
+  await context.addCookies(cookies.map(({ name, value }) => ({ name, value, domain: new URL(BASE_URL).hostname, path: '/', httpOnly: true, secure: false, sameSite: 'Lax' as const })));
   const page = await context.newPage();
 
   // Collettori condivisi, svuotati a ogni stato.

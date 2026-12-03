@@ -5,10 +5,9 @@ import { getStoredAdminLocale, toIntlLocale } from './i18n-storage';
 export const API_BASE = '';
 
 /**
- * Tracks when the user last successfully hit the API.
- * The server refreshes the JWT cookie on every authenticated request,
- * so this mirrors the server-side `last_activity` for warning the user
- * before the 30-minute idle timeout kicks in.
+ * Ultima risposta riuscita dell'API. La sessione (Better Auth, 90 giorni) si
+ * rinnova lato server a ogni uso: non c'è più un timeout di inattività da
+ * segnalare, il valore resta per chi lo legge (widget in tempo reale).
  */
 export const sessionState = { lastActivity: Date.now() };
 
@@ -56,7 +55,7 @@ export async function apiFetch(
     return data;
   }
 
-  if (res.status === 401 && retryAuth && !isAuthRedirectExempt() && endpoint !== '/api/auth/refresh') {
+  if (res.status === 401 && retryAuth && !isAuthRedirectExempt()) {
     const refreshed = await refreshAdminSession();
     if (refreshed) return apiFetch(endpoint, options, false);
   }
@@ -123,7 +122,7 @@ export async function apiFetchRaw(
     return res;
   }
 
-  if (res.status === 401 && retryAuth && !isAuthRedirectExempt() && endpoint !== '/api/auth/refresh') {
+  if (res.status === 401 && retryAuth && !isAuthRedirectExempt()) {
     const refreshed = await refreshAdminSession();
     if (refreshed) return apiFetchRaw(endpoint, options, false);
   }
@@ -142,31 +141,12 @@ export async function apiFetchRaw(
   throw new Error(message);
 }
 
-// Single-flight: refresh-token rotation invalidates the previous secret, so
-// parallel `/api/auth/refresh` calls would race — the second one presents the
-// just-rotated old hash, the server treats it as token reuse and *revokes*
-// the whole session, kicking remember-me users to /login the moment they
-// refocus the tab (TanStack `refetchOnWindowFocus` + several polling widgets
-// fire many 401s at once). Coalesce all concurrent callers onto one fetch.
-let inFlightRefresh: Promise<boolean> | null = null;
-
+/**
+ * Con Better Auth la sessione si rinnova lato server a ogni uso (90 giorni):
+ * un 401 vuol dire sessione chiusa o revocata, non un token da rinfrescare.
+ * Resta per i chiamanti che la usano prima di mandare al login: risponde
+ * sempre false.
+ */
 export async function refreshAdminSession(): Promise<boolean> {
-  if (inFlightRefresh) return inFlightRefresh;
-
-  inFlightRefresh = (async () => {
-    try {
-      const res = await fetch(`${API_BASE}/api/auth/refresh`, {
-        method: 'POST',
-        credentials: 'include',
-      }).catch(() => null);
-
-      if (!res?.ok) return false;
-      sessionState.lastActivity = Date.now();
-      return true;
-    } finally {
-      inFlightRefresh = null;
-    }
-  })();
-
-  return inFlightRefresh;
+  return false;
 }

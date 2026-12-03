@@ -6,13 +6,10 @@ export function getJwtSecret(): Uint8Array {
   return new TextEncoder().encode(secret);
 }
 
-// Token lifetime. Also the absolute session cap: authMiddleware refreshes the
-// token on every request (sliding 30-min inactivity window), so without an
-// absolute anchor a session would never end. `auth_at` below provides it.
+// JWT admin solo per le chiamate interne (gateway MCP in-process, test,
+// script), in Authorization: Bearer. Il browser usa la sessione di Better Auth
+// (lib/auth/better-auth.ts); il login non emette più JWT.
 const JWT_EXPIRES_IN = '12h';
-
-/** Absolute session lifetime — a session cannot outlive this even with activity. */
-export const ABSOLUTE_SESSION_MS = 12 * 60 * 60 * 1000;
 
 export async function signToken(payload: {
   sub: string;
