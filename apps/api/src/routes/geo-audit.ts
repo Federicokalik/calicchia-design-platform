@@ -134,6 +134,7 @@ geoAudit.post('/unlock', async (c) => {
       notifyBody: `${audit.url} — ${audit.score}/100${intent}`,
     });
     leadId = inbound.leadId;
+    await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${contact.id}`;
 
     await sql`
       UPDATE geo_audits

@@ -68,7 +68,9 @@ export const LEAD_COLUMN_ORDER: LeadStatus[] = ['new', 'contacted', 'proposal', 
  * (customer_id dalla persona); se coincide con il cliente della conversione
  * la trattativa è semplicemente diventata cliente.
  */
-export function leadCustomerLink(lead: Pick<Lead, 'customer_id' | 'converted_customer_id'>): { customerId: string; returning: boolean } | null {
+export function leadCustomerLink(lead: Pick<Lead, 'customer_id' | 'converted_customer_id'> & { is_returning?: boolean }): { customerId: string; returning: boolean } | null {
   if (!lead.customer_id) return null;
-  return { customerId: lead.customer_id, returning: lead.converted_customer_id !== lead.customer_id };
+  // is_returning (API): la persona era già cliente quando è arrivata la trattativa.
+  const returning = typeof lead.is_returning === 'boolean' ? lead.is_returning : lead.converted_customer_id !== lead.customer_id;
+  return { customerId: lead.customer_id, returning };
 }

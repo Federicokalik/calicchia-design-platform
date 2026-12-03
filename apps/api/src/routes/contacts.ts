@@ -230,7 +230,7 @@ contacts.post('/', async (c) => {
   // comunque salvato in contacts.
   try {
     const { upsertInbound } = await import('../lib/people/inbound');
-    await upsertInbound({
+    const inbound = await upsertInbound({
       name,
       email,
       phone: phone || null,
@@ -246,6 +246,7 @@ contacts.post('/', async (c) => {
       // L'email dettagliata parte qui sotto, come prima.
       notifyChannels: { email: false },
     });
+    await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${inserted.id}`;
   } catch (err) {
     log.error({ err }, 'Error auto-creating lead from contact');
   }
@@ -346,6 +347,7 @@ contacts.post('/:id/promote-to-lead', authMiddleware, async (c) => {
     notify: false,
   });
   const lead = { id: inbound.leadId };
+  await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${id} AND lead_id IS NULL`;
   if (inbound.duplicate) return c.json({ lead, alreadyExisted: true });
 
   // Mark the contact as read+archived so the inbox stays clean post-promotion.

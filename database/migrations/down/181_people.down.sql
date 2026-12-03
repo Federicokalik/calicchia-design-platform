@@ -106,6 +106,8 @@ DROP FUNCTION IF EXISTS leads_attach_person();
 ALTER TABLE leads DROP CONSTRAINT IF EXISTS leads_status_check;
 ALTER TABLE leads ALTER COLUMN status DROP NOT NULL;
 ALTER TABLE leads DROP COLUMN IF EXISTS customer_id;
+ALTER TABLE leads DROP COLUMN IF EXISTS is_returning;
+ALTER TABLE contacts DROP COLUMN IF EXISTS lead_id;
 ALTER TABLE leads DROP COLUMN IF EXISTS person_id;
 
 -- Il codice del referente torna sul cliente (se nel frattempo è stato ruotato).

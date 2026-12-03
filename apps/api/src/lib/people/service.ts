@@ -324,7 +324,11 @@ export async function personOverview(personId: string) {
 /** Ricerca per nome, email o telefono (rubrica). */
 export async function searchPeople(q: string, limit = 20): Promise<PersonRow[]> {
   const term = q.trim();
-  if (!term) return [];
+  if (!term) {
+    // Senza ricerca: le persone toccate di recente.
+    const recent = await sql`SELECT * FROM people WHERE anonymized_at IS NULL ORDER BY updated_at DESC LIMIT ${Math.min(Math.max(limit, 1), 100)}`;
+    return recent as unknown as PersonRow[];
+  }
   const phone = normPhone(term);
   const like = `%${term.toLowerCase()}%`;
   const rows = await sql`

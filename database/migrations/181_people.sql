@@ -350,6 +350,9 @@ ON CONFLICT (customer_id, person_id) DO NOTHING;
 
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS person_id uuid REFERENCES people(id) ON DELETE RESTRICT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS customer_id uuid REFERENCES customers(id) ON DELETE SET NULL;
+-- La persona era già cliente quando è arrivata la trattativa (diverso da una
+-- trattativa che diventa cliente con la conversione).
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS is_returning boolean NOT NULL DEFAULT false;
 CREATE INDEX IF NOT EXISTS leads_person_id_idx ON leads (person_id);
 CREATE INDEX IF NOT EXISTS leads_customer_id_idx ON leads (customer_id);
 
@@ -391,6 +394,10 @@ UPDATE leads l SET customer_id = (
   WHERE cp.person_id = l.person_id AND c.anonymized_at IS NULL
   ORDER BY cp.is_primary DESC, cp.created_at LIMIT 1)
 WHERE l.customer_id IS NULL AND l.anonymized_at IS NULL;
+UPDATE leads l SET is_returning = true
+FROM customers c
+WHERE c.id = l.customer_id AND c.created_at < l.created_at - interval '1 day'
+  AND (l.converted_customer_id IS NULL OR l.converted_customer_id = l.customer_id);
 
 -- Ogni lead inserito o modificato da qualunque percorso trova la sua persona.
 CREATE OR REPLACE FUNCTION leads_attach_person() RETURNS trigger
@@ -416,10 +423,16 @@ BEGIN
     NEW.person_id := upsert_person(NEW.name, NEW.email, NEW.phone, 'lead:' || COALESCE(NEW.source, 'manual'));
   END IF;
   IF NEW.customer_id IS NULL THEN
-    NEW.customer_id := COALESCE(NEW.converted_customer_id, (
-      SELECT cp.customer_id FROM customer_people cp JOIN customers c ON c.id = cp.customer_id
-      WHERE cp.person_id = NEW.person_id AND c.anonymized_at IS NULL
-      ORDER BY cp.is_primary DESC, cp.created_at LIMIT 1));
+    IF NEW.converted_customer_id IS NOT NULL THEN
+      NEW.customer_id := NEW.converted_customer_id;
+    ELSE
+      NEW.customer_id := (
+        SELECT cp.customer_id FROM customer_people cp JOIN customers c ON c.id = cp.customer_id
+        WHERE cp.person_id = NEW.person_id AND c.anonymized_at IS NULL
+        ORDER BY cp.is_primary DESC, cp.created_at LIMIT 1);
+      -- Trovato dalla persona all'arrivo: è un cliente che torna.
+      IF TG_OP = 'INSERT' AND NEW.customer_id IS NOT NULL THEN NEW.is_returning := true; END IF;
+    END IF;
   END IF;
   RETURN NEW;
 END $$;
@@ -427,6 +440,11 @@ END $$;
 CREATE TRIGGER leads_attach_person
   BEFORE INSERT OR UPDATE OF name, email, phone, person_id, customer_id, converted_customer_id, anonymized_at ON leads
   FOR EACH ROW EXECUTE FUNCTION leads_attach_person();
+
+-- Il messaggio del form sa in quale trattativa è finito (nuova o aperta riusata).
+ALTER TABLE contacts ADD COLUMN IF NOT EXISTS lead_id uuid REFERENCES leads(id) ON DELETE SET NULL;
+UPDATE contacts ct SET lead_id = l.id FROM leads l
+WHERE ct.lead_id IS NULL AND l.source = 'website_form' AND l.source_id = ct.id::text;
 
 -- ─── WhatsApp, collaboratori, marketing ───────────────────────────────
 

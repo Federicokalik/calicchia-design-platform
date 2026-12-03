@@ -43,6 +43,8 @@ interface Contact {
   is_archived: boolean;
   consent_ip: string | null;
   consent_user_agent: string | null;
+  /** Trattativa in cui è finito il messaggio (fase 5). */
+  lead_id?: string | null;
   created_at: string;
 }
 
@@ -65,9 +67,12 @@ export default function ContattiPage() {
   const { data: leads } = useQuery({ queryKey: LEADS_QUERY_KEY, queryFn: fetchLeads });
   const leadByContact = useMemo(() => {
     const map = new Map<string, string>();
-    if (!leads) return map;
     for (const c of contacts) {
-      const lead = findLeadForContact(c, leads);
+      if (c.lead_id) {
+        map.set(c.id, c.lead_id);
+        continue;
+      }
+      const lead = leads ? findLeadForContact(c, leads) : null;
       if (lead) map.set(c.id, lead.id);
     }
     return map;
@@ -99,6 +104,20 @@ export default function ContattiPage() {
       queryClient.invalidateQueries({ queryKey: ['contacts'] });
       toast.success('Aggiornato');
     },
+  });
+
+  // Messaggi arrivati prima della fase 5 senza trattativa: si crea qui
+  // (stesso percorso del form: persona riconosciuta, trattativa aperta riusata).
+  const createLead = useMutation({
+    mutationFn: (id: string) => apiFetch(`/api/contacts/${id}/promote-to-lead`, { method: 'POST' }) as Promise<{ lead: { id: string } }>,
+    onSuccess: (res) => {
+      queryClient.invalidateQueries({ queryKey: ['contacts'] });
+      queryClient.invalidateQueries({ queryKey: LEADS_QUERY_KEY });
+      toast.success('Trattativa pronta in pipeline', {
+        action: { label: 'Apri', onClick: () => openInPipeline(res.lead.id) },
+      });
+    },
+    onError: (err) => toast.error(err instanceof Error ? err.message : 'Creazione trattativa fallita'),
   });
 
   const deleteMutation = useMutation({
@@ -159,7 +178,9 @@ export default function ContattiPage() {
                 icon: Eye,
                 onClick: () => markRead.mutate({ id: c.id, is_read: !c.is_read }),
               },
-              ...(leadId ? [{ label: 'Vedi in pipeline', icon: Kanban, onClick: () => openInPipeline(leadId) }] : []),
+              ...(leadId
+                ? [{ label: 'Vedi in pipeline', icon: Kanban, onClick: () => openInPipeline(leadId) }]
+                : [{ label: 'Crea trattativa', icon: Kanban, onClick: () => createLead.mutate(c.id) }]),
               {
                 label: c.is_archived ? 'Rimuovi archivio' : 'Archivia',
                 icon: c.is_archived ? ArchiveRestore : Archive,
@@ -246,9 +267,13 @@ export default function ContattiPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t">
-                    {leadByContact.get(opened.id) && (
+                    {leadByContact.get(opened.id) ? (
                       <Button size="sm" onClick={() => { const leadId = leadByContact.get(opened.id)!; setOpened(null); openInPipeline(leadId); }} className="gap-1.5">
                         <Kanban className="h-3.5 w-3.5" /> Vedi in pipeline
+                      </Button>
+                    ) : (
+                      <Button size="sm" disabled={createLead.isPending} onClick={() => createLead.mutate(opened.id)} className="gap-1.5">
+                        <Kanban className="h-3.5 w-3.5" /> Crea trattativa
                       </Button>
                     )}
                     <Button size="sm" variant="outline" onClick={() => markRead.mutate({ id: opened.id, is_read: !opened.is_read })} className="gap-1.5">

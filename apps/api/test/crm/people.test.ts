@@ -103,8 +103,9 @@ describe('arrivo dei contatti (upsertInbound)', () => {
     const customer = await crm.customer({ contact_name: 'Bruno Torna', email });
     const res = await upsertInbound({ name: 'Bruno', email, source: 'embed_form', idempotent: false, notify: false });
     assert.equal(res.customerId, customer.id);
-    const [lead] = await sql`SELECT customer_id FROM leads WHERE id = ${res.leadId}`;
+    const [lead] = await sql`SELECT customer_id, is_returning FROM leads WHERE id = ${res.leadId}`;
     assert.equal(lead.customer_id, customer.id);
+    assert.equal(lead.is_returning, true, 'cliente che torna, non una conversione');
   });
 
   test('form del sito: due messaggi della stessa persona = una trattativa', async () => {
@@ -117,8 +118,11 @@ describe('arrivo dei contatti (upsertInbound)', () => {
     const leads = await sql`SELECT id, notes FROM leads WHERE lower(email) = ${email}`;
     assert.equal(leads.length, 1, 'niente doppione in pipeline');
     assert.match(leads[0].notes, /logo/);
-    const contacts = await sql`SELECT id FROM contacts WHERE email = ${email}`;
+    const contacts = await sql`SELECT id, lead_id FROM contacts WHERE email = ${email}`;
     assert.equal(contacts.length, 2, 'i messaggi restano tutti in Contatti');
+    assert.ok(contacts.every((c) => c.lead_id === leads[0].id), 'ogni messaggio sa in quale trattativa è finito');
+    const [{ is_returning }] = await sql`SELECT is_returning FROM leads WHERE id = ${leads[0].id}`;
+    assert.equal(is_returning, false);
   });
 
   test('ogni lead ha la sua persona, qualunque percorso lo inserisca; stati controllati', async () => {
