@@ -68,65 +68,85 @@ interface NavGroup {
   items: NavItem[];
 }
 
+/**
+ * Gruppi per attività (fase 1 del refactoring): prima 12 gruppi con etichette
+ * doppie ("Contatti" ×2, "Clienti" ×2, "Analytics" ×2, "Campagne" ×2) e voci
+ * collocate per tecnologia (Infrastruttura, Automazioni & Analisi). Le pagine
+ * sono le stesse: cambia solo dove si trovano e come si chiamano.
+ */
 const navigation: NavGroup[] = [
   {
     labelKey: null,
     items: [
       { labelKey: 'nav.today', icon: Sun, path: '/oggi' },
       { labelKey: 'nav.dashboard', icon: LayoutDashboard, path: '/', end: true },
+    ],
+  },
+  {
+    labelKey: 'nav.group.communications',
+    items: [
       { labelKey: 'nav.mail', icon: Mail, path: '/posta' },
       { labelKey: 'nav.whatsapp', icon: MessageCircle, path: '/whatsapp' },
     ],
   },
   {
-    labelKey: 'nav.crm',
+    labelKey: 'nav.group.clientsSales',
     items: [
       { labelKey: 'nav.pipeline', icon: Kanban, path: '/pipeline' },
-      { labelKey: 'nav.contacts', icon: Inbox, path: '/contatti' },
+      { labelKey: 'nav.siteRequests', icon: Inbox, path: '/contatti' },
       { labelKey: 'nav.clients', icon: Users, path: '/clienti' },
       { labelKey: 'nav.collaborators', icon: Handshake, path: '/collaboratori' },
-    ],
-  },
-  {
-    labelKey: 'nav.sales',
-    items: [
       { labelKey: 'nav.quotes', icon: FileSignature, path: '/preventivi' },
       { labelKey: 'nav.signatures', icon: PenLine, path: '/firme' },
     ],
   },
   {
-    labelKey: 'nav.projectsTime',
+    labelKey: 'nav.group.work',
     items: [
       { labelKey: 'nav.projects', icon: FolderKanban, path: '/progetti' },
+      { labelKey: 'nav.clientCampaigns', icon: Megaphone, path: '/marketing/campagne' },
       { labelKey: 'nav.timeTracking', icon: Timer, path: '/time-tracking' },
       // Calendario è una singola voce: le sotto-pagine vivono come tab dentro /calendario.
       { labelKey: 'nav.calendar', icon: Calendar, path: '/calendario' },
     ],
   },
   {
-    labelKey: 'nav.finance',
+    labelKey: 'nav.group.money',
     items: [
       { labelKey: 'nav.billing', icon: Receipt, path: '/fatturazione' },
       { labelKey: 'nav.expenses', icon: Wallet, path: '/spese' },
       { labelKey: 'nav.taxes', icon: Calculator, path: '/tasse' },
+      { labelKey: 'nav.domains', icon: Globe, path: '/domini' },
+      { labelKey: 'nav.servicesCatalog', icon: Package, path: '/servizi' },
     ],
   },
   {
-    labelKey: 'nav.content',
+    labelKey: 'nav.group.site',
     items: [
       { labelKey: 'nav.blog', icon: FileText, path: '/blog', end: true },
-      { labelKey: 'nav.portfolio', icon: Image, path: '/portfolio' },
       { labelKey: 'nav.aiGenerator', icon: Sparkles, path: '/blog/ai' },
-      // CMS pubblico — unito qui con Blog/Portfolio invece di un gruppo
-      // separato in fondo alla sidebar (era nav.cms in bottomNavigation).
-      { labelKey: 'nav.cmsServices', icon: Layers, path: '/cms/services' },
+      { labelKey: 'nav.portfolio', icon: Image, path: '/portfolio' },
+      { labelKey: 'nav.cmsServicePages', icon: Layers, path: '/cms/services' },
       { labelKey: 'nav.cmsTeam', icon: UsersRound, path: '/cms/team' },
+      { labelKey: 'nav.cmsApproachLabel', icon: Compass, path: '/cms/approach' },
+      { labelKey: 'nav.cmsCuriosita', icon: Lightbulb, path: '/cms/curiosita' },
       { labelKey: 'nav.cmsFaq', icon: HelpCircle, path: '/cms/faq' },
       { labelKey: 'nav.cmsGlossario', icon: BookText, path: '/cms/glossario' },
       { labelKey: 'nav.cmsSeoCities', icon: MapPin, path: '/cms/seo-cities' },
-      { labelKey: 'nav.cmsCuriosita', icon: Lightbulb, path: '/cms/curiosita' },
-      { labelKey: 'nav.cmsApproach', icon: Compass, path: '/cms/approach' },
-      { labelKey: 'nav.cmsClients', icon: Briefcase, path: '/cms/clients' },
+      { labelKey: 'nav.cmsClientLogos', icon: Briefcase, path: '/cms/clients' },
+    ],
+  },
+  {
+    labelKey: 'nav.group.emailMarketing',
+    items: [
+      { labelKey: 'nav.emailCampaigns', icon: Send, path: '/email-marketing/campagne' },
+      { labelKey: 'nav.emailAudience', icon: Users, path: '/email-marketing/audience' },
+      { labelKey: 'nav.newsletterSubscribers', icon: MailPlus, path: '/marketing/newsletter' },
+      { labelKey: 'nav.lists', icon: Layers, path: '/email-marketing/liste' },
+      { labelKey: 'nav.segments', icon: Filter, path: '/email-marketing/segmenti' },
+      { labelKey: 'nav.forms', icon: FileCode, path: '/email-marketing/form' },
+      { labelKey: 'nav.emailAutomations', icon: GitBranch, path: '/email-marketing/automazioni' },
+      { labelKey: 'nav.emailReport', icon: BarChart3, path: '/email-marketing/analytics' },
     ],
   },
 ];
@@ -140,41 +160,10 @@ const brainItems: NavItem[] = [
 
 const bottomNavigation: NavGroup[] = [
   {
-    labelKey: 'nav.automationsAnalytics',
+    labelKey: 'nav.group.system',
     items: [
       { labelKey: 'nav.workflow', icon: Workflow, path: '/workflows' },
-      { labelKey: 'nav.analytics', icon: BarChart3, path: '/analytics' },
-    ],
-  },
-  {
-    labelKey: 'nav.infrastructure',
-    items: [
-      { labelKey: 'nav.domains', icon: Globe, path: '/domini' },
-      { labelKey: 'nav.services', icon: Package, path: '/servizi' },
-    ],
-  },
-  {
-    labelKey: 'nav.marketing',
-    items: [
-      { labelKey: 'nav.campaigns', icon: Megaphone, path: '/marketing/campagne' },
-      { labelKey: 'nav.newsletter', icon: MailPlus, path: '/marketing/newsletter' },
-    ],
-  },
-  {
-    labelKey: 'nav.emailMarketing',
-    items: [
-      { labelKey: 'nav.emailCampaigns', icon: Send, path: '/email-marketing/campagne' },
-      { labelKey: 'nav.audience', icon: Users, path: '/email-marketing/audience' },
-      { labelKey: 'nav.lists', icon: Layers, path: '/email-marketing/liste' },
-      { labelKey: 'nav.segments', icon: Filter, path: '/email-marketing/segmenti' },
-      { labelKey: 'nav.forms', icon: FileCode, path: '/email-marketing/form' },
-      { labelKey: 'nav.automations', icon: Workflow, path: '/email-marketing/automazioni' },
-      { labelKey: 'nav.analytics', icon: BarChart3, path: '/email-marketing/analytics' },
-    ],
-  },
-  {
-    labelKey: 'nav.privacy',
-    items: [
+      { labelKey: 'nav.siteAnalytics', icon: BarChart3, path: '/analytics' },
       { labelKey: 'nav.gdprRequests', icon: ShieldAlert, path: '/privacy/gdpr-requests' },
       { labelKey: 'nav.cookieConsent', icon: Cookie, path: '/privacy/cookie-consent' },
     ],
@@ -274,7 +263,7 @@ export function SidebarNav({ collapsed }: { collapsed: boolean }) {
   const [canScrollDown, setCanScrollDown] = useState(false);
 
   const groups = useMemo<NavGroup[]>(
-    () => [...navigation, { labelKey: 'nav.secondBrain', items: brainItems }, ...bottomNavigation],
+    () => [...navigation, { labelKey: 'nav.group.notes', items: brainItems }, ...bottomNavigation],
     [],
   );
 
