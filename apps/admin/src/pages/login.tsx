@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
+import { AuthCover } from '@/components/brand/auth-cover';
 import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -108,41 +109,27 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      {/* Left — cover */}
-      <div className="relative hidden lg:block">
-        <img
-          src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80"
-          alt="Cover"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/20" />
-        <div className="absolute inset-0 flex flex-col justify-between p-12">
-          <div>
-            <Logo className="h-12 w-auto text-white drop-shadow-lg" />
-          </div>
-          <div className="space-y-4">
-            <blockquote className="text-white/90 text-lg leading-relaxed max-w-sm font-light">
-              "Il design non è solo come appare. Il design è come funziona."
-            </blockquote>
-            <footer className="text-white/50 text-sm">— Steve Jobs</footer>
-          </div>
-        </div>
-      </div>
+    <div className="grid min-h-screen lg:grid-cols-2 bg-background">
+      {/* Left — cover tipografica, come il login del portale clienti */}
+      <AuthCover
+        headline="Il tuo lavoro, in un posto solo."
+        description="Clienti, progetti, preventivi, fatture e calendario. Tutto qui, sempre aggiornato."
+        bullets={['Accesso riservato all’amministratore', 'Sessione con cookie HttpOnly']}
+      />
 
       {/* Right — form */}
       <div className="flex items-center justify-center p-8">
         <div className="w-full max-w-sm space-y-8">
           {/* Mobile logo */}
-          <div className="lg:hidden flex justify-center">
-            <Logo className="h-10 w-auto text-foreground" />
+          <div className="lg:hidden flex justify-start">
+            <Logo className="h-6 w-auto text-foreground" />
           </div>
 
           {/* Title */}
           <div className="space-y-2">
-            <h1 className="text-3xl font-bold tracking-tight">Accedi</h1>
+            <h1 className="font-display text-[2rem] font-medium leading-[1.1] tracking-tight">Accedi</h1>
             <p className="text-muted-foreground text-sm">
-              Inserisci le credenziali per accedere al pannello
+              Inserisci email e password del pannello.
             </p>
           </div>
 
@@ -195,7 +182,7 @@ export default function LoginPage() {
             )}
 
             {mfaRequired && (
-              <div className="flex items-start gap-3 rounded-md border border-border p-3">
+              <div className="flex items-start gap-3 rounded-sm border border-border p-3">
                 <Checkbox
                   id="remember-me"
                   checked={rememberMe}
@@ -222,15 +209,15 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="space-y-3 text-center">
+          <div className="space-y-2 border-t border-border pt-5">
             <p className="text-xs text-muted-foreground">
-              Pannello amministrativo riservato
+              Pannello amministrativo riservato.
             </p>
             <a
               href={`${PORTAL_URL}/clienti/login`}
-              className="inline-block text-xs text-primary hover:underline"
+              className="inline-block text-[11px] font-medium uppercase tracking-[0.18em] text-foreground underline decoration-border-strong underline-offset-4 transition-colors hover:decoration-primary"
             >
-              Accedi all'area clienti &rarr;
+              Area clienti &rarr;
             </a>
           </div>
         </div>

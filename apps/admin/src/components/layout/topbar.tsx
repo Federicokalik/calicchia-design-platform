@@ -41,7 +41,7 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
 
       {/* Title + subtitle */}
       <div className="flex items-baseline gap-2 min-w-0 flex-1">
-        <h1 className="text-sm font-semibold text-foreground shrink-0 truncate">{title}</h1>
+        <h1 className="font-display text-base font-medium tracking-tight text-foreground shrink-0 truncate">{title}</h1>
         {subtitle && (
           <span className="text-xs text-muted-foreground truncate hidden sm:inline">{subtitle}</span>
         )}
@@ -61,9 +61,10 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
           size="sm"
           className="flex items-center gap-2 text-muted-foreground h-8 px-2.5"
           onClick={onSearchClick}
+          aria-label="Cerca"
         >
           <Search className="h-3.5 w-3.5" />
-          <kbd className="pointer-events-none inline-flex h-5 select-none items-center rounded border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
+          <kbd className="pointer-events-none inline-flex h-5 select-none items-center rounded-sm border bg-muted px-1.5 font-mono text-[10px] font-medium text-muted-foreground">
             ⌘K
           </kbd>
         </Button>

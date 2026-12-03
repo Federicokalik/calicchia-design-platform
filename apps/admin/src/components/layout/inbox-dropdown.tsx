@@ -125,8 +125,9 @@ export function InboxDropdown() {
           <Bell className="h-4 w-4" />
           {total > 0 && (
             <span className={cn(
-              'absolute -top-0.5 -right-0.5 min-w-[16px] h-4 rounded-full px-1 flex items-center justify-center text-[10px] font-semibold',
-              total > 0 && 'bg-red-500 text-white'
+              // Contatore = unico accento della topbar: arancio con testo ink (7,2:1).
+              'absolute -top-0.5 -right-0.5 min-w-[16px] h-4 rounded-sm px-1 flex items-center justify-center text-[10px] font-semibold tabular-nums',
+              total > 0 && 'bg-primary text-primary-foreground'
             )}>
               {total > 99 ? '99+' : total}
             </span>
@@ -135,7 +136,7 @@ export function InboxDropdown() {
       </PopoverTrigger>
       <PopoverContent align="end" className="w-96 p-0 max-h-[70vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between border-b px-3 py-2">
-          <h3 className="text-sm font-semibold">Inbox</h3>
+          <h3 className="font-display text-sm font-medium">Inbox</h3>
           <span className="text-xs text-muted-foreground">{total} item{total === 1 ? '' : 's'}</span>
         </div>
         <div className="flex-1 overflow-auto">
@@ -148,7 +149,7 @@ export function InboxDropdown() {
               const Icon = s.icon;
               return (
                 <div key={s.key} className="border-b last:border-b-0">
-                  <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/30 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                  <div className="flex items-center gap-2 px-3 py-1.5 bg-muted/30 text-[11px] font-medium uppercase tracking-[0.14em] text-muted-foreground">
                     <Icon className="h-3 w-3" />
                     {s.label}
                     <span className="ml-auto font-normal normal-case">{s.count}</span>

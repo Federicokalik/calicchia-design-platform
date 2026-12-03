@@ -5,6 +5,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { toast } from 'sonner';
 import { Loader2, ArrowRight, ShieldOff } from 'lucide-react';
+import { AuthCover } from '@/components/brand/auth-cover';
 import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -83,48 +84,34 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-2">
-      {/* Left — cover */}
-      <div className="relative hidden lg:block">
-        <img
-          src="https://images.unsplash.com/photo-1618005182384-a83a8bd57fbe?w=1200&auto=format&fit=crop&q=80"
-          alt="Cover"
-          className="absolute inset-0 h-full w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/40 to-black/20" />
-        <div className="absolute inset-0 flex flex-col justify-between p-12">
-          <div>
-            <Logo className="h-12 w-auto text-white drop-shadow-lg" />
-          </div>
-          <div className="space-y-4">
-            <blockquote className="text-white/90 text-lg leading-relaxed max-w-sm font-light">
-              "La semplicità è la sofisticatezza suprema."
-            </blockquote>
-            <footer className="text-white/50 text-sm">— Leonardo da Vinci</footer>
-          </div>
-        </div>
-      </div>
+    <div className="grid min-h-screen lg:grid-cols-2 bg-background">
+      {/* Left — cover tipografica, come il login del portale clienti */}
+      <AuthCover
+        headline="Il tuo lavoro, in un posto solo."
+        description="Clienti, progetti, preventivi, fatture e calendario. Tutto qui, sempre aggiornato."
+        bullets={['Un solo account amministratore', 'Sessione con cookie HttpOnly']}
+      />
 
       {/* Right — form */}
       <div className="flex items-center justify-center p-8">
         <div className="w-full max-w-sm space-y-8">
           {/* Mobile logo */}
-          <div className="lg:hidden flex justify-center">
-            <Logo className="h-10 w-auto text-foreground" />
+          <div className="lg:hidden flex justify-start">
+            <Logo className="h-6 w-auto text-foreground" />
           </div>
 
           {/* Header */}
           <div className="space-y-2">
-            <h1 className="text-3xl font-bold tracking-tight">Configurazione iniziale</h1>
+            <h1 className="font-display text-[2rem] font-medium leading-[1.1] tracking-tight">Configurazione iniziale</h1>
             <p className="text-muted-foreground text-sm">
-              Crea il tuo account amministratore per iniziare
+              Crea l'account amministratore. Serve solo la prima volta.
             </p>
           </div>
 
           {setupBlocked ? (
             <div className="space-y-6">
-              <div className="flex flex-col items-center gap-4 rounded-lg border border-destructive/20 bg-destructive/5 p-6 text-center">
-                <ShieldOff className="h-10 w-10 text-destructive/70" />
+              <div className="flex items-start gap-3 rounded-sm border border-border bg-card p-5">
+                <ShieldOff className="h-5 w-5 shrink-0 text-muted-foreground" />
                 <div className="space-y-1">
                   <p className="font-medium text-sm">Registrazione non disponibile</p>
                   <p className="text-xs text-muted-foreground">
@@ -208,10 +195,8 @@ export default function SetupPage() {
                 </Button>
               </form>
 
-              <p className="text-center text-xs text-muted-foreground">
-                Questo passaggio è necessario solo la prima volta.
-                <br />
-                Dopo la configurazione accederai dal login standard.
+              <p className="border-t border-border pt-5 text-xs text-muted-foreground">
+                Dopo la configurazione si entra dal login standard.
               </p>
             </>
           )}
