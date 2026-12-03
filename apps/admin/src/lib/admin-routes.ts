@@ -48,6 +48,7 @@ const ROUTES: LocalizedRoute[] = [
   { it: '/workflows', en: '/workflows' },
   { it: '/domini', en: '/domains' },
   { it: '/incassi', en: '/income' },
+  { it: '/fatture', en: '/invoices' },
   { it: '/fatturazione', en: '/billing' },
   { it: '/analytics', en: '/analytics' },
   { it: '/impostazioni', en: '/settings' },

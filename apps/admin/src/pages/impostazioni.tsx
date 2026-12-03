@@ -6,7 +6,7 @@ import { Bell,
   User, Link2, Key, KeyRound, History, Palette, FileSignature, Sparkles,
   Trash2, CheckCircle2, XCircle, RefreshCw, Building2, CreditCard, MapPin,
   Shield, Activity, ChevronDown, Scale, Database, Download, Upload, AlertTriangle,
-  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog,
+  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog, FileCode2,
 } from 'lucide-react';
 import { DEFAULT_CONTRACT_ARTICLES, DEFAULT_CLAUSOLE_VESSATORIE, parseContractArticle } from '@calicchia/shared';
 import { McpTokensSection } from './impostazioni/mcp-tokens-section';
@@ -18,6 +18,7 @@ import { CaptchaSection } from './impostazioni/captcha-section';
 import { StackBackupSection } from './impostazioni/stack-backup-section';
 import { SystemJobsSection } from './impostazioni/system-jobs-section';
 import { NotificationsSection } from './impostazioni/notifications-section';
+import { EInvoiceSection } from './impostazioni/einvoice-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -60,6 +61,7 @@ const NAV_GROUPS = [
     label: 'Documenti',
     items: [
       { id: 'preventivi', label: 'Preventivi & PDF', icon: FileSignature },
+      { id: 'fattura-elettronica', label: 'Fattura elettronica', icon: FileCode2 },
     ],
   },
   {
@@ -985,6 +987,9 @@ export default function ImpostazioniPage() {
             )}
           </>
         )}
+
+        {/* === FATTURA ELETTRONICA === */}
+        {activeTab === 'fattura-elettronica' && <EInvoiceSection />}
 
         {/* === KNOWLEDGE BASE AI === */}
         {activeTab === 'knowledge-base' && <KnowledgeBaseSection />}
