@@ -4,7 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
   Inbox, Mail, Phone, Calendar, Filter,
-  Trash2, Archive, ArchiveRestore, Eye, UserPlus, Tag,
+  Trash2, Archive, ArchiveRestore, Eye, Kanban, Tag,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { apiFetch } from '@/lib/api';
+import { LEADS_QUERY_KEY, fetchLeads, findLeadForContact } from '@/lib/leads';
 import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 
 interface Contact {
@@ -57,7 +58,21 @@ export default function ContattiPage() {
     queryKey: ['contacts', filter],
     queryFn: () => apiFetch(`/api/contacts?filter=${filter}`),
   });
-  const contacts = data?.contacts ?? [];
+  const contacts = useMemo(() => data?.contacts ?? [], [data]);
+
+  // Fase 5: ogni messaggio del form diventa da solo una trattativa (nuova o
+  // aggiunta a quella aperta della stessa persona): qui solo il link.
+  const { data: leads } = useQuery({ queryKey: LEADS_QUERY_KEY, queryFn: fetchLeads });
+  const leadByContact = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!leads) return map;
+    for (const c of contacts) {
+      const lead = findLeadForContact(c, leads);
+      if (lead) map.set(c.id, lead.id);
+    }
+    return map;
+  }, [contacts, leads]);
+  const openInPipeline = (leadId: string) => navigate(localizedPath(`/pipeline?lead=${leadId}`));
 
   const stats = useMemo(() => {
     const total = contacts.length;
@@ -96,20 +111,6 @@ export default function ContattiPage() {
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Eliminazione fallita'),
   });
 
-  const promoteMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/contacts/${id}/promote-to-lead`, { method: 'POST' }),
-    onSuccess: (data: { lead: { id: string }; alreadyExisted: boolean }) => {
-      queryClient.invalidateQueries({ queryKey: ['contacts'] });
-      toast.success(data.alreadyExisted ? 'Lead già esistente — apro la pipeline' : 'Lead creato — apro la pipeline');
-      setOpened(null);
-      // No /leads/:id route — leads live in the pipeline kanban. Open it so the
-      // newly created card is visible.
-      navigate(localizedPath('/pipeline'));
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Promozione fallita'),
-  });
-
   useTopbar({
     title: 'Contatti dal sito',
     subtitle: `${stats.total} totali · ${stats.unread} da leggere`,
@@ -143,6 +144,7 @@ export default function ContattiPage() {
       ) : (
         <div className="rounded-lg border bg-card divide-y">
           {contacts.map((c) => {
+            const leadId = leadByContact.get(c.id);
             const actions: RowAction[] = [
               {
                 label: 'Apri',
@@ -157,11 +159,7 @@ export default function ContattiPage() {
                 icon: Eye,
                 onClick: () => markRead.mutate({ id: c.id, is_read: !c.is_read }),
               },
-              {
-                label: 'Promuovi a Lead',
-                icon: UserPlus,
-                onClick: () => promoteMutation.mutate(c.id),
-              },
+              ...(leadId ? [{ label: 'Vedi in pipeline', icon: Kanban, onClick: () => openInPipeline(leadId) }] : []),
               {
                 label: c.is_archived ? 'Rimuovi archivio' : 'Archivia',
                 icon: c.is_archived ? ArchiveRestore : Archive,
@@ -248,9 +246,11 @@ export default function ContattiPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2 pt-3 border-t">
-                    <Button size="sm" onClick={() => promoteMutation.mutate(opened.id)} disabled={promoteMutation.isPending} className="gap-1.5">
-                      <UserPlus className="h-3.5 w-3.5" /> {promoteMutation.isPending ? 'Promuovo…' : 'Promuovi a Lead'}
-                    </Button>
+                    {leadByContact.get(opened.id) && (
+                      <Button size="sm" onClick={() => { const leadId = leadByContact.get(opened.id)!; setOpened(null); openInPipeline(leadId); }} className="gap-1.5">
+                        <Kanban className="h-3.5 w-3.5" /> Vedi in pipeline
+                      </Button>
+                    )}
                     <Button size="sm" variant="outline" onClick={() => markRead.mutate({ id: opened.id, is_read: !opened.is_read })} className="gap-1.5">
                       <Eye className="h-3.5 w-3.5" /> Segna come {opened.is_read ? 'non letto' : 'letto'}
                     </Button>
@@ -278,7 +278,7 @@ export default function ContattiPage() {
             <AlertDialogHeader>
               <AlertDialogTitle>Eliminare il contatto?</AlertDialogTitle>
               <AlertDialogDescription>
-                Il contatto da <strong>{deleteFor.email}</strong> verrà eliminato. Eventuali lead già creati restano in pipeline.
+                Il messaggio di <strong>{deleteFor.email}</strong> verrà eliminato. La trattativa in pipeline, se c&apos;è, resta.
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>

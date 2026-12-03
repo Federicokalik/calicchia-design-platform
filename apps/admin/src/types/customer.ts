@@ -19,6 +19,10 @@ export interface Customer {
   notes: string | null;
   tags: string[];
   status: CustomerStatus;
+  /** Logo mostrato nel portale del cliente. */
+  portal_logo?: string | null;
+  /** Fase 5: almeno una persona del cliente ha un codice attivo per il portale. */
+  has_portal_access?: boolean;
   total_revenue: number;
   lifetime_value: number;
   lead_id: string | null;
