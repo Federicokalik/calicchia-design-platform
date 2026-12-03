@@ -12,7 +12,7 @@ import { DEFAULT_CONTRACT_ARTICLES, DEFAULT_CLAUSOLE_VESSATORIE, parseContractAr
 import { McpTokensSection } from './impostazioni/mcp-tokens-section';
 import { CaldavTokensSection } from './impostazioni/caldav-tokens-section';
 import { WhatsAppSection } from './impostazioni/whatsapp-section';
-import { MfaSection } from './impostazioni/mfa-section';
+import { SecuritySection } from './impostazioni/security-section';
 import { KnowledgeBaseSection } from './impostazioni/knowledge-base-section';
 import { CaptchaSection } from './impostazioni/captcha-section';
 import { StackBackupSection } from './impostazioni/stack-backup-section';
@@ -72,7 +72,7 @@ const NAV_GROUPS = [
   {
     label: 'Sicurezza & accesso',
     items: [
-      { id: 'sicurezza', label: '2FA', icon: Shield },
+      { id: 'sicurezza', label: 'Accesso e dispositivi', icon: Shield },
       { id: 'api-keys', label: 'API Keys', icon: Key },
       { id: 'mcp-tokens', label: 'Token MCP', icon: KeyRound },
       { id: 'caldav-tokens', label: 'CalDAV', icon: CalendarClock },
@@ -955,7 +955,7 @@ export default function ImpostazioniPage() {
         {activeTab === 'knowledge-base' && <KnowledgeBaseSection />}
 
         {/* === TOKEN MCP === */}
-        {activeTab === 'sicurezza' && <MfaSection />}
+        {activeTab === 'sicurezza' && <SecuritySection />}
 
         {activeTab === 'mcp-tokens' && <McpTokensSection />}
 

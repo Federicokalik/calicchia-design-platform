@@ -31,7 +31,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { app, ensureTestAdmin, signTestToken } from '../../../api/test/helpers/http';
+import { adminSessionCookies, app, ensureTestAdmin } from '../../../api/test/helpers/http';
 import { resetCalendarBaseline } from '../../../api/test/helpers/db';
 import { radicaleAvailability, startRadicale, TEST_PRINCIPAL, type RadicaleServer } from '../../../api/test/helpers/radicale';
 import { sql } from '../../../api/src/db';
@@ -149,7 +149,7 @@ async function main(): Promise<void> {
           return send(res, 200, { hour: 8 + Math.floor(n / 2), minute: (n % 2) * 30 });
         }
         if (req.method === 'POST' && path === '/session') {
-          return send(res, 200, { token: await signTestToken() });
+          return send(res, 200, { cookies: await adminSessionCookies() });
         }
         if (req.method === 'POST' && path === '/mode') {
           const { mode } = await readJson(req);

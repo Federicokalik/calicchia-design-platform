@@ -18,8 +18,16 @@ import '../stack/origins';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';
-import { app, ensureTestAdmin, signTestToken } from '../../../api/test/helpers/http';
 import { runPendingMigrations } from '../../../api/src/lib/db-migrate';
+
+// E2E_ADMIN_URL: origine da cui si apre l'admin (es. http://localhost:4173),
+// per provare le passkey (WebAuthn vuole un dominio, non un IP). Va impostata
+// prima di caricare l'app: Better Auth legge ADMIN_URL alla creazione.
+if (process.env.E2E_ADMIN_URL) {
+  process.env.ADMIN_URL = process.env.E2E_ADMIN_URL;
+  process.env.CORS_ORIGINS = [process.env.E2E_ADMIN_URL, process.env.CORS_ORIGINS].filter(Boolean).join(',');
+}
+const { adminSessionCookies, app, ensureTestAdmin } = await import('../../../api/test/helpers/http');
 
 const API_PORT = Number(process.env.E2E_API_PORT || 3001);
 const CONTROL_PORT = Number(process.env.E2E_CONTROL_PORT || 3002);
@@ -42,7 +50,7 @@ async function main(): Promise<void> {
         res.end(JSON.stringify(body));
       };
       if (req.method === 'GET' && path === '/health') return send(200, { ok: true });
-      if (req.method === 'POST' && path === '/session') return send(200, { token: await signTestToken() });
+      if (req.method === 'POST' && path === '/session') return send(200, { cookies: await adminSessionCookies() });
       return send(404, { error: 'not found' });
     })().catch((err) => {
       res.writeHead(500);
