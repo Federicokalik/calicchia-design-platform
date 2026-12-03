@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import {
   LayoutDashboard, Kanban, Users, FolderKanban, Calendar,
-  FileText, Image, Sparkles, Globe, Receipt, BarChart3, Settings,
+  FileText, Image, Sparkles, Globe, Receipt, Banknote, BarChart3, Settings,
   FileSignature, Plus, User,
   StickyNote, PenTool, GitBranch, Workflow, Brain,
   type LucideIcon,
@@ -42,6 +42,7 @@ const pages: CommandLink[] = [
   { labelKey: 'nav.mindMaps', icon: GitBranch, path: '/boards/mindmap' },
   { labelKey: 'nav.workflow', icon: Workflow, path: '/workflows' },
   { labelKey: 'nav.domains', icon: Globe, path: '/domini' },
+  { labelKey: 'nav.income', icon: Banknote, path: '/incassi' },
   { labelKey: 'nav.billing', icon: Receipt, path: '/fatturazione' },
   { labelKey: 'nav.analytics', icon: BarChart3, path: '/analytics' },
   { labelKey: 'nav.settings', icon: Settings, path: '/impostazioni' },

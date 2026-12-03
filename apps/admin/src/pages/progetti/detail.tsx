@@ -728,9 +728,9 @@ function ProgettoDetailPage() {
           </div>
         </TabsContent>
 
-        {/* Incassi — payment_tracker + auto Stripe/PayPal/Revolut filtrati per progetto */}
+        {/* Incassi — registro unico (fase 3): incassi e crediti del progetto */}
         <TabsContent value="incassi">
-          {id && <ProjectIncomePanel projectId={id} />}
+          {id && <ProjectIncomePanel projectId={id} customerId={project?.customer_id ?? null} customerName={project?.customer_name ?? null} />}
         </TabsContent>
 
         {/* Spese — expenses filtrate per progetto */}
