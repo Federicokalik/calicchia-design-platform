@@ -69,5 +69,6 @@ search.get('/fulltext', async (c) => {
     `;
   }
 
-  return c.json({ results });
+  // search_vector è un indice interno (come nel dettaglio di blog e portfolio).
+  return c.json({ results: results.map(({ search_vector: _sv, ...row }) => row) });
 });

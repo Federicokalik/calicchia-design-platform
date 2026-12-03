@@ -22,7 +22,7 @@ Da `apps/api`, oppure dalla radice con `pnpm --filter @calicchia/api <script>`:
 |---|---|
 | `pnpm test:migrate` | Applica le migrazioni al database dei test, con lo stesso runner del boot dell'API e senza `.env`. |
 | `pnpm test` | Esegue tutte le suite (`test/**/*.test.ts`). |
-| `pnpm test:smoke` | Esegue lo smoke dell'infrastruttura (`test/smoke`). |
+| `pnpm test:smoke` | Esegue lo smoke dell'infrastruttura e lo sweep di tutte le GET admin (`test/smoke`). |
 | `pnpm test:contracts` | Esegue i test di contratto (`test/contracts`). |
 | `pnpm test:calendar` | Esegue i casi del calendario (`test/calendar`). |
 | `pnpm test crm` | Clienti (dati fiscali, billing_emails, webhook Stripe), domini (validazione, rinnovo), posta (allegati, bozze, copia in Inviati con SMTP/IMAP finti di `helpers/mail-servers.ts`), proforma (numerazione, PDF, invio, pagamento → fattura), aliquota e bollo nell'XML SDI (`test/crm`). Il PDF reale delle proforma richiede Chrome/Chromium (`helpers/crm.ts` → `findChrome()`), altrimenti quel test viene saltato. |
@@ -82,6 +82,8 @@ test/
     mock_verify.py       mock di POST /api/caldav-backend/verify-credentials (stdlib)
     json-schema-lite.ts  validatore minimo di JSON Schema per gli schemi dei contratti di Radicale
   smoke/infra.test.ts    prova che tutti i pezzi funzionano insieme
+  smoke/admin-sweep.test.ts  sweep di tutte le GET admin (vedi "Sweep delle GET admin"), con le fixture in
+                         _admin-sweep-fixtures.ts e la classificazione in __snapshots__/admin-get-routes.json
   contracts/             contratti F0 (sito, admin v1, MCP, feed, agenda, capacity/slot) e F1 (backend CalDAV interno e app-password)
     _json-contract.ts    store JSON degli snapshot di contratto e differenze ammesse
     _http-contract.ts    voci di snapshot per i contratti HTTP
@@ -233,6 +235,19 @@ Il normalizzatore sostituisce con segnaposto numerati per prima apparizione e co
 - negli ICS, DTSTAMP, CREATED e LAST-MODIFIED vengono fissati, dopo l'unfold delle righe.
 
 Ordine degli elementi, ordine delle chiavi e campi semantici (`start_time`, `end_time`, `recurrence_id`, `exdates`, `status`, `source`…) restano invariati. Per casi semplici fuori dai contratti si può usare `t.assert.snapshot`: gli snapshot nativi (`*.test.ts.snapshot`) stanno accanto al file di test e vanno committati.
+
+### Sweep delle GET admin (`smoke/admin-sweep.test.ts`)
+
+Livello A della strategia di test: ogni GET sotto i prefissi admin (`getAdminPrefixes()`: i `protectedPaths` di `app.ts` più i prefissi con l'auth inline) viene letta da `app.routes` e chiamata con fixture realistiche create una volta (cliente con hash del codice del portale, lead, progetto con task, deliverable e commenti, preventivo firmato con token, OTP e immagine, proforma, fattura, abbonamento, dominio, articolo, portfolio, nota, caricamento, spesa, newsletter, workflow con secret del webhook, casella email, chat WhatsApp, calendario...). Per ogni route: 401 senza token, 2xx con il JWT admin (o lo stato dichiarato), nessuna chiave di credenziali o segreti con un valore nel JSON (anche annidata, `FORBIDDEN_KEYS`) né nell'intestazione dei CSV, nessun segreto piantato nelle fixture né hash bcrypt nel corpo, elenchi sotto 300 KB. Alcune route sono provate anche con le query che cambiano la forma della risposta (`format=json` degli export, ricerche).
+
+`smoke/__snapshots__/admin-get-routes.json` classifica ogni GET admin: `"tested"`, `{ "expect": 409, "reason": "..." }` (chiamata, stato atteso non 2xx) oppure `{ "skip": "<motivo>" }` (stream SSE, binari, servizi esterni come IMAP o S4, effetti collaterali su GET, route pubbliche sotto un prefisso con auth inline). Il test di copertura fallisce se l'app ha una GET admin non classificata o se lo snapshot ne elenca una sparita. Per una route nuova: parametri di percorso in `PARAM_BY_RESOURCE`, query obbligatorie in `OVERRIDES`, eventuali fixture in `_admin-sweep-fixtures.ts`; poi
+
+```sh
+UPDATE_SNAPSHOTS=1 pnpm test test/smoke/admin-sweep.test.ts   # aggiunge le nuove come "tested", toglie le sparite
+pnpm test test/smoke/admin-sweep.test.ts -- --test-update-snapshots   # equivalente
+```
+
+Le classificazioni esistenti restano; un `skip` va motivato in concreto e la lista delle chiavi vietate non si accorcia per far passare un test: si corregge la route.
 
 ## Radicale (`helpers/radicale.ts`)
 
