@@ -44,6 +44,9 @@ const SUITES: Record<string, string> = {
   security: 'test/security/**/*.test.ts',
   // Analytics del sito: identità degli hit di /api/track e KPI della panoramica.
   analytics: 'test/analytics/**/*.test.ts',
+  // Job in background: registro dei run (job_runs), reportJobProblem, fuso di
+  // Roma, recupero all'avvio e API del pannello Sistema.
+  system: 'test/system/**/*.test.ts',
 };
 
 /** Opzioni di node --test che accettano il valore come argomento separato. */

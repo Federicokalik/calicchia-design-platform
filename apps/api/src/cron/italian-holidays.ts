@@ -51,9 +51,11 @@ import { isRadicaleError } from '../lib/calendar/radicale/errors';
 import { raiseIndexAlert } from '../lib/calendar/radicale/health';
 import { radicaleRuntime, syncCollection, verifyVolumeIdentity } from '../lib/calendar/radicale/sync';
 import { withCalendarWriteGate } from '../lib/calendar/radicale/write-gate';
+import { reportJobProblem, reportJobWarning } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'cron-italian-holidays' });
+const JOB = 'italian-holidays';
 
 const YEARS_AHEAD = 6;
 // Migr. 147: source dedicato per eventi auto-gestiti (prima ripiegava su
@@ -94,9 +96,15 @@ export async function runItalianHolidays(): Promise<void> {
   if (kind === 'radicale') {
     if (writesSuspendedInMode(state.mode)) {
       log.warn({ mode: state.mode }, 'festività: scritture del calendario sospese, riprova al prossimo giro');
+      // Stato voluto (finestra di passaggio del calendario), non un guasto.
+      reportJobWarning(JOB, `Festività non scritte: scritture del calendario sospese (modo ${state.mode})`);
       return;
     }
-    await runItalianHolidaysOnRadicale(italianHolidaysWindow());
+    const result = await runItalianHolidaysOnRadicale(italianHolidaysWindow());
+    // Prima i salti restavano nel log: il job risultava riuscito senza aver scritto nulla.
+    if (result.skipped) {
+      reportJobProblem(JOB, `Festività non scritte su Radicale (${result.skipped})`, { ...result });
+    }
     return;
   }
 

@@ -7,9 +7,11 @@
  */
 import { sql } from '../db';
 import { syncAccount } from '../lib/mail/sync-service';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'mail-sync' });
+const JOB = 'mail-sync';
 
 export async function runMailSync(): Promise<void> {
   if (!process.env.MAIL_ENC_KEY) return; // silently skip if mail not configured
@@ -30,9 +32,17 @@ export async function runMailSync(): Promise<void> {
       if (fetched > 0) {
         log.info(`${acc.email}: ${fetched} new`);
       }
+      // Cartelle fallite con altre riuscite: syncAccount non lancia.
+      const failed = results.filter((r) => r.error);
+      if (failed.length) {
+        reportJobProblem(JOB, `${acc.email}: ${failed.map((r) => `${r.folder}: ${r.error}`).join(' · ')}`, {
+          account_id: acc.id,
+        });
+      }
     } catch (err) {
       log.error({ err }, `${acc.email}`);
       // last_error is already stored by syncAccount
+      reportJobProblem(JOB, `${acc.email}: ${err instanceof Error ? err.message : String(err)}`, { account_id: acc.id });
     }
   }
 }

@@ -12,8 +12,12 @@
 
 import { sql } from '../db';
 import { downloadMedia } from '../lib/whatsapp';
+import { reportJobProblem, reportJobWarning } from '../lib/jobs/report';
 
+const JOB = 'whatsapp-media-fetch';
 const BATCH_SIZE = 20;
+/** Tentativi oltre i quali il media non si riprova più (filtro della query). */
+const MAX_ATTEMPTS = 3;
 
 interface PendingRow {
   id: string;
@@ -29,7 +33,7 @@ export async function runWhatsAppMediaFetch(): Promise<void> {
     WHERE media_path IS NULL
       AND external_id IS NOT NULL
       AND type IN ('image','document','audio','video','sticker')
-      AND COALESCE((meta->>'media_failed_attempts')::int, 0) < 3
+      AND COALESCE((meta->>'media_failed_attempts')::int, 0) < ${MAX_ATTEMPTS}
       AND created_at > now() - interval '7 days'
     ORDER BY created_at DESC
     LIMIT ${BATCH_SIZE}
@@ -51,6 +55,13 @@ export async function runWhatsAppMediaFetch(): Promise<void> {
       `;
     } catch (err) {
       const attempts = Number(row.meta?.media_failed_attempts || 0) + 1;
+      const message = (err as Error).message?.slice(0, 200) || 'errore sconosciuto';
+      // Gli errori transitori si riprovano: diventa un problema solo all'ultimo tentativo.
+      if (attempts >= MAX_ATTEMPTS) {
+        reportJobProblem(JOB, `Media WhatsApp non scaricato dopo ${attempts} tentativi: ${message}`, { message_id: row.id, type: row.type });
+      } else {
+        reportJobWarning(JOB, `Download del media non riuscito (tentativo ${attempts}): ${message}`, { message_id: row.id });
+      }
       await sql`
         UPDATE whatsapp_messages
         SET meta = meta || ${sql.json({

@@ -285,8 +285,9 @@ const F4_STATE_TABLES = [
   'public.cal_migration_transitions',
 ];
 
-/** Coda e heartbeat del servizio `backup` (173). */
+/** Coda e heartbeat del servizio `backup` (173) e registro dei run dei job (176). */
 const STACK_BACKUP_STATE_TABLES = [
+  'public.job_runs',
   'public.stack_backup_agent',
   'public.stack_backup_runs',
 ];
