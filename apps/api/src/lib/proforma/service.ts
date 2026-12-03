@@ -506,7 +506,7 @@ export async function markProformaPaid(id: string, input: MarkPaidInput = {}): P
 
     // Fase 4: bozza di fattura elettronica con le righe della proforma (bollo
     // compreso), da emettere in Fatture. Niente più riga in `invoices`.
-    const draft = await draftFromProforma(tx, id, payment.payment.id);
+    const draft = await draftFromProforma(tx, id, payment.payment.id, paidAmountCents);
 
     await tx`
       UPDATE proformas SET status = 'converted', paid_at = ${paidAt}, payment_method = ${input.payment_method ?? null},

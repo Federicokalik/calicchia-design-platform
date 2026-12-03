@@ -418,7 +418,7 @@ export async function draftFromPayments(paymentIds: string[], opts: { createdBy?
 }
 
 /** Bozza dalla proforma pagata: stesse righe (bollo compreso), collegata all'incasso. */
-export async function draftFromProforma(tx: Tx, proformaId: string, paymentId: string | null): Promise<EInvoiceRow> {
+export async function draftFromProforma(tx: Tx, proformaId: string, paymentId: string | null, paidCents?: number): Promise<EInvoiceRow> {
   const [pf] = await tx`SELECT * FROM proformas WHERE id = ${proformaId}`;
   if (!pf) throw new EInvoiceError('Proforma non trovata', 404);
   const lines = (pf.line_items as Array<{ kind: string; description: string; quantity: number; unit_price_cents: number }>)
@@ -430,7 +430,7 @@ export async function draftFromProforma(tx: Tx, proformaId: string, paymentId: s
     customerId: String(pf.customer_id),
     proformaId,
     lines,
-    payments: paymentId ? [{ paymentId, amountCents: Number(pf.paid_amount_cents ?? pf.total_cents) }] : [],
+    payments: paymentId ? [{ paymentId, amountCents: paidCents ?? Number(pf.paid_amount_cents ?? pf.total_cents) }] : [],
     paymentMethod: 'MP05',
     causale: `Saldo proforma ${pf.number}`,
   }, tx);

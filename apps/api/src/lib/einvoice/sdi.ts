@@ -210,8 +210,13 @@ export async function sendInvoice(id: string, provider: EInvoicingProvider = get
     if (row.status !== 'issued' && row.status !== 'rejected') {
       throw new EInvoiceError(`Fattura già trasmessa (stato: ${row.status})`, 409);
     }
-    if (row.status === 'rejected' || !row.xml_path) {
-      // Rinvio dopo uno scarto: file nuovo (nome univoco), stessi numero e data.
+    // Rinvio dopo uno scarto: file nuovo (lo SDI rifiuta un nome già usato),
+    // stessi numero e data, dati del cliente riletti (spesso lo scarto è un
+    // codice destinatario o una P.IVA sbagliati, corretti sul cliente). Se la
+    // fattura è già stata corretta (updateDraft rigenera l'XML) si manda quello.
+    const lastSentFile = (Array.isArray(row.sdi_history) ? row.sdi_history as Array<{ id?: string; file_name?: string }> : [])
+      .filter((h) => h.id?.startsWith('send:')).at(-1)?.file_name;
+    if (!row.xml_path || (row.status === 'rejected' && (!lastSentFile || lastSentFile === row.xml_filename))) {
       await refreshSnapshots(tx, row);
       row = (await getInvoice(id, tx))!;
     }
@@ -220,7 +225,7 @@ export async function sendInvoice(id: string, provider: EInvoicingProvider = get
       const sent = await provider.send({ invoiceId: row.id, fileName: row.xml_filename!, xml });
       const history = [...(Array.isArray(row.sdi_history) ? row.sdi_history : []), {
         id: `send:${sent.providerRef}`, provider_ref: sent.providerRef, state: 'InvioProvider', at: new Date().toISOString(),
-        description: `Inviata a ${provider.name} (${row.xml_filename})`,
+        file_name: row.xml_filename, description: `Inviata a ${provider.name} (${row.xml_filename})`,
       }];
       await tx`
         UPDATE e_invoices SET status = 'sent', provider = ${provider.name}, provider_ref = ${sent.providerRef},

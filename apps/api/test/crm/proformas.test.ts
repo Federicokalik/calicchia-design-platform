@@ -343,16 +343,16 @@ describe('flusso rinnovo dominio', () => {
     });
     assert.ok(!smtp.messages.some((m) => m.rcpt.includes(amm)), 'nessun promemoria al cliente che ha già la proforma');
 
-    // Pagamento → fattura in BOZZA (decisione 4), dominio rinnovato, proforma convertita.
+    // Pagamento → bozza di fattura elettronica (fase 4), dominio rinnovato, proforma convertita.
     const before = domain.expiration_date as Date;
     const paid = await api.post(`/api/proformas/${p.id}/mark-paid`, { auth: 'admin', body: { paid_at: isoDate(0), payment_method: 'bonifico' } });
     assert.equal(paid.status, 200, paid.text);
     assert.equal(paid.json.proforma.status, 'converted');
+    assert.equal(paid.json.invoice.kind, 'e_invoice');
     assert.equal(paid.json.invoice.status, 'draft');
-    assert.equal(Number(paid.json.invoice.tax_rate), 0);
     assert.equal(Number(paid.json.invoice.total), 15);
-    assert.equal(paid.json.invoice.source, 'proforma');
-    assert.equal(paid.json.invoice.invoice_number, null);
+    assert.equal(paid.json.invoice.number, null, 'il numero arriva all\'emissione');
+    assert.equal(paid.json.proforma.converted_einvoice_id, paid.json.invoice.id);
     assert.equal(paid.json.renewals.length, 1);
 
     const [d] = await sql<Array<{ expiration_date: string; last_alert_milestone: number | null }>>`
@@ -363,7 +363,7 @@ describe('flusso rinnovo dominio', () => {
     assert.equal(d.expiration_date, expected.toISOString().slice(0, 10));
     assert.equal(d.last_alert_milestone, null, 'milestone degli alert azzerata per la prossima scadenza');
     const [renewal] = await sql`SELECT invoice_id, cost FROM domain_renewals WHERE domain_id = ${domain.id}`;
-    assert.equal(renewal.invoice_id, paid.json.invoice.id);
+    assert.equal(renewal.invoice_id, null, 'la vecchia tabella invoices non si usa più');
     assert.equal(Number(renewal.cost), 15);
 
     // Idempotenza: seconda chiamata → stessa fattura, nessun secondo rinnovo.
@@ -380,7 +380,7 @@ describe('flusso rinnovo dominio', () => {
     assert.equal(customer.id, next.json.proforma.customer_id);
   });
 
-  test('rinnovo pluriennale sopra soglia: bollo nella proforma e riga stamp_duty nella fattura pagata su richiesta', async () => {
+  test('rinnovo pluriennale sopra soglia: bollo nella proforma e riga stamp_duty nella bozza di fattura', async () => {
     const { domain } = await scenario({ renewal_cost: 15 });
     const created = await api.post(`/api/domains/${domain.id}/proforma`, { auth: 'admin', body: { years: 6, number: undefined } });
     assert.equal(created.status, 201, created.text);
@@ -390,13 +390,15 @@ describe('flusso rinnovo dominio', () => {
     assert.equal(p.total, 92);
     assert.match(p.legal_notes, /marca da bollo/);
 
-    const paid = await api.post(`/api/proformas/${p.id}/mark-paid`, { auth: 'admin', body: { invoice_status: 'paid', invoice_number: `FT ${crm.prefix}` } });
+    // Il numero della fattura non si imposta più qui: si emette da Fatture.
+    const old = await api.post(`/api/proformas/${p.id}/mark-paid`, { auth: 'admin', body: { invoice_status: 'paid', invoice_number: `FT ${crm.prefix}` } });
+    assert.equal(old.status, 400);
+    const paid = await api.post(`/api/proformas/${p.id}/mark-paid`, { auth: 'admin', body: {} });
     assert.equal(paid.status, 200, paid.text);
-    assert.equal(paid.json.invoice.status, 'paid');
-    assert.equal(paid.json.invoice.invoice_number, `FT ${crm.prefix}`);
-    assert.equal(Number(paid.json.invoice.amount_due), 0);
+    assert.equal(paid.json.invoice.status, 'draft');
+    assert.equal(paid.json.invoice.total_cents, 9200);
     const stamp = paid.json.invoice.line_items.find((l: { kind: string }) => l.kind === 'stamp_duty');
-    assert.equal(stamp.amount, 2);
+    assert.equal(stamp.amount_cents, 200);
     assert.equal(paid.json.renewals[0].expiration_after.slice(0, 4), String(Number(paid.json.renewals[0].expiration_before.slice(0, 4)) + 6));
   });
 
