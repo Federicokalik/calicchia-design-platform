@@ -1,3 +1,4 @@
+import { currentUserId } from '../lib/auth/current-user';
 import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
@@ -271,7 +272,7 @@ payments.patch('/schedules/:id', async (c) => {
   const body = await c.req.json() as Record<string, unknown>;
 
   const [existing] = await sql`
-    SELECT id, status, amount FROM payment_schedules WHERE id = ${id} LIMIT 1
+    SELECT id, status, amount, paid_amount FROM payment_schedules WHERE id = ${id} LIMIT 1
   ` as ScheduleRow[];
 
   if (!existing) return c.json({ error: 'Piano pagamento non trovato' }, 404);
@@ -314,7 +315,33 @@ payments.patch('/schedules/:id', async (c) => {
     UPDATE payment_schedules SET ${sql(updates)} WHERE id = ${id} RETURNING *
   ` as Array<Record<string, unknown>>;
 
-  return c.json({ schedule: row });
+  // Registro degli incassi (fase 3): segnare una rata pagata (o aumentarne il
+  // pagato) registra l'incasso della differenza, abbinato al credito della
+  // rata. Una riduzione non cancella incassi: si annullano da Incassi.
+  const { recordPayment, receivableForSchedule, toCents, methodFromText } = await import('../lib/money/ledger');
+  const deltaCents = toCents(row.paid_amount as string) - toCents(existing.paid_amount ?? 0);
+  let ledgerPaymentId: string | null = null;
+  if (deltaCents > 0) {
+    const receivableId = await receivableForSchedule(id);
+    const res = await recordPayment({
+      amountCents: deltaCents,
+      receivedOn: (body.paid_at as string | undefined) ?? (row.paid_at as string | Date | null) ?? new Date(),
+      method: methodFromText(body.payment_method as string | undefined),
+      source: 'schedule',
+      projectId: (row.project_id as string | null) ?? null,
+      description: String(row.title || 'Rata'),
+      createdBy: currentUserId(c),
+      metadata: { schedule_id: id },
+      allocations: receivableId ? [{ receivableId }] : [],
+    });
+    ledgerPaymentId = res.payment.id;
+  }
+
+  return c.json({
+    schedule: row,
+    ledger_payment_id: ledgerPaymentId,
+    ...(deltaCents < 0 ? { warning: 'Il pagato è sceso: l\'incasso già registrato resta, annullalo da Incassi se è un errore' } : {}),
+  });
 });
 
 payments.delete('/schedules/:id', async (c) => {

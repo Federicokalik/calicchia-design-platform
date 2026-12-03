@@ -254,24 +254,47 @@ stripeWebhook.post('/', async (c) => {
           });
         }
 
-        if (paymentIntent.customer) {
-          const stripeCustomerId = typeof paymentIntent.customer === 'string' ? paymentIntent.customer : paymentIntent.customer.id;
-          const [customer] = await sql`SELECT id FROM customers WHERE stripe_customer_id = ${stripeCustomerId}`;
-
-          if (customer) {
-            const [inv] = await sql`SELECT id FROM invoices WHERE stripe_payment_intent_id = ${paymentIntent.id} LIMIT 1`;
-            await sql`
-              INSERT INTO payments ${sql({
-                stripe_payment_intent_id: paymentIntent.id,
-                customer_id: customer.id,
-                invoice_id: inv?.id || null,
-                amount: paymentIntent.amount / 100,
-                currency: paymentIntent.currency.toUpperCase(),
-                status: paymentIntent.status,
-                payment_method: paymentIntent.payment_method_types?.[0] || 'card',
-              })}
-              ON CONFLICT (stripe_payment_intent_id) DO UPDATE SET status = EXCLUDED.status
-            `;
+        // Registro degli incassi (fase 3): ogni payment intent riuscito è un
+        // incasso, anche i rinnovi degli abbonamenti. La tabella di prima
+        // (payments_stripe_legacy) non si scrive più. Il checkout di un link
+        // usa la stessa chiave (il payment intent): nessun doppio conteggio.
+        if (event.type === 'payment_intent.succeeded') {
+          let customerId: string | null = null;
+          if (paymentIntent.customer) {
+            const stripeCustomerId = typeof paymentIntent.customer === 'string' ? paymentIntent.customer : paymentIntent.customer.id;
+            const [customer] = await sql`SELECT id FROM customers WHERE stripe_customer_id = ${stripeCustomerId}` as Array<{ id: string }>;
+            customerId = customer?.id ?? null;
+          }
+          const stripeInvoiceId = (paymentIntent as unknown as { invoice?: string | { id: string } | null }).invoice;
+          const invoiceRef = typeof stripeInvoiceId === 'string' ? stripeInvoiceId : stripeInvoiceId?.id ?? null;
+          const [inv] = invoiceRef
+            ? await sql`SELECT subscription_id FROM invoices WHERE stripe_invoice_id = ${invoiceRef} LIMIT 1` as Array<{ subscription_id: string | null }>
+            : [];
+          const { recordPayment } = await import('../lib/money/ledger');
+          const res = await recordPayment({
+            amountCents: paymentIntent.amount_received || paymentIntent.amount,
+            receivedOn: new Date(paymentIntent.created * 1000),
+            method: 'stripe',
+            source: 'stripe',
+            provider: 'stripe',
+            providerRef: paymentIntent.id,
+            customerId,
+            subscriptionId: inv?.subscription_id ?? null,
+            payerEmail: paymentIntent.receipt_email ?? null,
+            description: paymentIntent.description || (inv ? 'Rinnovo abbonamento' : 'Pagamento con carta'),
+            metadata: { stripe_invoice_id: invoiceRef },
+          });
+          if (res.created) {
+            const { notify } = await import('../lib/notify');
+            await notify(customerId ? 'payment.received' : 'payment.orphan', {
+              title: `${customerId ? 'Pagamento ricevuto' : 'Pagamento da abbinare'}: ${(res.payment.amount_cents / 100).toLocaleString('it-IT', { minimumFractionDigits: 2 })} EUR`,
+              body: `Stripe${paymentIntent.description ? ` · ${paymentIntent.description}` : ''}`,
+              entity: customerId ? { type: 'customer', id: customerId } : null,
+              url: '/incassi',
+              // Stessa chiave del checkout di un link: una sola notifica.
+              dedupeKey: `ledger:${res.payment.id}:received`,
+              metadata: { ledger_payment_id: res.payment.id, payment_intent_id: paymentIntent.id },
+            });
           }
         }
         break;
@@ -295,6 +318,7 @@ stripeWebhook.post('/', async (c) => {
           currency: session.currency?.toUpperCase() ?? 'EUR',
           payerEmail: session.customer_details?.email ?? null,
           scheduleIdFallback: session.metadata?.payment_schedule_id ?? null,
+          ledgerRef: paymentIntentId,
         });
         break;
       }
@@ -334,6 +358,13 @@ stripeWebhook.post('/', async (c) => {
             amount: Number(refund.amount ?? 0) / 100,
             currency: refund.currency?.toUpperCase() ?? charge.currency?.toUpperCase() ?? 'EUR',
             providerRefundId: refund.id,
+            reason: refund.reason ?? null,
+          });
+        } else if (refund && paymentIntentId) {
+          // Senza link (es. rinnovo di un abbonamento): il rimborso va comunque nel registro.
+          const { refundPayment } = await import('../lib/money/ledger');
+          await refundPayment({ provider: 'stripe', providerRef: paymentIntentId }, Number(refund.amount ?? 0), {
+            refundRef: refund.id,
             reason: refund.reason ?? null,
           });
         }

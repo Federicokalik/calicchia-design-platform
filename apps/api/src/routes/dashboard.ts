@@ -87,67 +87,42 @@ dashboard.get('/counts', async (c) => {
   });
 });
 
+/**
+ * Ricavi del mese dal registro degli incassi (fase 3): incassato per data di
+ * incasso, crediti aperti e scaduti, MRR normalizzato sull'intervallo (un
+ * annuale da 149 € vale 12,42 € al mese). Prima: tracker + link, MRR non
+ * normalizzato, e una vista sempre vuota come "mensile".
+ */
 dashboard.get('/revenue', async (c) => {
-  const now = new Date();
-  const monthStart = new Date(now.getFullYear(), now.getMonth(), 1).toISOString();
-  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59).toISOString();
-
-  const [
-    monthly,
-    subscriptions,
-    timeEntriesData,
-    tasksCompletedData,
-    paymentLinksPaid,
-    trackerPaid,
-    invoicedThisMonth,
-  ] = await Promise.all([
-    sql`SELECT * FROM monthly_invoices_report LIMIT 12`,
-    sql`SELECT amount FROM subscriptions WHERE status = 'active'`,
-    sql`SELECT duration_minutes FROM time_entries WHERE start_time >= ${monthStart} AND start_time <= ${monthEnd}`,
-    sql`SELECT COUNT(*) AS count FROM project_tasks WHERE status = 'done' AND updated_at >= ${monthStart} AND updated_at <= ${monthEnd}`,
-    // Pagamenti automatici incassati nel mese (Stripe/PayPal/Revolut/Bonifico via payment_links)
-    sql`
-      SELECT COALESCE(SUM(amount - COALESCE(refunded_amount, 0)), 0) AS total
-      FROM payment_links
-      WHERE status IN ('paid', 'partially_refunded')
-        AND paid_at >= ${monthStart} AND paid_at <= ${monthEnd}
-    `,
-    // Pagamenti tracciati manualmente nel mese (contanti, bonifici manuali, ecc.)
-    sql`
-      SELECT COALESCE(SUM(COALESCE(paid_amount, amount)), 0) AS total
-      FROM payment_tracker
-      WHERE status IN ('pagata', 'parziale')
-        AND (paid_date >= ${monthStart.slice(0, 10)} OR (paid_date IS NULL AND updated_at >= ${monthStart}))
-        AND (paid_date <= ${monthEnd.slice(0, 10)} OR paid_date IS NULL)
-    `,
-    // Totale fatturato emesso nel mese
-    sql`
-      SELECT COALESCE(SUM(total), 0) AS total
-      FROM invoices
-      WHERE issue_date >= ${monthStart.slice(0, 10)} AND issue_date <= ${monthEnd.slice(0, 10)}
-        AND status != 'void'
-    `,
+  const { collectedSummary, monthPeriod, mrrCents, receivablesSummary } = await import('../lib/money/kpi');
+  const { romeDate } = await import('../lib/money/ledger');
+  const today = romeDate();
+  const month = monthPeriod(today);
+  const yearStart = `${today.slice(0, 4)}-01-01`;
+  const [monthCollected, yearCollected, receivables, mrr, timeEntriesData, tasksCompletedData] = await Promise.all([
+    collectedSummary(month),
+    collectedSummary({ from: yearStart, to: today }),
+    receivablesSummary(),
+    mrrCents(),
+    sql`SELECT duration_minutes FROM time_entries WHERE start_time >= ${month.from}::date AND start_time < (${month.to}::date + 1)`,
+    sql`SELECT COUNT(*) AS count FROM project_tasks WHERE status = 'done' AND updated_at >= ${month.from}::date AND updated_at < (${month.to}::date + 1)`,
   ]);
-
-  // numeric arriva da postgres-js come stringa: senza Number() il reduce concatena
-  const mrr = subscriptions.reduce((acc, s) => acc + (Number(s.amount) || 0), 0);
   const hoursWorked = Math.round(timeEntriesData.reduce((acc, t) => acc + ((t.duration_minutes as number) || 0), 0) / 60);
-  const collectedAuto = Number((paymentLinksPaid[0] as { total: string | number })?.total ?? 0);
-  const collectedManual = Number((trackerPaid[0] as { total: string | number })?.total ?? 0);
-  const invoicedMonth = Number((invoicedThisMonth[0] as { total: string | number })?.total ?? 0);
-
+  const eur = (cents: number) => cents / 100;
   return c.json({
-    monthly,
-    mrr,
+    monthly: yearCollected.by_month.map((m) => ({ month: m.month, collected: eur(m.total_cents), count: m.count })),
+    mrr: eur(mrr.mrr_cents),
     hoursWorked,
     tasksCompleted: parseInt(tasksCompletedData[0].count as string) || 0,
-    // Nuovi: vista unificata incassi
     collected: {
-      auto: collectedAuto,         // via Stripe/PayPal/Revolut/Bonifico (payment_links paid)
-      manual: collectedManual,     // via tracker manuale (contanti, bonifici offline)
-      total: collectedAuto + collectedManual,
+      total: eur(monthCollected.total_cents),
+      by_method: monthCollected.by_method.map((m) => ({ method: m.method, total: eur(m.total_cents) })),
     },
-    invoicedThisMonth: invoicedMonth,
+    receivables: {
+      open: eur(receivables.open_cents),
+      overdue: eur(receivables.overdue_cents),
+      due_next_30_days: eur(receivables.due_next_30_days_cents),
+    },
   });
 });
 

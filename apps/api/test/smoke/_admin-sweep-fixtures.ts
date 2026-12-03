@@ -293,7 +293,17 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   });
   ids.invoice = invoice.id;
 
-  ids.payment = (await insert('payments', { customer_id: customer.id, invoice_id: invoice.id, amount: 50, status: 'succeeded', payment_method: 'bank_transfer' })).id;
+  // Registro dei soldi (fase 3): un incasso, un credito e il loro abbinamento.
+  ids.payment = (await insert('payments', {
+    customer_id: customer.id, project_id: project.id, amount_cents: 5000, received_on: '2026-11-20',
+    method: 'bank_transfer', source: 'manual', description: p('incasso'),
+  })).id;
+  ids.receivable = (await insert('receivables', {
+    customer_id: customer.id, project_id: project.id, description: p('credito'), amount_cents: 20000, due_on: '2026-12-31',
+    kind: 'one_off', source: 'manual',
+  })).id;
+  await insert('payment_allocations', { payment_id: ids.payment, receivable_id: ids.receivable, amount_cents: 5000 });
+  await insert('tax_payments', { kind: 'inps', installment: 'saldo', reference_year: 2025, paid_on: '2026-06-30', amount_cents: 10000, description: p('f24') });
   ids.paymentTracker = (await insert('payment_tracker', { customer_id: customer.id, project_id: project.id, description: p('rata'), amount: 200, status: 'pending' })).id;
 
   ids.expense = (await insert('expenses', {
@@ -607,6 +617,10 @@ async function purgeSweepData(prefix: string): Promise<void> {
     // Figli con FK RESTRICT / NO ACTION verso clienti, progetti, preventivi e fatture.
     del(await tx`DELETE FROM payment_schedules WHERE title LIKE ${like} OR project_id = ANY(${projectIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM payments WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
+    // Crediti (anche quelli nati dal trigger di rate e proforma): RESTRICT verso il cliente.
+    del(await tx`DELETE FROM payment_allocations WHERE receivable_id IN (SELECT id FROM receivables WHERE customer_id = ANY(${customerIds}::uuid[]) OR project_id = ANY(${projectIds}::uuid[])) RETURNING id`);
+    del(await tx`DELETE FROM receivables WHERE customer_id = ANY(${customerIds}::uuid[]) OR project_id = ANY(${projectIds}::uuid[]) RETURNING id`);
+    del(await tx`DELETE FROM tax_payments WHERE description LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM payment_tracker WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM project_comments WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM proformas WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);

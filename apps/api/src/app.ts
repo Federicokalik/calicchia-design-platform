@@ -85,6 +85,7 @@ import { emailMarketing } from './routes/email-marketing';
 import { leads } from './routes/leads';
 import { customerNotes } from './routes/customer-notes';
 import { paymentTracker } from './routes/payment-tracker';
+import { money } from './routes/money';
 import { quotesV2 } from './routes/quotes-v2';
 import { quotePublic } from './routes/quote-public';
 import { signables } from './routes/signables';
@@ -517,6 +518,8 @@ const protectedPaths = [
   '/api/leads',
   '/api/customer-notes',
   '/api/payment-tracker',
+  // Registro dei soldi (fase 3): incassi, crediti, KPI, import dello storico.
+  '/api/money',
   '/api/quotes-v2',
   '/api/signables',
   '/api/ai',
@@ -593,6 +596,7 @@ app.route('/api/email-marketing', emailMarketing);
 app.route('/api/leads', leads);
 app.route('/api/customer-notes', customerNotes);
 app.route('/api/payment-tracker', paymentTracker);
+app.route('/api/money', money);
 app.route('/api/quotes-v2', quotesV2);
 app.route('/api/signables', signables);
 app.route('/api/ai', ai);

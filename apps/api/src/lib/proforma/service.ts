@@ -511,6 +511,26 @@ export async function markProformaPaid(id: string, input: MarkPaidInput = {}): P
       }
     }
 
+    // Registro degli incassi (fase 3): l'incasso entra nel registro e chiude il
+    // credito della proforma, nella stessa transazione. Prima restava solo
+    // paid_amount_cents, che nessun KPI leggeva.
+    {
+      const { recordPayment, receivableForProforma, methodFromText } = await import('../money/ledger');
+      const receivableId = await receivableForProforma(id, tx);
+      await recordPayment({
+        amountCents: paidAmountCents,
+        receivedOn: paidAt,
+        method: methodFromText(input.payment_method),
+        source: 'proforma',
+        provider: 'proforma',
+        providerRef: id,
+        customerId: current.customer_id,
+        description: `Proforma ${current.number}`,
+        metadata: { proforma_id: id, invoice_id: invoice.id },
+        allocations: receivableId ? [{ receivableId }] : [],
+      }, tx);
+    }
+
     await tx`
       UPDATE proformas SET status = 'converted', paid_at = ${paidAt}, payment_method = ${input.payment_method ?? null},
         paid_amount_cents = ${paidAmountCents}, converted_invoice_id = ${invoice.id}

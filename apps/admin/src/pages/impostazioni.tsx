@@ -447,6 +447,41 @@ export default function ImpostazioniPage() {
                   description="Tetto ricavi annui (85.000€ dal 2023)"
                 />
               </div>
+              {(() => {
+                // Anno precedente senza incassi nel registro (es. il primo anno
+                // dopo la fase 3): imposta e contributi dalla dichiarazione, base
+                // di saldo e acconti nella pagina Tasse.
+                const prevYear = String(new Date().getFullYear() - 1);
+                const history = (getFs('tax_history', {}) || {}) as Record<string, { imposta_sostitutiva_eur?: number; inps_eur?: number }>;
+                const row = history[prevYear] ?? {};
+                const setHistory = (field: 'imposta_sostitutiva_eur' | 'inps_eur', v: string) => {
+                  const n = parseFloat(v.replace(',', '.'));
+                  setFsField('tax_history', { ...history, [prevYear]: { ...row, [field]: Number.isFinite(n) ? n : 0 } });
+                };
+                return (
+                  <div className="space-y-3 border-t pt-4">
+                    <p className="text-xs text-muted-foreground">
+                      Dalla dichiarazione del {prevYear}: servono per saldo e acconti nella pagina Tasse quando il {prevYear} non ha incassi nel registro.
+                    </p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <Field
+                        label={`Imposta sostitutiva ${prevYear} (€)`}
+                        value={String(row.imposta_sostitutiva_eur ?? '')}
+                        onChange={(v) => setHistory('imposta_sostitutiva_eur', v)}
+                        type="number"
+                        description="Imposta dovuta per l'anno, non quanto versato"
+                      />
+                      <Field
+                        label={`Contributi INPS ${prevYear} (€)`}
+                        value={String(row.inps_eur ?? '')}
+                        onChange={(v) => setHistory('inps_eur', v)}
+                        type="number"
+                        description="Contributi Gestione Separata dovuti per l'anno"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <Button onClick={saveFs} disabled={saveMutation.isPending || Object.keys(fs).length === 0}>

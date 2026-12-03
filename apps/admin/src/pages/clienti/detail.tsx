@@ -37,6 +37,8 @@ import { PORTAL_URL } from '@/lib/public-urls';
 import { LoadingState } from '@/components/shared/loading-state';
 import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
 import { useClientUploads } from '@/hooks/use-client-uploads';
+import { CustomerMoneyPanel } from '@/components/money/customer-money-panel';
+import { fetchCustomerSummary, formatCents } from '@/lib/money';
 import type { Customer, CustomerNote } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 
@@ -81,10 +83,10 @@ function ClienteDetailPage() {
     enabled: !!id,
   });
 
-  // Fetch customer payments
-  const { data: paymentsData } = useQuery({
-    queryKey: ['customer-payments', id],
-    queryFn: () => apiFetch(`/api/payment-tracker?customer_id=${id}`),
+  // Incassato dal registro unico (fase 3): sostituisce customers.total_revenue, mai aggiornato.
+  const { data: moneySummary } = useQuery({
+    queryKey: ['money', 'customer-summary', id],
+    queryFn: () => fetchCustomerSummary(id!),
     enabled: !!id,
   });
 
@@ -133,7 +135,6 @@ function ClienteDetailPage() {
   const notes: CustomerNote[] = notesData?.notes || [];
   const projects = projectsData?.projects || [];
   const domains = domainsData?.domains || [];
-  const payments = paymentsData?.payments || [];
   const uploadsCount = uploadsData?.files.length ?? 0;
 
   useTopbar({ title: customer?.contact_name || 'Dettaglio Cliente', subtitle: customer?.company_name || '' });
@@ -293,7 +294,7 @@ function ClienteDetailPage() {
         (res.stripe_customers_checked ? ` (${res.stripe_customers_checked} account Stripe controllati)` : ''),
       );
       queryClient.invalidateQueries({ queryKey: ['customer', id] });
-      queryClient.invalidateQueries({ queryKey: ['customer-payments', id] });
+      queryClient.invalidateQueries({ queryKey: ['money'] });
     },
     onError: (err: Error) => toast.error(err.message || 'Sincronizzazione Stripe fallita'),
   });
@@ -335,8 +336,8 @@ function ClienteDetailPage() {
                 <Phone className="h-3.5 w-3.5" /> {customer.phone}
               </span>
             )}
-            <span className="font-medium text-foreground">
-              Revenue: €{(customer.total_revenue || 0).toLocaleString('it-IT')}
+            <span className="font-medium text-foreground" title="Incassato netto di sempre, dal registro degli incassi">
+              Incassato: {moneySummary ? formatCents(moneySummary.revenue_cents) : '—'}
             </span>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -697,24 +698,9 @@ function ClienteDetailPage() {
           <ClientUploadsPanel customerId={id} />
         </TabsContent>
 
-        {/* Payments tab */}
+        {/* Pagamenti: registro unico (incassi + crediti del cliente) */}
         <TabsContent value="payments">
-          {payments.length === 0 ? (
-            <EmptyState title="Nessun pagamento" description="I pagamenti tracciati per questo cliente appariranno qui" icon={Receipt} />
-          ) : (
-            <div className="rounded-lg border bg-card divide-y">
-              {payments.map((p: any) => (
-                <div key={p.id} className="flex items-center gap-4 px-4 py-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{p.description}</p>
-                    <p className="text-xs text-muted-foreground">{p.due_date ? new Date(p.due_date).toLocaleDateString('it-IT') : 'Nessuna scadenza'}</p>
-                  </div>
-                  <span className="text-sm font-medium">€{parseFloat(p.amount).toLocaleString('it-IT')}</span>
-                  <Badge variant="outline" className="text-xs">{p.status}</Badge>
-                </div>
-              ))}
-            </div>
-          )}
+          <CustomerMoneyPanel customer={{ id: customer.id, name: customer.company_name || customer.contact_name || 'Cliente' }} />
         </TabsContent>
 
         {/* Domains tab */}

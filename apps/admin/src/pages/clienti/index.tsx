@@ -19,6 +19,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { StatusBadge } from '@/components/shared/status-badge';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
+import { fetchKpi, formatCents } from '@/lib/money';
 import { LoadingState } from '@/components/shared/loading-state';
 import type { Customer } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG } from '@/types/customer';
@@ -55,6 +56,17 @@ export default function ClientiPage() {
   });
 
   const customers: Customer[] = data?.customers || [];
+
+  // Incassato di sempre per cliente dal registro unico: la colonna
+  // customers.total_revenue non è mai stata aggiornata (0 € per tutti).
+  const { data: moneyKpi } = useQuery({
+    queryKey: ['money', 'kpi', { from: '2000-01-01', to: '2100-12-31' }],
+    queryFn: () => fetchKpi({ from: '2000-01-01', to: '2100-12-31' }),
+  });
+  const revenueByCustomer = useMemo(
+    () => new Map((moneyKpi?.collected.by_customer ?? []).map((c) => [c.customer_id, c.total_cents])),
+    [moneyKpi],
+  );
   const stats = data?.stats || { total: 0, active: 0, inactive: 0, suspended: 0 };
 
   const topbarActions = useMemo(() => (
@@ -111,7 +123,7 @@ export default function ClientiPage() {
           <div className="hidden sm:grid grid-cols-[1fr_1fr_140px_120px_80px] gap-4 px-4 py-2.5 border-b bg-muted/50 text-xs font-medium text-muted-foreground uppercase tracking-wider">
             <span>Cliente</span>
             <span>Contatto</span>
-            <span>Revenue</span>
+            <span>Incassato</span>
             <span>Stato</span>
             <span></span>
           </div>
@@ -153,7 +165,7 @@ export default function ClientiPage() {
                 {/* Revenue */}
                 <div>
                   <span className="text-sm font-medium">
-                    €{(customer.total_revenue || 0).toLocaleString('it-IT')}
+                    {formatCents(revenueByCustomer.get(customer.id) ?? 0)}
                   </span>
                 </div>
 

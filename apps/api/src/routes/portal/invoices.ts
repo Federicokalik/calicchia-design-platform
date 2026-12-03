@@ -23,7 +23,9 @@ invoicesRoutes.get('/', portalClientAuth, async (c) => {
            issue_date, due_date, paid_at, payment_status, line_items, notes,
            stripe_hosted_invoice_url, stripe_invoice_pdf
     FROM invoices
-    WHERE customer_id = ${customerId}
+    -- Le bozze (anche quelle generate da una proforma) e le fatture eliminate
+    -- non sono documenti per il cliente: prima comparivano nel portale.
+    WHERE customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
     ORDER BY issue_date DESC
   ` as Array<Record<string, unknown>>;
 
@@ -32,7 +34,7 @@ invoicesRoutes.get('/', portalClientAuth, async (c) => {
       COALESCE(SUM(CASE WHEN status = 'paid' THEN total ELSE 0 END), 0) AS total_paid,
       COALESCE(SUM(CASE WHEN status = 'open' THEN total ELSE 0 END), 0) AS total_pending
     FROM invoices
-    WHERE customer_id = ${customerId}
+    WHERE customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
   ` as Array<{ total_paid: string; total_pending: string }>;
 
   return c.json({
@@ -422,7 +424,7 @@ invoicesRoutes.get('/:id', portalClientAuth, async (c) => {
            payment_status, line_items, notes,
            stripe_hosted_invoice_url, stripe_invoice_pdf
     FROM invoices
-    WHERE id = ${id} AND customer_id = ${customerId}
+    WHERE id = ${id} AND customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
     LIMIT 1
   ` as Array<Record<string, unknown>>;
 

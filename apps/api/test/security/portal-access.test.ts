@@ -117,3 +117,33 @@ describe('chat del portale', () => {
       'la tab Messaggi dell’admin mostra la stessa conversazione del cliente');
   });
 });
+
+describe('fatture e importi nel portale (fase 3)', () => {
+  test('le fatture in bozza non si vedono; "da pagare" viene dai crediti aperti del registro', async () => {
+    const c = await portalCustomer();
+    const [draft] = await sql`
+      INSERT INTO invoices ${sql({ customer_id: c.id, status: 'draft', subtotal: 151, total: 151, source: 'proforma' })} RETURNING id
+    `;
+    const [open] = await sql`
+      INSERT INTO invoices ${sql({ customer_id: c.id, status: 'open', subtotal: 65, total: 65, invoice_number: 'FT-PORTALE-1' })} RETURNING id
+    `;
+    await sql`
+      INSERT INTO receivables ${sql({ customer_id: c.id, description: 'Rata di prova', amount_cents: 35_975, kind: 'installment', source: 'manual' })}
+    `;
+    const session = await login(c.code);
+    assert.ok(session.cookie);
+
+    const list = await api.get('/api/portal/invoices', { headers: { cookie: session.cookie! } });
+    assert.equal(list.status, 200, list.text);
+    const ids = (list.json.invoices as Array<{ id: string }>).map((i) => i.id);
+    assert.ok(!ids.includes(draft.id), 'bozza nascosta');
+    assert.ok(ids.includes(open.id));
+    assert.equal(list.json.totals.total_pending, 65);
+    const detail = await api.get(`/api/portal/invoices/${draft.id}`, { headers: { cookie: session.cookie! } });
+    assert.equal(detail.status, 404);
+
+    const dash = await api.get('/api/portal/dashboard', { headers: { cookie: session.cookie! } });
+    assert.equal(dash.status, 200, dash.text);
+    assert.equal(dash.json.stats.total_pending, 359.75);
+  });
+});
