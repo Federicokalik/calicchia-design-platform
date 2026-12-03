@@ -321,7 +321,94 @@ Come nell'[audit §5](./admin-audit-2026-12.md), con queste aggiunte per i soldi
 
 ---
 
-## 9. Decisioni che servono da te
+## 9. Esplorazione dell'admin: cosa si vede davvero
+
+**Metodo.**
+- Stack locale con dati dimostrativi fittizi (`apps/admin/e2e/crawl/seed-demo.sql`) che riproducono i casi reali.
+- Crawler su 66 pagine e 140 stati tra pagine e tab.
+- Revisione visiva di tutti gli screenshot confrontandoli con i valori attesi dai dati (oggi = 03/12/2026).
+
+**Esito tecnico.** Zero errori API, zero eccezioni JS, zero toast di errore. Il pannello non "si rompe": i problemi sono di **logica, numeri e coerenza**.
+
+### 9.1 Perché "non trovo le cose"
+
+- **La sidebar sembra finire a "Calendario"** (`components/layout/sidebar-nav.tsx`). Ha 47 voci, ma a 900 px di altezza se ne vedono 14. "Impostazioni" è fissata subito sotto e non c'è alcun indicatore di scroll. Restano invisibili Finanze, Domini, Servizi, Contenuti, Second Brain, Workflow, Marketing, Email Marketing e Privacy.
+- **La voce attiva non viene portata in vista.** Su quelle pagine nessuna voce risulta evidenziata.
+- **Etichette duplicate**: "Contatti" ×2, "Clienti" ×2 (CRM e loghi CMS), "Analytics" ×2, "Campagne" ×2, "Servizi" contro "Servizi & Prodotti", "Workflow" contro "Automazioni". Ci sono anche icone ripetute.
+- **Ogni sezione usa una gerarchia diversa**: voce + tab, 7 voci senza tab, 4 voci + 4 tab interni, sotto-sidebar di 16 sezioni.
+
+### 9.2 Numeri sbagliati: tutti riconducibili ai registri paralleli (risolti dalla Fase 3)
+
+| Schermata | Mostra | Atteso (dai dati) | Causa |
+|---|---|---|---|
+| Tasse (pagina + widget) | ricavi 3.625 €, tasse ~878 € | 2.859,75 € incassati, tasse ~693 € | `tax.ts` conta bozze e fatture aperte per data di emissione, ignora l'acconto incassato, non deduce l'INPS |
+| Grafico Revenue (home) e "Revenue mese" | novembre ~360 € | novembre 2.859,75 € | legge solo `payment_tracker`; il grafico "Ricavi" in Tasse dice altro (per emissione) |
+| KPI "Progetti attivi" contro widget nella stessa home | 1 e 5 | 3 | uno conta solo `in_progress`, l'altro anche bozze e pausa |
+| Clienti → Revenue | 0 € per tutti | 2.500 € e 359,75 € | colonna `total_revenue` mai aggiornata |
+| Cliente → Pagamenti | "Nessun pagamento" | 3 rate (visibili solo in "Anteprima portale") | il tracker filtra per `customer_id`, nullo |
+| Tracker / Pagamenti → "Scaduto" | 0 € | 375 € (scaduto il 23/11) | "scaduto" letto dallo stato salvato, non dalla data |
+| Stesso acconto | "Pagato" (rate), "pagata" (tracker), "Emessa – da incassare" (proforma) | un incasso, proforma chiusa | tre registri non collegati |
+| Progetto concluso → Incassi | 0 € | 2.500 € (fattura pagata collegata) | il pannello non legge le fatture |
+| Oggi → "In ritardo" | 2 ("Hai 4 cose", ma le colonne sommano 5) | 3 | esclude i task bloccati; somma parziale |
+| Pipeline → intestazione | 6 lead · 11.500 € | 4 aperti · 9.000 € | include vinti e persi |
+| Scadenze F24 | importi sull'imposta dell'anno corrente, scadenze passate senza stato | acconti sull'anno precedente, stato pagata/scaduta | `tax.ts:31-42` |
+| Spese | "Totale deducibile" | in forfettario le spese non si deducono | concetto sbagliato per il regime |
+
+### 9.3 Cose che non compaiono dove le cerchi (risolte da Fasi 1, 5 e 7)
+
+- **Home e Oggi non mostrano:**
+  - fattura scaduta;
+  - messaggio del cliente non letto;
+  - file caricati;
+  - contatti dal sito non letti;
+  - consegna scaduta;
+  - progetto oltre la data di fine;
+  - preventivo visto in scadenza.
+
+  "Scadenze" mostra solo i domini.
+- **La scheda cliente non mostra:** preventivi, fatture, proforma, messaggi, email, WhatsApp, lead, note collegate (legge `customer_notes`), indirizzo di fatturazione, tag.
+- **Il progetto non mostra:** file del cliente senza progetto, non letti nei messaggi, fattura pagata negli incassi.
+- **Firme** non elenca i preventivi firmati.
+- **Abbonamento "hosting + dominio"** addebitato il 28/12, mentre il dominio scade il 23/12 con rinnovo manuale: i due oggetti non sono collegati.
+
+### 9.4 Incoerenze di interfaccia (risolte da F8 + brand)
+
+- **Stati grezzi o tradotti in modi diversi:** `approved`, `in_progress` = "Attivo"/"In corso", `paid`/"Pagato"/"pagata", `Signed`/"Firmato", `file_uploaded`, `on_hold`. Compaiono anche nell'anteprima di ciò che vede il cliente.
+- **Formati.**
+  - Valute in 5 forme: "€0.00", "0,00 €", "€ 750,00", "€375", "€7739".
+  - Date in 4 forme, campi data in mm/dd/yyyy.
+  - Accordi sbagliati: "1 progetti", "1 richieste", "Nessun mappe".
+- **Dove stanno le cose:**
+  - bottone principale in 5 posizioni diverse;
+  - 4 stili di tab;
+  - 5 stili di box KPI;
+  - 4 forme di stato vuoto;
+  - larghezza del contenuto variabile tra 770 e 1.308 px;
+  - 4 modi di salvare.
+- **Gergo da sviluppatore visibile:** `deductible_percent`, `GOWA_URL`, "Fallback hardcoded", percorsi di file nei sottotitoli CMS, "append-only/ottetto/cron" nella privacy, la tab Calendario → Migrazione sempre visibile.
+- **Pagine e componenti rotti o con funzioni mancanti:**
+  - **Progetto:** la pagina è larga 1.625 px su 1.440 e 2 delle 12 tab e la colonna "Bloccato" finiscono fuori schermo.
+  - **Gantt:** linea di oggi nel mese sbagliato e progetti senza date disegnati come barre.
+  - **Etichette dell'asse del grafico tagliate:** la regex del formatter toglie lo "0" (`widget-revenue.tsx:77`).
+  - **Glossario e Zone SEO** non hanno ricerca, e le pagine sono alte 21.000 e 9.000 px.
+  - **"Genera ora" nel blog** parte con un clic, senza conferma.
+- **Avviso Knowledge Base** ripetuto come banner su tutte le pagine e come modale all'apertura della home.
+
+### 9.5 Aggiunte alle fasi
+
+- **F0 (quick win):**
+  - sidebar con indicatore di scroll, voce attiva portata in vista e gruppi comprimibili;
+  - stato `approved` tradotto;
+  - regex dell'asse corretta;
+  - "scaduto" calcolato dalla data;
+  - conferma su "Genera ora";
+  - avviso KB solo nei preventivi.
+- **F1:** **sidebar ridisegnata a circa 15 voci sulle pagine esistenti** (§4). Costa poco e risolve subito la ricerca delle cose. Il consolidamento delle pagine segue in F8.
+- **F8:** modulo unico `formatters` (valute, date, plurali) e mappa unica degli stati con etichette e colori sui token del brand; un solo pattern per pagina (intestazione, azione principale, stato vuoto, tabella); rimozione del gergo tecnico.
+
+---
+
+## 10. Decisioni che servono da te
 
 1. **Provider SDI**: Openapi o Invoicetronic? Propongo di provarli in ambiente di test con 2-3 fatture prima di scegliere. La conservazione la gestisce il provider o il servizio gratuito dell'Agenzia delle Entrate?
 2. **Ultimo numero di fattura emesso su Desksite** nel 2026, e se importare le fatture 2026 nel gestionale.
