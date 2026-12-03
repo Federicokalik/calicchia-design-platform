@@ -49,6 +49,9 @@ const SUITES: Record<string, string> = {
   // Job in background: registro dei run (job_runs), reportJobProblem, fuso di
   // Roma, recupero all'avvio e API del pannello Sistema.
   system: 'test/system/**/*.test.ts',
+  // Fase 3: registro dei soldi (incassi, crediti, abbinamenti), KPI, tasse per
+  // cassa, import dello storico.
+  money: 'test/money/**/*.test.ts',
 };
 
 /** Opzioni di node --test che accettano il valore come argomento separato. */

@@ -125,7 +125,13 @@ export function createCrmFixtures(label: string): CrmFixtures {
       if (ids.length) {
         // Fatture e pagamenti hanno FK RESTRICT verso il cliente (174): vanno
         // tolti prima, come i preventivi che li referenziano.
+        // Registro dei soldi (179): incassi (con i loro abbinamenti), crediti,
+        // e i payment intent Stripe di prima.
         await sql`DELETE FROM payments WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM payment_allocations WHERE receivable_id IN (SELECT id FROM receivables WHERE customer_id = ANY(${ids}::uuid[]))`;
+        await sql`DELETE FROM receivables WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM payments_stripe_legacy WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM proformas WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM invoices WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM quotes_v2 WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM domains WHERE customer_id = ANY(${ids}::uuid[])`;

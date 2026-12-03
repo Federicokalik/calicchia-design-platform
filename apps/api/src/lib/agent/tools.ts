@@ -365,7 +365,7 @@ export const tools: ToolDefinition[] = [
       const searchFilter = search
         ? sql`AND (contact_name ILIKE ${'%' + search + '%'} OR company_name ILIKE ${'%' + search + '%'} OR email ILIKE ${'%' + search + '%'})`
         : sql``;
-      const rows = await sql`SELECT contact_name, company_name, email, phone, status, total_revenue FROM customers WHERE 1=1 ${searchFilter} ORDER BY updated_at DESC LIMIT ${limit}`;
+      const rows = await sql`SELECT contact_name, company_name, email, phone, status, COALESCE((SELECT SUM(p.amount_cents - p.refunded_cents) FROM payments p WHERE p.customer_id = customers.id AND p.voided_at IS NULL), 0)::bigint / 100.0 AS total_revenue FROM customers WHERE 1=1 ${searchFilter} ORDER BY updated_at DESC LIMIT ${limit}`;
       return JSON.stringify({ customers: rows, count: rows.length });
     },
   },
@@ -425,16 +425,22 @@ export const tools: ToolDefinition[] = [
   },
   {
     name: 'get_revenue_summary',
-    description: 'Ottieni il riepilogo revenue (mese corrente e precedente)',
+    description: 'Riepilogo incassi dal registro: incassato nel mese corrente e nel precedente (per data di incasso), crediti da incassare e scaduti',
     parameters: { type: 'object', properties: {} },
     execute: async () => {
-      const currentMonth = await sql`SELECT COALESCE(SUM(amount), 0) as total FROM payment_tracker WHERE status = 'pagata' AND DATE_TRUNC('month', paid_date) = DATE_TRUNC('month', CURRENT_DATE)`;
-      const prevMonth = await sql`SELECT COALESCE(SUM(amount), 0) as total FROM payment_tracker WHERE status = 'pagata' AND DATE_TRUNC('month', paid_date) = DATE_TRUNC('month', CURRENT_DATE - INTERVAL '1 month')`;
-      const pending = await sql`SELECT COALESCE(SUM(amount), 0) as total FROM payment_tracker WHERE status = 'emessa'`;
+      const { collectedCents, monthPeriod, receivablesSummary } = await import('../money/kpi');
+      const { romeDate } = await import('../money/ledger');
+      const today = romeDate();
+      const current = monthPeriod(today);
+      const prevDay = new Date(`${current.from}T12:00:00Z`);
+      prevDay.setUTCDate(prevDay.getUTCDate() - 1);
+      const previous = monthPeriod(prevDay.toISOString().slice(0, 10));
+      const [cur, prev, rec] = await Promise.all([collectedCents(current), collectedCents(previous), receivablesSummary()]);
       return JSON.stringify({
-        current_month: parseFloat(currentMonth[0]?.total || '0'),
-        previous_month: parseFloat(prevMonth[0]?.total || '0'),
-        pending: parseFloat(pending[0]?.total || '0'),
+        current_month: cur / 100,
+        previous_month: prev / 100,
+        pending: rec.open_cents / 100,
+        overdue: rec.overdue_cents / 100,
       });
     },
   },
@@ -1398,7 +1404,7 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
         sql`SELECT COUNT(*)::int as count FROM leads WHERE created_at >= ${ws}`,
         sql`SELECT COUNT(*)::int as count FROM quotes_v2 WHERE signed_at >= ${ws}`,
         sql`SELECT COUNT(*)::int as count FROM project_tasks WHERE completed_at >= ${ws}`,
-        sql`SELECT COALESCE(SUM(amount), 0) as total FROM payment_tracker WHERE status = 'pagata' AND paid_date >= ${ws}`,
+        sql`SELECT COALESCE(SUM(amount_cents - refunded_cents), 0)::bigint / 100.0 as total FROM payments WHERE voided_at IS NULL AND received_on >= ${ws}`,
       ]);
 
       return JSON.stringify({
@@ -2697,7 +2703,7 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
   },
   {
     name: 'log_untracked_income',
-    description: 'Registra un incasso non tracciato (PayPal manuale, contanti, bonifico fuori-flusso). Confluisce nel widget revenue. Specifica project_id (preferito) o customer_id; descrivi il pagamento.',
+    description: 'Registra un incasso nel registro degli incassi (bonifico, contanti, PayPal manuale...). Conta negli incassi e nelle tasse per cassa. Specifica project_id (preferito) o customer_id; descrivi il pagamento. Con external_ref la stessa operazione non si registra due volte.',
     requiresConfirmation: true,
     parameters: {
       type: 'object',
@@ -2729,25 +2735,39 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
         if (c) customerId = c.id as string;
       }
       const paidDate = (args.paid_date as string) || new Date().toISOString().slice(0, 10);
-      const status = 'pagata';
-      const [row] = await sql`
-        INSERT INTO payment_tracker (
-          customer_id, project_id, description, amount, status,
-          paid_date, paid_amount, payment_method, external_ref, notes
-        ) VALUES (
-          ${customerId || null},
-          ${(args.project_id as string) || null},
-          ${args.description as string},
-          ${amount},
-          ${status},
-          ${paidDate},
-          ${amount},
-          ${(args.payment_method as string) || null},
-          ${(args.external_ref as string) || null},
-          ${(args.notes as string) || null}
-        )
-        RETURNING id, description, amount, payment_method, paid_date, status
-      `;
+      // Registro degli incassi (fase 3): l'incasso entra nel registro, da cui
+      // leggono KPI e tasse. external_ref rende la chiamata idempotente.
+      const { recordPayment, toCents, methodFromText, LedgerError } = await import('../money/ledger');
+      const method = args.payment_method === 'check' ? 'other' : methodFromText(args.payment_method as string | undefined);
+      const externalRef = typeof args.external_ref === 'string' && args.external_ref.trim() ? args.external_ref.trim() : null;
+      let res;
+      try {
+        res = await recordPayment({
+          amountCents: toCents(amount),
+          receivedOn: paidDate,
+          method,
+          source: 'agent',
+          provider: externalRef ? 'agent' : null,
+          providerRef: externalRef,
+          customerId: customerId || null,
+          projectId: (args.project_id as string) || null,
+          description: args.description as string,
+          notes: (args.notes as string) || null,
+          metadata: { payment_method_input: args.payment_method ?? null },
+        });
+      } catch (err) {
+        if (err instanceof LedgerError) return JSON.stringify({ error: err.message });
+        throw err;
+      }
+      const row = {
+        id: res.payment.id,
+        description: res.payment.description,
+        amount: res.payment.amount_cents / 100,
+        payment_method: res.payment.method,
+        paid_date: res.payment.received_on,
+        customer_id: res.payment.customer_id,
+        already_recorded: !res.created,
+      };
       return JSON.stringify({ logged: row });
     },
   },
