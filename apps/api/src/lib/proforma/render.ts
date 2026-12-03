@@ -34,6 +34,11 @@ export interface ProformaRenderInput {
   total_cents: number;
   legal_notes: string;
   notes?: string | null;
+  /** Documento diverso dalla proforma (copia di cortesia di una fattura): titolo, avviso e causale. */
+  title?: string;
+  /** Avviso in testa e in fondo; default: "documento non fiscale" della proforma. */
+  notice?: string;
+  causale?: string;
 }
 
 function esc(v: unknown): string {
@@ -159,8 +164,8 @@ tr.stamp td { color: var(--muted); font-size: 9pt; }
   </header>
 
   <div>
-    <h1>Proforma <span class="num">${esc(p.number.replace(/^PF\s*/, ''))}</span></h1>
-    <span class="not-fiscal">${esc(NOT_FISCAL_NOTICE.split('.')[0])}</span>
+    <h1>${esc(p.title ?? 'Proforma')} <span class="num">${esc(p.title ? p.number : p.number.replace(/^PF\s*/, ''))}</span></h1>
+    <span class="not-fiscal">${esc((p.notice ?? NOT_FISCAL_NOTICE).split('.')[0])}</span>
   </div>
 
   <section class="parties">
@@ -192,7 +197,7 @@ tr.stamp td { color: var(--muted); font-size: 9pt; }
   <section class="pay">
     <div class="k">Bonifico</div><div><strong>${esc(p.supplier.iban)}</strong>${p.supplier.bic ? ` · BIC ${esc(p.supplier.bic)}` : ''}${p.supplier.bank ? ` · ${esc(p.supplier.bank)}` : ''}</div>
     <div class="k">Intestato a</div><div>${esc(p.supplier.holder || p.supplier.name)}</div>
-    <div class="k">Causale</div><div>Saldo proforma ${esc(p.number)}</div>
+    <div class="k">Causale</div><div>${esc(p.causale ?? `Saldo proforma ${p.number}`)}</div>
     ${p.due_date ? `<div class="k">Entro il</div><div>${esc(formatDateIt(p.due_date))}</div>` : ''}
   </section>` : ''}
 
@@ -200,7 +205,7 @@ tr.stamp td { color: var(--muted); font-size: 9pt; }
 
   <footer class="legal">
     ${legal}
-    <p class="strong">${esc(NOT_FISCAL_NOTICE)}</p>
+    <p class="strong">${esc(p.notice ?? NOT_FISCAL_NOTICE)}</p>
   </footer>
 </div>
 </body>

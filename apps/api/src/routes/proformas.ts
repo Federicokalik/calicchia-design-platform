@@ -100,8 +100,6 @@ const markPaidSchema = z
     paid_at: z.union([isoDateSchema, z.string().datetime({ offset: true })]).optional(),
     payment_method: z.string().trim().max(100).optional(),
     amount: z.number().positive().optional(),
-    invoice_status: z.enum(['draft', 'paid']).optional(),
-    invoice_number: z.string().trim().min(1).max(50).optional(),
   })
   .strict();
 

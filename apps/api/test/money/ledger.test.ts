@@ -21,6 +21,7 @@ import { randomUUID } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { onBeforeDatabaseClose, sql, useTestDatabase } from '../helpers/db';
 import { useCrmFixtures } from '../helpers/crm';
+import { purgeEInvoices } from '../helpers/einvoices';
 import { api } from '../helpers/http';
 import {
   LedgerError,
@@ -43,6 +44,8 @@ const marker = `money-${randomUUID().slice(0, 8)}`;
 const YEAR = 2091;
 
 onBeforeDatabaseClose(async () => {
+  const ids = (await sql<Array<{ id: string }>>`SELECT id FROM payments WHERE description LIKE ${marker + '%'} OR metadata->>'marker' = ${marker}`).map((r) => r.id);
+  await purgeEInvoices({ paymentIds: ids });
   await sql`DELETE FROM payments WHERE description LIKE ${marker + '%'} OR metadata->>'marker' = ${marker}`;
   await sql`DELETE FROM tax_payments WHERE description = ${marker}`;
   await sql`DELETE FROM payment_links WHERE provider_order_id LIKE ${marker + '%'}`;
@@ -116,6 +119,7 @@ describe('recordPayment e crediti', () => {
     // Una seconda PATCH uguale non registra un altro incasso.
     const again = await api.patch(`/api/payments/schedules/${scheduleId}`, { auth: 'admin', body: { status: 'paid' } });
     assert.equal(again.json.ledger_payment_id, null);
+    await purgeEInvoices({ paymentIds: [res.json.ledger_payment_id as string] });
     await sql`DELETE FROM payments WHERE id = ${res.json.ledger_payment_id as string}`;
     await sql`DELETE FROM payment_schedules WHERE id = ${scheduleId}`;
   });
@@ -228,6 +232,8 @@ describe('proforma e link di pagamento', () => {
     const candidate = preview.candidates.find((c) => c.key === `proforma:${id}`);
     assert.ok(candidate);
     assert.equal(candidate!.already_imported, true);
+    const [pfPayment] = await sql<Array<{ id: string }>>`SELECT id FROM payments WHERE provider = 'proforma' AND provider_ref = ${id}`;
+    await purgeEInvoices({ paymentIds: [pfPayment.id] });
     await sql`DELETE FROM payments WHERE provider = 'proforma' AND provider_ref = ${id}`;
     await sql`DELETE FROM receivables WHERE proforma_id = ${id}`;
     const [{ converted_invoice_id: inv }] = await sql`SELECT converted_invoice_id FROM proformas WHERE id = ${id}`;
@@ -257,6 +263,7 @@ describe('proforma e link di pagamento', () => {
     const receivableId = (await receivableForSchedule(scheduleId))!;
     const [bal] = await sql`SELECT status FROM receivable_balances WHERE receivable_id = ${receivableId}`;
     assert.equal(bal.status, 'paid');
+    await purgeEInvoices({ paymentIds: [early.payment.id] });
     await sql`DELETE FROM payments WHERE id = ${early.payment.id}`;
     await sql`DELETE FROM payment_links WHERE provider_order_id = ${sessionId}`;
     await sql`DELETE FROM payment_schedules WHERE id = ${scheduleId}`;
@@ -365,6 +372,7 @@ describe('import dello storico', () => {
     assert.equal(again.imported.length, 0);
     assert.equal(again.skipped[0]?.reason, 'Già nel registro');
 
+    await purgeEInvoices({ paymentIds: [p.id] });
     await sql`DELETE FROM payments WHERE id = ${p.id}`;
     await sql`DELETE FROM payment_tracker WHERE id = ${tracker.id}`;
     await sql`DELETE FROM payment_schedules WHERE id = ${scheduleId}`;

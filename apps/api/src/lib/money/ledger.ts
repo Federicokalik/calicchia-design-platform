@@ -288,6 +288,10 @@ export async function recordPayment(input: RecordPaymentInput, outerTx?: Tx): Pr
       const res = await allocateTx(tx, paymentId!, a.receivableId, a.amountCents);
       if (res) allocated.push(res);
     }
+    // Fase 4: bozza di fattura per il cliente "una fattura per incasso"
+    // (idempotente: niente se l'incasso è già documentato).
+    const { autoDraftForPayment } = await import('../einvoice/service');
+    await autoDraftForPayment(tx, paymentId!);
     const payment = (await getPayment(paymentId!, tx))!;
     return { payment, created, allocated };
   };
@@ -391,8 +395,9 @@ export async function refundPayment(
   refundCents: number,
   opts: { refundRef?: string | null; reason?: string | null } = {},
 ): Promise<PaymentRow | null> {
+  let toCredit: Array<{ id: string; number: string }> = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return sql.begin(async (tx: any) => {
+  const result = await sql.begin(async (tx: any) => {
     const [row] = 'paymentId' in locator
       ? await tx`SELECT id FROM payments WHERE id = ${locator.paymentId} FOR UPDATE`
       : await tx`SELECT id FROM payments WHERE provider = ${locator.provider} AND provider_ref = ${locator.providerRef} FOR UPDATE`;
@@ -412,8 +417,25 @@ export async function refundPayment(
       WHERE id = ${row.id}
     `;
     await trimAllocations(tx, row.id);
+    // Fase 4: bozze rifatte sul netto; una fattura già emessa va stornata.
+    const { issuedInvoicesForPayment, resyncDraftsForPayment } = await import('../einvoice/service');
+    await resyncDraftsForPayment(tx, row.id);
+    toCredit = (await issuedInvoicesForPayment(tx, row.id)).filter((i) => !i.credited);
     return getPayment(row.id, tx);
-  });
+  }) as PaymentRow | null;
+  if (result && toCredit.length) {
+    const { notify } = await import('../notify');
+    for (const inv of toCredit) {
+      await notify('einvoice.credit_note_needed', {
+        title: `Rimborso sulla fattura ${inv.number}`,
+        body: 'L\'incasso documentato dalla fattura è stato rimborsato: emetti una nota di credito per lo storno.',
+        entity: { type: 'e_invoice', id: inv.id },
+        url: `/fatture?id=${inv.id}`,
+        dedupeKey: `einvoice:${inv.id}:refund:${result.refunded_cents}`,
+      }).catch(() => undefined);
+    }
+  }
+  return result;
 }
 
 /** Annulla un incasso registrato per errore: resta visibile, esce da KPI e abbinamenti. */
@@ -424,6 +446,12 @@ export async function voidPayment(paymentId: string, reason: string): Promise<Pa
     const payment = await getPayment(paymentId, tx, true);
     if (!payment) throw new LedgerError('Incasso non trovato', 404);
     if (payment.voided_at) return payment;
+    const { issuedInvoicesForPayment, dropDraftsForVoidedPayment } = await import('../einvoice/service');
+    const open = (await issuedInvoicesForPayment(tx, paymentId)).filter((i) => !i.credited);
+    if (open.length) {
+      throw new LedgerError(`L'incasso è documentato dalla fattura ${open.map((i) => i.number).join(', ')}: emetti prima la nota di credito`, 409);
+    }
+    await dropDraftsForVoidedPayment(tx, paymentId);
     await tx`DELETE FROM payment_allocations WHERE payment_id = ${paymentId}`;
     await tx`UPDATE payments SET voided_at = now(), void_reason = ${reason.trim()}, updated_at = now() WHERE id = ${paymentId}`;
     return (await getPayment(paymentId, tx))!;
@@ -480,7 +508,21 @@ export async function updatePayment(paymentId: string, patch: {
       }
       set.amount_cents = cents;
     }
+    const touchesInvoice = set.amount_cents !== undefined || set.customer_id !== undefined;
+    if (touchesInvoice) {
+      const { issuedInvoicesForPayment } = await import('../einvoice/service');
+      const issued = (await issuedInvoicesForPayment(tx, paymentId)).filter((i) => !i.credited);
+      const amountChanged = set.amount_cents !== undefined && set.amount_cents !== payment.amount_cents;
+      const customerChanged = set.customer_id !== undefined && set.customer_id !== payment.customer_id;
+      if (issued.length && (amountChanged || customerChanged)) {
+        throw new LedgerError(`L'incasso è documentato dalla fattura ${issued.map((i) => i.number).join(', ')}: importo e cliente non cambiano (storna con una nota di credito)`, 409);
+      }
+    }
     await tx`UPDATE payments SET ${tx(set)} WHERE id = ${paymentId}`;
+    if (touchesInvoice) {
+      const { resyncDraftsForPayment } = await import('../einvoice/service');
+      await resyncDraftsForPayment(tx, paymentId);
+    }
     return (await getPayment(paymentId, tx))!;
   });
 }

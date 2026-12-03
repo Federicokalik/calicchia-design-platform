@@ -50,6 +50,7 @@ import { exportRoutes } from './routes/export';
 import { importRoutes } from './routes/import';
 import { stripeWebhook } from './routes/stripe-webhook';
 import { paypalWebhook } from './routes/paypal-webhook';
+import { einvoices, einvoiceWebhook } from './routes/einvoices';
 import { paypal } from './routes/paypal';
 import { publicPay } from './routes/public-pay';
 import { clientProjects } from './routes/client-projects';
@@ -166,6 +167,8 @@ const LARGE_BODY_PREFIXES = [
   // JSON base64 diventano ~27 MB.
   '/api/mail/send',
   '/api/mail/drafts',
+  // Import dello storico delle fatture elettroniche (zip di XML): fino a 100 MB.
+  '/api/einvoices/import',
 ];
 app.use('*', async (c, next) => {
   const path = c.req.path.toLowerCase();
@@ -173,6 +176,7 @@ app.use('*', async (c, next) => {
   return bodyLimit({ maxSize: 10 * 1024 * 1024 })(c, next);
 });
 app.use('/api/media/*', bodyLimit({ maxSize: 50 * 1024 * 1024 }));
+app.use('/api/einvoices/import/*', bodyLimit({ maxSize: 100 * 1024 * 1024 }));
 app.use('/api/ai/extract-invoice', bodyLimit({ maxSize: 20 * 1024 * 1024 }));
 app.use('/api/whatsapp-admin/conversations/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
 app.use('/api/portal/upload', bodyLimit({ maxSize: 50 * 1024 * 1024 }));
@@ -342,6 +346,9 @@ app.use('/api/stripe/webhook', paymentWebhookRateLimit);
 app.use('/api/paypal-webhook', paymentWebhookRateLimit);
 app.route('/api/stripe/webhook', stripeWebhook);
 app.route('/api/paypal-webhook', paypalWebhook);
+// Esiti SDI dal provider (fase 4): pubblico, firma HMAC verificata nella rotta.
+app.use('/api/einvoice-webhook/*', paymentWebhookRateLimit);
+app.route('/api/einvoice-webhook', einvoiceWebhook);
 app.route('/api/cron/domains', domainCron);
 app.route('/api/public', publicRoutes);
 // CMS public reads — mount under /api/public/cms to inherit the public
@@ -520,6 +527,8 @@ const protectedPaths = [
   '/api/payment-tracker',
   // Registro dei soldi (fase 3): incassi, crediti, KPI, import dello storico.
   '/api/money',
+  // Fatture elettroniche (fase 4). Il webhook del provider è su /api/einvoice-webhook.
+  '/api/einvoices',
   '/api/quotes-v2',
   '/api/signables',
   '/api/ai',
@@ -597,6 +606,7 @@ app.route('/api/leads', leads);
 app.route('/api/customer-notes', customerNotes);
 app.route('/api/payment-tracker', paymentTracker);
 app.route('/api/money', money);
+app.route('/api/einvoices', einvoices);
 app.route('/api/quotes-v2', quotesV2);
 app.route('/api/signables', signables);
 app.route('/api/ai', ai);

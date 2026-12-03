@@ -76,6 +76,15 @@ const settingsSchemas = {
     default_notes: z.string().default(''),
   }).passthrough(),
 
+  // Fatturazione elettronica (fase 4): formato del numero (continua quello di
+  // Desksite), modalità di pagamento di default, copia di cortesia via email.
+  'billing.einvoice': z.object({
+    number_template: z.string().trim().max(40).default('{n}'),
+    payment_method: z.string().regex(/^MP\d{2}$/).default('MP05'),
+    payment_due_days: z.number().int().min(0).max(365).default(0),
+    send_courtesy_email: z.boolean().default(true),
+  }).passthrough(),
+
   'billing.bank_accounts': z.object({
     accounts: z.array(z.object({
       id: z.string().default(''),

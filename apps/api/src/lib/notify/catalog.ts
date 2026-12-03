@@ -40,6 +40,11 @@ export const EVENT_CATALOG = {
   'payment.refunded': { label: 'Rimborso', group: 'soldi', severity: 'info', telegram: false, email: false },
   'subscription.suspended': { label: 'Abbonamento sospeso', group: 'soldi', severity: 'warning', telegram: true, email: false },
   'domain.expiring': { label: 'Dominio in scadenza', group: 'soldi', severity: 'warning', telegram: false, email: false },
+  'einvoice.rejected': { label: 'Fattura scartata dallo SDI', group: 'soldi', severity: 'critical', telegram: true, email: true },
+  'einvoice.delivered': { label: 'Fattura consegnata', group: 'soldi', severity: 'success', telegram: false, email: false },
+  'einvoice.not_delivered': { label: 'Fattura nel cassetto fiscale (non consegnata)', group: 'soldi', severity: 'info', telegram: false, email: false },
+  'einvoice.received': { label: 'Fattura passiva ricevuta', group: 'soldi', severity: 'info', telegram: true, email: false },
+  'einvoice.credit_note_needed': { label: 'Rimborso di un incasso fatturato', group: 'soldi', severity: 'warning', telegram: true, email: false },
 
   'job.failed': { label: 'Attività pianificata non riuscita', group: 'sistema', severity: 'critical', telegram: true, email: false },
   'workflow.failed': { label: 'Workflow non riuscito', group: 'sistema', severity: 'warning', telegram: true, email: false },

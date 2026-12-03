@@ -616,6 +616,12 @@ async function purgeSweepData(prefix: string): Promise<void> {
 
     // Figli con FK RESTRICT / NO ACTION verso clienti, progetti, preventivi e fatture.
     del(await tx`DELETE FROM payment_schedules WHERE title LIKE ${like} OR project_id = ANY(${projectIds}::uuid[]) RETURNING id`);
+    // Fatture elettroniche (180): le emesse non si cancellano (trigger), qui sì.
+    await tx`ALTER TABLE e_invoices DISABLE TRIGGER e_invoices_immutable`;
+    await tx`UPDATE proformas SET converted_einvoice_id = NULL WHERE customer_id = ANY(${customerIds}::uuid[])`;
+    del(await tx`DELETE FROM e_invoices WHERE customer_id = ANY(${customerIds}::uuid[]) AND document_type = 'TD04' RETURNING id`);
+    del(await tx`DELETE FROM e_invoices WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
+    await tx`ALTER TABLE e_invoices ENABLE TRIGGER e_invoices_immutable`;
     del(await tx`DELETE FROM payments WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     // Crediti (anche quelli nati dal trigger di rate e proforma): RESTRICT verso il cliente.
     del(await tx`DELETE FROM payment_allocations WHERE receivable_id IN (SELECT id FROM receivables WHERE customer_id = ANY(${customerIds}::uuid[]) OR project_id = ANY(${projectIds}::uuid[])) RETURNING id`);

@@ -16,6 +16,7 @@ import { jsonb, sql } from '../../src/db';
 import { encryptSecret } from '../../src/lib/mail/crypto';
 import { onBeforeDatabaseClose, onDatabaseReady, testPrefix } from './db';
 import { ensureTestAdmin, TEST_ADMIN } from './http';
+import { purgeEInvoices } from './einvoices';
 
 /** Chiave AES di test (32 byte), mai usata fuori dai test. */
 export const TEST_MAIL_ENC_KEY = 'a'.repeat(64);
@@ -127,6 +128,9 @@ export function createCrmFixtures(label: string): CrmFixtures {
         // tolti prima, come i preventivi che li referenziano.
         // Registro dei soldi (179): incassi (con i loro abbinamenti), crediti,
         // e i payment intent Stripe di prima.
+        // Fatture elettroniche (180): collegate a incassi e clienti con FK RESTRICT.
+        await purgeEInvoices({ customerIds: ids });
+        await sql`DELETE FROM received_invoices WHERE supplier_name LIKE ${like}`;
         await sql`DELETE FROM payments WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM payment_allocations WHERE receivable_id IN (SELECT id FROM receivables WHERE customer_id = ANY(${ids}::uuid[]))`;
         await sql`DELETE FROM receivables WHERE customer_id = ANY(${ids}::uuid[])`;

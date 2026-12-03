@@ -66,6 +66,7 @@ import {
 } from '../lib/jobs/schedule';
 import type { JobDefinitionView } from '../lib/jobs/status';
 import { logger } from '../lib/logger';
+import { einvoiceProviderConfigured, runEInvoiceSync } from '../lib/einvoice/sdi';
 
 const log = logger.child({ scope: 'cron' });
 
@@ -227,6 +228,16 @@ const jobs: CronJob[] = [
     schedule: weeklyAt(3, 4),
     run: runAnalyticsGeoRefresh,
     catchUp: { mode: 'if-no-success', note: 'Riscarica il database GeoLite2: idempotente, recuperato se nella settimana non è riuscito.' },
+  },
+  {
+    // Fatture elettroniche (fase 4): esiti SDI delle fatture in viaggio e
+    // fatture passive nuove. Il webhook del provider anticipa il giro; questo
+    // recupera webhook persi. Spento senza INVOICETRONIC_API_KEY.
+    name: 'einvoice-sync',
+    label: 'Fatture elettroniche: esiti SDI e passive',
+    schedule: every(HOUR),
+    run: runEInvoiceSync,
+    enabled: einvoiceProviderConfigured,
   },
   {
     name: 'dunning-engine',

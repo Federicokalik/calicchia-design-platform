@@ -97,6 +97,8 @@ const customerUpdateSchema = z
     portal_access_code: z.string(),
     lead_id: z.string().uuid().nullable(),
     stripe_customer_id: optionalText,
+    // Fase 4: una fattura per ogni incasso, o una sola a fine lavoro.
+    invoice_timing: z.enum(['per_payment', 'final']),
   })
   .partial()
   .strict();
@@ -115,6 +117,7 @@ const customerCreateSchema = z
     pec: fiscalSchemas.pec.optional(),
     notes: z.string().nullable().optional(),
     tags: z.array(z.string()).max(50).optional(),
+    invoice_timing: z.enum(['per_payment', 'final']).optional(),
     createOnStripe: z.boolean().optional(),
   })
   .strict();
@@ -290,9 +293,9 @@ customers.post('/', async (c) => {
 
   const [customer] = await sql`
     INSERT INTO customers (company_name, contact_name, email, phone, billing_address, billing_emails, notes, tags, stripe_customer_id,
-                           vat_number, fiscal_code, sdi_code, pec)
+                           vat_number, fiscal_code, sdi_code, pec, invoice_timing)
     VALUES (${company_name || null}, ${contact_name}, ${normalizedEmail || null}, ${normalizedPhone || null}, ${jsonb(billing_address ?? {})}, ${billing_emails ?? []}::text[], ${notes || null}, ${jsonb(tags ?? [])}, ${stripeCustomerId},
-            ${fiscal.vat_number ?? null}, ${fiscal.fiscal_code ?? null}, ${fiscal.sdi_code ?? null}, ${fiscal.pec ?? null})
+            ${fiscal.vat_number ?? null}, ${fiscal.fiscal_code ?? null}, ${fiscal.sdi_code ?? null}, ${fiscal.pec ?? null}, ${body.invoice_timing ?? 'per_payment'})
     RETURNING *
   `;
 

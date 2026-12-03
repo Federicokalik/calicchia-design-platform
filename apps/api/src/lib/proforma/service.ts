@@ -61,6 +61,8 @@ export interface ProformaRow {
   payment_method: string | null;
   paid_amount_cents: number | null;
   converted_invoice_id: string | null;
+  /** Fase 4: bozza di fattura elettronica creata al pagamento. */
+  converted_einvoice_id: string | null;
   domain_id: string | null;
   cancelled_at: string | null;
   cancel_reason: string | null;
@@ -82,7 +84,7 @@ const COLUMNS = () => sql`
   p.issue_date::text AS issue_date, p.due_date::text AS due_date, p.line_items,
   p.subtotal_cents, p.stamp_duty_cents, p.total_cents, p.currency, p.regime, p.legal_notes,
   p.pdf_path, p.pdf_sha256, p.pdf_generated_at, p.sent_at, p.sent_to, p.sent_message_id,
-  p.paid_at, p.payment_method, p.paid_amount_cents, p.converted_invoice_id, p.domain_id,
+  p.paid_at, p.payment_method, p.paid_amount_cents, p.converted_invoice_id, p.converted_einvoice_id, p.domain_id,
   p.cancelled_at, p.cancel_reason, p.notes, p.metadata, p.created_at, p.updated_at
 `;
 
@@ -422,16 +424,14 @@ export interface MarkPaidInput {
   payment_method?: string | null;
   /** Importo incassato in euro (default: totale della proforma). */
   amount?: number;
-  /**
-   * Stato della fattura creata: 'draft' (default, decisione 4: da rivedere
-   * prima dell'invio SDI) oppure 'paid' solo se richiesto esplicitamente.
-   */
-  invoice_status?: 'draft' | 'paid';
-  invoice_number?: string | null;
 }
 
 export interface MarkPaidResult {
   proforma: ProformaRow;
+  /**
+   * Bozza di fattura elettronica (da emettere in Fatture); per le proforma
+   * convertite prima della fase 4, la vecchia riga di `invoices`.
+   */
   invoice: Record<string, unknown>;
   renewals: Array<{ domain_id: string; full_domain: string | null; expiration_before: string; expiration_after: string }>;
   warnings: string[];
@@ -439,13 +439,20 @@ export interface MarkPaidResult {
 }
 
 export async function markProformaPaid(id: string, input: MarkPaidInput = {}): Promise<MarkPaidResult> {
+  const { draftFromProforma, getInvoice } = await import('../einvoice/service');
   // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tx di postgres-js
   return sql.begin(async (tx: any) => {
     const current = await getProforma(id, tx, true);
     if (!current) throw new ProformaError('Proforma non trovata', 404);
-    if (current.status === 'converted' && current.converted_invoice_id) {
-      const [invoice] = await tx`SELECT * FROM invoices WHERE id = ${current.converted_invoice_id}`;
-      return { proforma: current, invoice, renewals: [], warnings: [], already_converted: true };
+    if (current.status === 'converted') {
+      if (current.converted_einvoice_id) {
+        const invoice = await getInvoice(current.converted_einvoice_id, tx);
+        if (invoice) return { proforma: current, invoice: presentConvertedInvoice(invoice), renewals: [], warnings: [], already_converted: true };
+      }
+      if (current.converted_invoice_id) {
+        const [invoice] = await tx`SELECT * FROM invoices WHERE id = ${current.converted_invoice_id}`;
+        return { proforma: current, invoice, renewals: [], warnings: [], already_converted: true };
+      }
     }
     if (current.status !== 'issued' && current.status !== 'sent') {
       throw new ProformaError(`Solo una proforma emessa o inviata può essere segnata pagata (stato: ${current.status})`, 409);
@@ -453,37 +460,6 @@ export async function markProformaPaid(id: string, input: MarkPaidInput = {}): P
 
     const paidAt = input.paid_at ?? new Date().toISOString();
     const paidAmountCents = input.amount !== undefined ? Math.round(input.amount * 100) : current.total_cents;
-    const invoicePaid = input.invoice_status === 'paid';
-    const total = current.total_cents / 100;
-    const lineItems = current.line_items.map((l) => ({
-      description: l.description,
-      quantity: l.quantity,
-      unit_price: l.unit_price_cents / 100,
-      amount: l.amount_cents / 100,
-      kind: l.kind === 'stamp_duty' ? 'stamp_duty' : 'service',
-    }));
-
-    const [invoice] = await tx`
-      INSERT INTO invoices ${tx({
-        customer_id: current.customer_id,
-        status: invoicePaid ? 'paid' : 'draft',
-        invoice_number: input.invoice_number ?? null,
-        source: 'proforma',
-        line_items: jsonb(lineItems),
-        subtotal: total,
-        tax: 0,
-        tax_amount: 0,
-        tax_rate: 0,
-        total,
-        currency: current.currency,
-        amount_due: invoicePaid ? 0 : total,
-        amount_paid: invoicePaid ? paidAmountCents / 100 : 0,
-        payment_status: invoicePaid ? 'paid' : 'unpaid',
-        paid_at: invoicePaid ? paidAt : null,
-        notes: `Da proforma ${current.number}, pagata il ${formatDateIt(paidAt.slice(0, 10))}${input.payment_method ? ` (${input.payment_method})` : ''}.`,
-      })}
-      RETURNING *
-    `;
 
     const renewals: MarkPaidResult['renewals'] = [];
     const warnings: string[] = [];
@@ -493,7 +469,7 @@ export async function markProformaPaid(id: string, input: MarkPaidInput = {}): P
         const r = await renewDomain(tx, line.domain_id, {
           years: line.years ?? 1,
           cost: line.amount_cents / 100,
-          invoiceId: invoice.id,
+          invoiceId: null,
           notes: `Pagamento proforma ${current.number}`,
         });
         renewals.push({
@@ -512,35 +488,51 @@ export async function markProformaPaid(id: string, input: MarkPaidInput = {}): P
     }
 
     // Registro degli incassi (fase 3): l'incasso entra nel registro e chiude il
-    // credito della proforma, nella stessa transazione. Prima restava solo
-    // paid_amount_cents, che nessun KPI leggeva.
-    {
-      const { recordPayment, receivableForProforma, methodFromText } = await import('../money/ledger');
-      const receivableId = await receivableForProforma(id, tx);
-      await recordPayment({
-        amountCents: paidAmountCents,
-        receivedOn: paidAt,
-        method: methodFromText(input.payment_method),
-        source: 'proforma',
-        provider: 'proforma',
-        providerRef: id,
-        customerId: current.customer_id,
-        description: `Proforma ${current.number}`,
-        metadata: { proforma_id: id, invoice_id: invoice.id },
-        allocations: receivableId ? [{ receivableId }] : [],
-      }, tx);
-    }
+    // credito della proforma, nella stessa transazione.
+    const { recordPayment, receivableForProforma, methodFromText } = await import('../money/ledger');
+    const receivableId = await receivableForProforma(id, tx);
+    const payment = await recordPayment({
+      amountCents: paidAmountCents,
+      receivedOn: paidAt,
+      method: methodFromText(input.payment_method),
+      source: 'proforma',
+      provider: 'proforma',
+      providerRef: id,
+      customerId: current.customer_id,
+      description: `Proforma ${current.number}`,
+      metadata: { proforma_id: id },
+      allocations: receivableId ? [{ receivableId }] : [],
+    }, tx);
+
+    // Fase 4: bozza di fattura elettronica con le righe della proforma (bollo
+    // compreso), da emettere in Fatture. Niente più riga in `invoices`.
+    const draft = await draftFromProforma(tx, id, payment.payment.id);
 
     await tx`
       UPDATE proformas SET status = 'converted', paid_at = ${paidAt}, payment_method = ${input.payment_method ?? null},
-        paid_amount_cents = ${paidAmountCents}, converted_invoice_id = ${invoice.id}
+        paid_amount_cents = ${paidAmountCents}, converted_einvoice_id = ${draft.id}
       WHERE id = ${id}
     `;
     if (paidAmountCents !== current.total_cents) {
-      warnings.push(`Importo incassato (${formatEuro(paidAmountCents)}) diverso dal totale della proforma (${formatEuro(current.total_cents)})`);
+      warnings.push(`Importo incassato (${formatEuro(paidAmountCents)}) diverso dal totale della proforma (${formatEuro(current.total_cents)}): controlla la bozza di fattura prima di emetterla`);
     }
-    return { proforma: (await getProforma(id, tx))!, invoice, renewals, warnings, already_converted: false };
+    return { proforma: (await getProforma(id, tx))!, invoice: presentConvertedInvoice(draft), renewals, warnings, already_converted: false };
   });
+}
+
+/** Bozza di fattura elettronica nella risposta di "segna pagata" (totale anche in euro). */
+function presentConvertedInvoice(inv: { id: string; status: string; number: string | null; total_cents: number; document_type: string; line_items: unknown[] }) {
+  return {
+    id: inv.id,
+    kind: 'e_invoice',
+    status: inv.status,
+    number: inv.number,
+    document_type: inv.document_type,
+    total_cents: inv.total_cents,
+    total: inv.total_cents / 100,
+    line_items: inv.line_items,
+    url: `/fatture?id=${inv.id}`,
+  };
 }
 
 // ─── Rinnovo dominio ───────────────────────────────

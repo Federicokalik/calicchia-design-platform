@@ -11,6 +11,22 @@ export interface FatturaPAInvoice {
   total: number;
   line_items: FatturaPALineItem[];
   notes?: string | null;
+  /** TD01 fattura (default), TD04 nota di credito. */
+  document_type?: 'TD01' | 'TD04';
+  /** Nota di credito: la fattura stornata (DatiFattureCollegate). */
+  related_invoice?: { number: string; date: string } | null;
+  /** DatiPagamento: modalità (MP05 bonifico, MP08 carta...), scadenza, IBAN. */
+  payment?: {
+    method: string;
+    amount: number;
+    due_date?: string | null;
+    iban?: string | null;
+    bank?: string | null;
+    /** TP02 pagamento completo (default), TP01 a rate. */
+    terms?: 'TP01' | 'TP02';
+  } | null;
+  /** ProgressivoInvio esplicito (univoco per ogni file inviato); default dall'id. */
+  progressivo?: string;
 }
 
 export interface FatturaPALineItem {
@@ -232,7 +248,7 @@ export function generateFatturaPAXml(
     customerVatNumber === undefined ? undefined : sanitizeVatNumber(customerVatNumber);
   const destinationCode = cleanOptional(customer.sdi_code) ?? '0000000';
   const pecEmail = cleanOptional(customer.pec_email);
-  const progressivo = deriveProgressivoInvio(invoice.id);
+  const progressivo = (invoice.progressivo ?? deriveProgressivoInvio(invoice.id)).replace(/[^A-Za-z0-9]/g, '').slice(0, 10) || '00001';
   const forfettarioReference =
     cleanOptional(config.forfettario_reference) ?? DEFAULT_FORFETTARIO_REFERENCE;
   const notes = cleanOptional(invoice.notes);
@@ -323,7 +339,7 @@ export function generateFatturaPAXml(
     '  <FatturaElettronicaBody>',
     '    <DatiGenerali>',
     '      <DatiGeneraliDocumento>',
-    tag('TipoDocumento', 'TD01', 8),
+    tag('TipoDocumento', invoice.document_type ?? 'TD01', 8),
     tag('Divisa', cleanOptional(invoice.currency) ?? DEFAULT_CURRENCY, 8),
     tag('Data', invoice.issue_date, 8),
     tag('Numero', invoice.invoice_number, 8),
@@ -339,6 +355,14 @@ export function generateFatturaPAXml(
     tag('Causale', forfettarioReference, 8),
     ...optionalTag('Causale', notes, 8),
     '      </DatiGeneraliDocumento>',
+    ...(invoice.related_invoice
+      ? [
+          '      <DatiFattureCollegate>',
+          tag('IdDocumento', invoice.related_invoice.number, 8),
+          tag('Data', invoice.related_invoice.date, 8),
+          '      </DatiFattureCollegate>',
+        ]
+      : []),
     '    </DatiGenerali>',
     '',
     '    <DatiBeniServizi>',
@@ -347,6 +371,21 @@ export function generateFatturaPAXml(
     ...riepilogoXml('N2.2', riepilogoAmount, RIFERIMENTO_NORMATIVO),
     ...(stampLines.length ? riepilogoXml('N1', stampRivalsaAmount, RIFERIMENTO_NORMATIVO_BOLLO) : []),
     '    </DatiBeniServizi>',
+    ...(invoice.payment
+      ? [
+          '',
+          '    <DatiPagamento>',
+          tag('CondizioniPagamento', invoice.payment.terms ?? 'TP02', 6),
+          '      <DettaglioPagamento>',
+          tag('ModalitaPagamento', invoice.payment.method, 8),
+          ...optionalTag('DataScadenzaPagamento', cleanOptional(invoice.payment.due_date ?? undefined), 8),
+          tag('ImportoPagamento', formatAmount(invoice.payment.amount), 8),
+          ...optionalTag('IstitutoFinanziario', cleanOptional(invoice.payment.bank ?? undefined)?.slice(0, 80), 8),
+          ...optionalTag('IBAN', cleanOptional(invoice.payment.iban ?? undefined)?.replace(/\s/g, '').toUpperCase(), 8),
+          '      </DettaglioPagamento>',
+          '    </DatiPagamento>',
+        ]
+      : []),
     '  </FatturaElettronicaBody>',
     '</p:FatturaElettronica>',
   ];

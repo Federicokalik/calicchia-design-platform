@@ -536,7 +536,7 @@ export const tools: ToolDefinition[] = [
         proformas: rows.map((r) => ({
           id: r.id, number: r.number, status: r.status, customer: r.customer_name, domain: r.domain_name,
           total: r.total_cents / 100, issue_date: r.issue_date, due_date: r.due_date, sent_at: r.sent_at,
-          paid_at: r.paid_at, invoice_id: r.converted_invoice_id,
+          paid_at: r.paid_at, invoice_id: r.converted_einvoice_id ?? r.converted_invoice_id,
         })),
       });
     },
@@ -643,7 +643,7 @@ export const tools: ToolDefinition[] = [
   {
     name: 'mark_proforma_paid',
     description:
-      'Registra il pagamento di una proforma: crea la fattura in BOZZA (da rivedere prima dell\'SDI; invoice_status "paid" solo se l\'utente lo chiede espressamente), ' +
+      'Registra il pagamento di una proforma: crea la bozza di fattura elettronica (si emette e si invia allo SDI dall\'area Fatture), ' +
       'aggiorna la scadenza dei domini rinnovati e segna la proforma convertita. Idempotente. RICHIEDE CONFERMA UTENTE.',
     riskLevel: 'high',
     requiresConfirmation: true,
@@ -654,8 +654,6 @@ export const tools: ToolDefinition[] = [
         paid_at: { type: 'string', description: 'Data del pagamento YYYY-MM-DD (default oggi)' },
         payment_method: { type: 'string', description: 'Es. "bonifico"' },
         amount: { type: 'number', description: 'Importo incassato in euro (default totale)' },
-        invoice_status: { type: 'string', enum: ['draft', 'paid'], description: 'Default "draft"' },
-        invoice_number: { type: 'string', description: 'Numero fattura, solo se indicato dall\'utente' },
       },
       required: ['proforma_id'],
       additionalProperties: false,
@@ -666,8 +664,6 @@ export const tools: ToolDefinition[] = [
         paid_at: z.string().regex(/^\d{4}-\d{2}-\d{2}/, 'data YYYY-MM-DD').optional(),
         payment_method: z.string().max(100).optional(),
         amount: z.coerce.number().positive().optional(),
-        invoice_status: z.enum(['draft', 'paid']).default('draft'),
-        invoice_number: z.string().max(50).optional(),
       }));
       const { markProformaPaid, ProformaError } = await import('../proforma/service');
       try {
@@ -675,7 +671,7 @@ export const tools: ToolDefinition[] = [
         const r = await markProformaPaid(id, rest);
         return JSON.stringify({
           number: r.proforma.number, status: r.proforma.status, already_converted: r.already_converted,
-          invoice: { id: r.invoice.id, status: r.invoice.status, invoice_number: r.invoice.invoice_number, total: Number(r.invoice.total) },
+          invoice: { id: r.invoice.id, status: r.invoice.status, number: r.invoice.number ?? r.invoice.invoice_number ?? null, total: Number(r.invoice.total) },
           renewals: r.renewals, warnings: r.warnings,
         });
       } catch (err) {
