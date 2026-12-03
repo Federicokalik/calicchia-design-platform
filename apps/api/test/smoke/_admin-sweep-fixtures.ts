@@ -19,6 +19,7 @@ import { jsonb, sql } from '../../src/db';
 import { encryptSecret } from '../../src/lib/crypto';
 import { encryptSecret as encryptMailSecret } from '../../src/lib/mail/crypto';
 import { createProformaDraft } from '../../src/lib/proforma/service';
+import { savePrivateFile } from '../../src/lib/private-files';
 import { onBeforeDatabaseClose, onDatabaseReady, testPrefix } from '../helpers/db';
 import { ensureMailKey } from '../helpers/crm';
 import { ensureTestAdmin, TEST_ADMIN } from '../helpers/http';
@@ -292,6 +293,18 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     notes: p('fattura'),
   });
   ids.invoice = invoice.id;
+
+  // Fattura elettronica (fase 4): una dello storico importato, con il suo XML.
+  const xmlName = `sweep-${prefix.replace(/[^A-Za-z0-9_-]/g, '_')}.xml`;
+  await savePrivateFile('einvoices', xmlName, Buffer.from('<?xml version="1.0"?><p:FatturaElettronica xmlns:p="x"/>'));
+  ids.einvoice = (await insert('e_invoices', {
+    document_type: 'TD01', status: 'imported', year: 2000, seq: 100_000 + Math.floor(Math.random() * 800_000),
+    number: `${prefix}-FE`, issue_date: '2000-06-01', customer_id: customer.id,
+    customer_snapshot: jsonb({ name: p('cliente fattura') }), supplier_snapshot: jsonb({}),
+    line_items: jsonb([{ description: p('servizio'), quantity: 1, unit_price_cents: 5000, amount_cents: 5000, kind: 'service' }]),
+    subtotal_cents: 5000, stamp_duty_cents: 0, total_cents: 5000, provider: 'desksite', imported_from: 'desksite',
+    xml_filename: xmlName, xml_path: `einvoices/${xmlName}`, causale: p('fattura elettronica'),
+  })).id;
 
   // Registro dei soldi (fase 3): un incasso, un credito e il loro abbinamento.
   ids.payment = (await insert('payments', {

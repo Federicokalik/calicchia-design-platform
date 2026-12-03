@@ -220,6 +220,7 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/portal-admin/uploads': 'clientUpload',
   '/api/project-tasks/by-project': 'project',
   '/api/proformas': 'proforma',
+  '/api/einvoices': 'einvoice',
   '/api/projects': 'portfolio',
   '/api/quotes': 'quote',
   '/api/quotes-v2': 'quoteV2',
@@ -268,6 +269,8 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   'GET /api/analytics/export': () => ({ variants: [{ format: 'csv' }] }),
   'GET /api/blog/demos/:postId/:index': () => ({ params: { index: '0' } }),
   'GET /api/customer-notes': (ids) => ({ query: { customer_id: ids.customer } }),
+  // Il PDF di cortesia si genera con Chrome: nello sweep basta l'XML conservato.
+  'GET /api/einvoices/:id/file/:kind': () => ({ params: { kind: 'xml' } }),
   'GET /api/export/collaborators': () => CSV_AND_JSON,
   'GET /api/export/customers': () => CSV_AND_JSON,
   'GET /api/export/domains': () => CSV_AND_JSON,
