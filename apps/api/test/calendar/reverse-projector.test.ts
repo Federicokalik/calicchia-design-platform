@@ -63,6 +63,7 @@ import { applyCollectionChanges, loadCollectionContext, removeIndexedObjects, st
 import { reserveObjectId } from '../../src/lib/calendar/radicale/ids';
 import { computeAvailableSlots } from '../../src/lib/calendar/slots';
 import type { Calendar } from '../../src/lib/calendar/types';
+import { freezeTime, restoreTime } from '../helpers/clock';
 import { onBeforeDatabaseClose, resetCalendarBaseline, sql } from '../helpers/db';
 import { romeIso, useFixtures } from '../helpers/fixtures';
 
@@ -81,6 +82,7 @@ const VOLUME = '7a2c4e6f-8b1d-4c3e-9f50-a1b2c3d4e5f6';
 const H = Object.freeze({ start: new Date('2026-06-01T00:00:00Z'), end: new Date('2028-06-01T00:00:00Z') });
 
 afterEach(async () => {
+  restoreTime();
   unregisterCalendarJobHandler(REVERSE_PROJECTION_JOB_KIND);
   await sql`DELETE FROM cal_jobs WHERE kind = ${REVERSE_PROJECTION_JOB_KIND}`;
   await setPostgres();
@@ -741,7 +743,11 @@ describe('proiezioni delle prenotazioni', () => {
     await sql`UPDATE calendars SET blocks_availability = true WHERE id = ${bookingsId}::uuid`;
     const schedule = await fx.schedule();
     const et = await fx.eventType({ key: 'rev-annullata', durationMinutes: 30, schedule });
+    // Martedì feriale, non festivo e lontano dai cambi d'ora. Gli slot partono da
+    // adesso + min_notice: l'orologio resta fermo al giorno prima, dentro la
+    // finestra di rollback, altrimenti dalle 10:00 del 17/11/2026 lo slot è passato.
     const day = '2026-11-17';
+    freezeTime(romeIso('2026-11-16', '09:00'));
     const { booking, projection } = await fx.booking({ eventType: et, start: romeIso(day, '10:00') });
     assert.ok(projection);
     const href = `booking-${booking.uid}.ics`;
