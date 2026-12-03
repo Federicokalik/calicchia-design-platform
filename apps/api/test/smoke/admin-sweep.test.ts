@@ -260,6 +260,8 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   // Unici file .md del repository nella cartella KB (KB_DIR, tolta dall'ambiente dei test).
   'GET /api/admin/kb/files/:name': () => ({ params: { name: 'profile_knowledge_base.example.md' } }),
   'GET /api/analytics/breakdown': () => ({ query: { dimension: 'page' } }),
+  // Storico di un job reale dello scheduler (registro job_runs, fase 1).
+  'GET /api/system/jobs/:name/runs': () => ({ params: { name: 'quote-expiry' } }),
   'GET /api/analytics/export': () => ({ variants: [{ format: 'csv' }] }),
   'GET /api/blog/demos/:postId/:index': () => ({ params: { index: '0' } }),
   'GET /api/customer-notes': (ids) => ({ query: { customer_id: ids.customer } }),
