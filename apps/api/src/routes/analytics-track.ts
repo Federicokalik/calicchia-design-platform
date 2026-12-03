@@ -38,7 +38,25 @@ const trackSchema = z.object({
     .partial()
     .optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
+  // Consenso analytics del browser al momento dell'invio. Lo manda il
+  // WebVitalsTracker, l'unico tracker che invia anche senza consenso.
+  consent: z.boolean().optional(),
 });
+
+/**
+ * Se l'hit può portare l'identità pseudonima (session_id/visit_id HMAC).
+ *
+ * Pageview, eventi e outbound partono dal sito solo con il consenso analytics
+ * (audit A-022). I web vital partono sempre, perché servono anche come misura
+ * anonima delle prestazioni: senza `consent: true` non si deriva nessun
+ * identificativo, così chi ha rifiutato non diventa un "visitatore" e non
+ * gonfia visitatori e sessioni della panoramica (prima 430 visitatori con 53
+ * pageview su 30 giorni).
+ */
+function hitCarriesIdentity(type: z.infer<typeof trackSchema>['type'], consent?: boolean): boolean {
+  if (type === 'web_vital') return consent === true;
+  return true;
+}
 
 // getClientIp: shared helper in lib/client-ip (CF-first priority + socket fallback).
 
@@ -138,14 +156,16 @@ analyticsTrack.post('/', async (c) => {
 
   const websiteId = body.website || 'main';
   const now = new Date();
+  const identified = hitCarriesIdentity(body.type, body.consent);
 
-  // Identity (cookieless, HMAC, never persisted to disk in raw form)
-  const sId = sessionId(websiteId, ip, userAgent, now);
-  let vId = visitId(websiteId, ip, userAgent, now);
+  // Identity (cookieless, HMAC, never persisted to disk in raw form). Solo per
+  // gli hit con consenso: vedi hitCarriesIdentity.
+  const sId = identified ? sessionId(websiteId, ip, userAgent, now) : null;
+  let vId = identified ? visitId(websiteId, ip, userAgent, now) : null;
 
   // Bridge cross-midnight: in the first 30 minutes after midnight UTC, check
   // whether this visitor had a visit_id at 23:00 yesterday with a recent event.
-  if (now.getUTCHours() === 0 && now.getUTCMinutes() < 30) {
+  if (identified && now.getUTCHours() === 0 && now.getUTCMinutes() < 30) {
     const vIdYesterday = visitIdYesterday(websiteId, ip, userAgent, now);
     const [bridge] = await sql`
       SELECT 1 FROM analytics
