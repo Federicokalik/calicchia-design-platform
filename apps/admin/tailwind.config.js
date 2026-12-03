@@ -1,5 +1,15 @@
 import tailwindcssAnimate from 'tailwindcss-animate';
 
+/**
+ * I valori vivono in src/index.css (token del brand Calicchia Design tradotti
+ * nei nomi shadcn). Qui solo il collegamento token → utility.
+ */
+const status = (name) => ({
+  DEFAULT: `hsl(var(--status-${name}))`,
+  soft: `hsl(var(--status-${name}-soft))`,
+  foreground: `hsl(var(--status-${name}-foreground))`,
+});
+
 /** @type {import('tailwindcss').Config} */
 export default {
   darkMode: ['class'],
@@ -13,8 +23,18 @@ export default {
       },
     },
     extend: {
+      fontFamily: {
+        // Funnel Sans per testo e UI, Funnel Display per titoli e cifre grandi
+        // (font-display). Stessi stack di apps/sito-v3/src/styles/tokens.css.
+        sans: ['var(--font-sans)'],
+        display: ['var(--font-display)'],
+        mono: ['var(--font-mono)'],
+      },
       colors: {
-        border: 'hsl(var(--border))',
+        border: {
+          DEFAULT: 'hsl(var(--border))',
+          strong: 'hsl(var(--border-strong))',
+        },
         input: 'hsl(var(--input))',
         ring: 'hsl(var(--ring))',
         background: 'hsl(var(--background))',
@@ -47,6 +67,13 @@ export default {
           DEFAULT: 'hsl(var(--card))',
           foreground: 'hsl(var(--card-foreground))',
         },
+        status: {
+          success: status('success'),
+          warning: status('warning'),
+          danger: status('danger'),
+          info: status('info'),
+          neutral: status('neutral'),
+        },
         chart: {
           1: 'hsl(var(--chart-1))',
           2: 'hsl(var(--chart-2))',
@@ -55,10 +82,36 @@ export default {
           5: 'hsl(var(--chart-5))',
         },
       },
+      textColor: {
+        // L'arancio come testo su fondo chiaro è 2,6:1 (sotto AA). Come nel
+        // sito (--color-link = ink), `text-primary` resta inchiostro; l'accento
+        // vive su fondi, bordi e tick (`bg-primary`, `border-primary`).
+        primary: {
+          DEFAULT: 'hsl(var(--primary-text))',
+          foreground: 'hsl(var(--primary-foreground))',
+        },
+      },
       borderRadius: {
+        // Scala del portale clienti: sm 2 · md 4 · lg 6 · xl 8px.
+        // 2xl e 3xl si fermano a 8px: niente card arrotondate (Swiss restraint).
+        '3xl': 'calc(var(--radius) + 2px)',
+        '2xl': 'calc(var(--radius) + 2px)',
+        xl: 'calc(var(--radius) + 2px)',
         lg: 'var(--radius)',
         md: 'calc(var(--radius) - 2px)',
         sm: 'calc(var(--radius) - 4px)',
+      },
+      boxShadow: {
+        // Niente ombre diffuse sulle superfici: le card si separano con la
+        // hairline. `shadow-elevated` (= --color-shadow-elevated del sito) è
+        // per menu, popover, dialog e toast.
+        sm: 'none',
+        DEFAULT: 'none',
+        elevated: 'var(--shadow-elevated)',
+      },
+      transitionTimingFunction: {
+        'out-quint': 'var(--ease-out-quint)',
+        'expo-out': 'var(--ease-expo-out)',
       },
       keyframes: {
         'accordion-down': {

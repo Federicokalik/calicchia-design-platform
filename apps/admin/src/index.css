@@ -1,36 +1,120 @@
+@import './styles/fonts.css';
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-
-
+/*
+ * ─── Brand tokens — Calicchia Design ──────────────────────────────────────
+ * Fonte di verità: apps/sito-v3/src/styles/tokens.css + portal-theme.css
+ * (commit ddad774). Qui i valori del sito vengono tradotti nei nomi shadcn
+ * che l'admin usa (`bg-background`, `text-foreground`, `bg-primary`…), in
+ * triplette HSL perché Tailwind possa applicare l'opacità (`bg-primary/10`).
+ *
+ * Tabella di traduzione (token del sito → token admin → motivo):
+ *   --color-bg #FAFAF7        → --background            stage caldo off-white
+ *   --color-bg-elev #FFFFFF   → --card, --popover       superfici "isola"
+ *   --color-ink #111111       → --foreground, --ring    testo e focus (= --color-focus)
+ *   --color-ink-muted #5C5C58 → --muted-foreground      6,7:1 su card (AA)
+ *   --color-line #E6E4DC      → --border                hairline 1px
+ *   --color-line-strong       → --input, --border-strong bordi dei campi, empty state
+ *   --color-accent #F57F44    → --primary               CTA, tick attivo, tilde
+ *   --color-accent-ink #111   → --primary-foreground    7,2:1 sull'accento (il bianco era 2,6:1)
+ *   --color-link (ink)        → --primary-text          `text-primary` resta inchiostro:
+ *                                                       l'arancio come testo su chiaro è 2,6:1
+ *   bg + line al 50%          → --muted, --accent       il sito non ha un fondo "muted":
+ *                                                       derivato (hover, header tabella, tab)
+ *   --radius-sm/md/lg (portal) 2/4/6px → --radius 6px  rounded-sm 2 · md 4 · lg 6 · xl 8
+ *   --color-shadow-elevated   → --shadow-elevated       unica ombra: solo livelli flottanti
+ *   --color-scrim             → --scrim                 fondo dei modali
+ *
+ * Tema scuro: il sito non ne ha uno. Traduzione dichiarata: fondo = ink,
+ * testo = bg, superfici = bg sovrapposto all'ink in percentuali fisse
+ * (card 4%, popover 6%, muted 8%, border 12% = --color-border-inverse,
+ * input 22%, muted-foreground 64%). L'accento resta #F57F44 con testo ink.
+ *
+ * Distruttivo e stati: il sito usa l'accento anche per gli errori e non ha
+ * colori di stato. Nell'admin un'azione distruttiva non può avere lo stesso
+ * colore della CTA, e liste e tabelle servono stati leggibili: rosso, verde,
+ * ocra e blu sono colori funzionali dell'admin, non colori del brand.
+ * Desaturati, solo su elementi piccoli (badge, pallini, barre), mai su fondi
+ * grandi. Tutti verificati AA (testo ≥ 4,5:1 su card e sul proprio soft).
+ */
 @layer base {
   :root {
-    --background: 0 0% 100%;
-    --foreground: 20 14.3% 4.1%;
-    --card: 0 0% 100%;
-    --card-foreground: 20 14.3% 4.1%;
+    /* Superfici e testo */
+    --background: 60 23.08% 97.45%;          /* #FAFAF7  --color-bg */
+    --foreground: 0 0% 6.67%;                /* #111111  --color-ink */
+    --card: 0 0% 100%;                       /* #FFFFFF  --color-bg-elev */
+    --card-foreground: 0 0% 6.67%;
     --popover: 0 0% 100%;
-    --popover-foreground: 20 14.3% 4.1%;
-    --primary: 24.6 95% 53.1%;
-    --primary-foreground: 60 9.1% 97.8%;
-    --secondary: 60 4.8% 95.9%;
-    --secondary-foreground: 24 9.8% 10%;
-    --muted: 60 4.8% 95.9%;
-    --muted-foreground: 25 5.3% 44.7%;
-    --accent: 60 4.8% 95.9%;
-    --accent-foreground: 24 9.8% 10%;
-    --destructive: 0 84.2% 60.2%;
-    --destructive-foreground: 60 9.1% 97.8%;
-    --border: 20 5.9% 90%;
-    --input: 20 5.9% 90%;
-    --ring: 24.6 95% 53.1%;
-    --radius: 0.5rem;
-    --chart-1: 12 76% 61%;
-    --chart-2: 173 58% 39%;
-    --chart-3: 197 37% 24%;
-    --chart-4: 43 74% 66%;
-    --chart-5: 27 87% 67%;
+    --popover-foreground: 0 0% 6.67%;
+    --muted: 50 16.67% 92.94%;               /* #F0EFEA  bg + line al 50% */
+    --muted-foreground: 60 2.22% 35.29%;     /* #5C5C58  --color-ink-muted */
+    --secondary: 50 16.67% 92.94%;
+    --secondary-foreground: 0 0% 6.67%;
+    --accent: 50 16.67% 92.94%;              /* shadcn "accent" = fondo di hover, NON l'accento del brand */
+    --accent-foreground: 0 0% 6.67%;
+
+    /* Accento del brand */
+    --primary: 20 89.85% 61.37%;             /* #F57F44  --color-accent */
+    --primary-foreground: 0 0% 6.67%;        /* #111111  --color-accent-ink */
+    --primary-text: 0 0% 6.67%;              /* #111111  --color-link: usato da `text-primary` */
+
+    /* Bordi, campi, focus */
+    --border: 48 16.67% 88.24%;              /* #E6E4DC  --color-line */
+    --border-strong: 46.67 14.29% 75.29%;    /* #C9C5B7  --color-line-strong */
+    --input: 46.67 14.29% 75.29%;            /* #C9C5B7  --color-line-strong */
+    --ring: 0 0% 6.67%;                      /* #111111  --color-focus */
+
+    /* Distruttivo (funzionale admin) */
+    --destructive: 3.22 71.29% 40.98%;       /* #B3261E  6,5:1 su card */
+    --destructive-foreground: 60 23.08% 97.45%;
+
+    /*
+     * Stati semantici — unica fonte per badge, pallini, barre di stato.
+     *   --status-X            pieno: pallini, icone, barre (≥ 3:1 su card)
+     *   --status-X-soft       fondo tenue del badge
+     *   --status-X-foreground testo sul soft e su card (≥ 4,5:1)
+     * Tailwind: bg-status-success, bg-status-success-soft,
+     * text-status-success-foreground, border-status-success…
+     */
+    --status-success: 145.06 46.2% 33.53%;            /* #2E7D4F */
+    --status-success-soft: 132 25% 92.16%;            /* #E6F0E8 */
+    --status-success-foreground: 145.31 50.79% 24.71%; /* #1F5F3A */
+    --status-warning: 35.53 71.03% 41.96%;            /* #B7791F  ocra, distinto dall'accento */
+    --status-warning-soft: 40 65.22% 90.98%;          /* #F7EDD9 */
+    --status-warning-foreground: 36.11 79.41% 26.67%; /* #7A4F0E */
+    --status-danger: 3.22 71.29% 40.98%;              /* #B3261E */
+    --status-danger-soft: 5.22 62.16% 92.75%;         /* #F8E3E1 */
+    --status-danger-foreground: 3.08 71.78% 31.96%;   /* #8C1D17 */
+    --status-info: 205.98 50.79% 37.45%;              /* #2F6690 */
+    --status-info-soft: 204.71 43.59% 92.35%;         /* #E3EDF4 */
+    --status-info-foreground: 205.6 51.72% 28.43%;    /* #234E6E */
+    --status-neutral: 60 2.54% 53.73%;                /* #8C8C86  --color-ink-subtle */
+    --status-neutral-soft: 50 16.67% 92.94%;          /* = --muted */
+    --status-neutral-foreground: 60 2.22% 35.29%;     /* #5C5C58  --color-ink-muted */
+
+    /* Grafici: accento + scala di inchiostri (un solo colore, il resto neutro) */
+    --chart-1: 20 89.85% 61.37%;             /* accento */
+    --chart-2: 0 0% 6.67%;                   /* ink */
+    --chart-3: 60 2.54% 53.73%;              /* ink-subtle */
+    --chart-4: 46.67 14.29% 75.29%;          /* line-strong */
+    --chart-5: 205.98 50.79% 37.45%;         /* status-info */
+
+    /* Forma: scala del portale clienti (2/4/6/8px), nessuna ombra diffusa */
+    --radius: 6px;
+    --shadow-elevated: 0 8px 30px rgba(17, 17, 17, 0.18); /* --color-shadow-elevated */
+    --scrim: rgba(17, 17, 17, 0.72);                      /* --color-scrim */
+
+    /* Tipografia e motion (tokens.css del sito) */
+    --font-display: 'Funnel Display', ui-sans-serif, system-ui, sans-serif;
+    --font-sans: 'Funnel Sans', ui-sans-serif, system-ui, sans-serif;
+    --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+    --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-expo-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --motion-micro: 180ms;
+    --motion-short: 320ms;
 
     /*
      * Layered z-index scale (Phase 1 mobile UI fix).
@@ -53,31 +137,57 @@
     --z-toast: 70;
   }
 
+  /* Tema scuro: --color-bg sovrapposto a --color-ink (vedi tabella sopra) */
   .dark {
-    --background: 20 14.3% 4.1%;
-    --foreground: 60 9.1% 97.8%;
-    --card: 20 14.3% 4.1%;
-    --card-foreground: 60 9.1% 97.8%;
-    --popover: 20 14.3% 4.1%;
-    --popover-foreground: 60 9.1% 97.8%;
-    --primary: 20.5 90.2% 48.2%;
-    --primary-foreground: 60 9.1% 97.8%;
-    --secondary: 12 6.5% 15.1%;
-    --secondary-foreground: 60 9.1% 97.8%;
-    --muted: 12 6.5% 15.1%;
-    --muted-foreground: 24 5.4% 63.9%;
-    --accent: 12 6.5% 15.1%;
-    --accent-foreground: 60 9.1% 97.8%;
-    --destructive: 0 72.2% 50.6%;
-    --destructive-foreground: 60 9.1% 97.8%;
-    --border: 12 6.5% 15.1%;
-    --input: 12 6.5% 15.1%;
-    --ring: 20.5 90.2% 48.2%;
-    --chart-1: 220 70% 50%;
-    --chart-2: 160 60% 45%;
-    --chart-3: 30 80% 55%;
-    --chart-4: 280 65% 60%;
-    --chart-5: 340 75% 55%;
+    --background: 0 0% 6.67%;                /* #111111  ink */
+    --foreground: 60 23.08% 97.45%;          /* #FAFAF7  bg */
+    --card: 0 0% 10.2%;                      /* #1A1A1A  bg 4% */
+    --card-foreground: 60 23.08% 97.45%;
+    --popover: 0 0% 12.16%;                  /* #1F1F1F  bg 6% */
+    --popover-foreground: 60 23.08% 97.45%;
+    --muted: 60 1.41% 13.92%;                /* #242423  bg 8% */
+    --muted-foreground: 60 1.11% 64.71%;     /* #A6A6A4  bg 64%  (7,1:1 su card) */
+    --secondary: 60 1.41% 13.92%;
+    --secondary-foreground: 60 23.08% 97.45%;
+    --accent: 60 1.41% 13.92%;
+    --accent-foreground: 60 23.08% 97.45%;
+
+    --primary: 20 89.85% 61.37%;             /* #F57F44  invariato */
+    --primary-foreground: 0 0% 6.67%;
+    --primary-text: 60 23.08% 97.45%;        /* testo "primary" = foreground, come in chiaro */
+
+    --border: 0 0% 17.65%;                   /* #2D2D2D  bg 12% = --color-border-inverse */
+    --border-strong: 0 0% 26.67%;            /* #444444  bg 22% */
+    --input: 0 0% 26.67%;
+    --ring: 60 23.08% 97.45%;                /* #FAFAF7 */
+
+    --destructive: 0 82.22% 64.71%;          /* #EF5B5B  5,2:1 su card, testo ink 5,7:1 */
+    --destructive-foreground: 0 0% 6.67%;
+
+    --status-success: 142.59 36.17% 53.92%;           /* #5FB47F */
+    --status-success-soft: 141.43 15.91% 17.25%;      /* #25332A */
+    --status-success-foreground: 141.9 37.72% 67.25%; /* #8CCBA3 */
+    --status-warning: 39.08 66.67% 55.29%;            /* #D9A441 */
+    --status-warning-soft: 38.4 28.09% 17.45%;        /* #393020 */
+    --status-warning-foreground: 40 70.59% 66.67%;    /* #E6BE6E */
+    --status-danger: 0 82.22% 64.71%;                 /* #EF5B5B */
+    --status-danger-soft: 0 25% 18.82%;               /* #3C2424 */
+    --status-danger-foreground: 3.79 79.83% 76.67%;   /* #F39A94 */
+    --status-info: 207.22 48.26% 60.59%;              /* #6A9FCB */
+    --status-info-soft: 208 16.13% 18.24%;            /* #272F36 */
+    --status-info-foreground: 207.27 50% 74.12%;      /* #9CC0DE */
+    --status-neutral: 60 0.79% 50.2%;                 /* #81817F  bg 48% */
+    --status-neutral-soft: 60 1.41% 13.92%;           /* = --muted */
+    --status-neutral-foreground: 60 1.11% 64.71%;     /* = --muted-foreground */
+
+    --chart-1: 20 89.85% 61.37%;
+    --chart-2: 60 23.08% 97.45%;
+    --chart-3: 60 0.79% 50.2%;
+    --chart-4: 0 0% 26.67%;
+    --chart-5: 207.22 48.26% 60.59%;
+
+    --shadow-elevated: 0 8px 30px rgba(0, 0, 0, 0.5);
+    --scrim: rgba(0, 0, 0, 0.72);
   }
 }
 
@@ -85,8 +195,48 @@
   * {
     @apply border-border;
   }
+  html {
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
   body {
-    @apply bg-background text-foreground;
+    @apply bg-background text-foreground font-sans;
+  }
+
+  /* Famiglia display sui titoli, come nel sito (globals.css). Dimensioni e
+     pesi restano quelli delle utility: niente tipografia da marketing. */
+  h1, h2, h3, h4 {
+    font-family: var(--font-display);
+    letter-spacing: -0.01em;
+  }
+
+  ::selection {
+    background: hsl(var(--primary));
+    color: hsl(var(--primary-foreground));
+  }
+
+  /* Focus visibile ovunque (link, voci di menu, bottoni custom): inchiostro
+     come nel sito. I componenti che usano ring-* lo sostituiscono con
+     `focus-visible:outline-none`. */
+  :focus-visible {
+    outline: 2px solid hsl(var(--ring));
+    outline-offset: 2px;
+  }
+
+  /* Cifre tabellari nelle tabelle: le colonne di importi restano allineate */
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
@@ -110,46 +260,39 @@
 }
 
 /* === ISLAND LAYOUT === */
-/* All chrome elements (sidebar, topbar, AI bar) are floating "islands" */
+/* Sidebar e topbar sono "isole" come nel portale clienti (PortalShell):
+   card + hairline + angoli da 2px, nessuna ombra. L'unica ombra del sistema
+   (--shadow-elevated) resta ai livelli che galleggiano sopra il contenuto. */
 
 .sidebar-island {
   background: hsl(var(--card));
-  border-radius: 16px;
-  border: 1px solid hsl(var(--border) / 0.5);
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04), 0 4px 12px rgba(0,0,0,0.02);
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid hsl(var(--border));
   margin: 8px;
   height: calc(100vh - 16px);
 }
 
-.dark .sidebar-island {
-  box-shadow: 0 1px 3px rgba(0,0,0,0.2), 0 4px 12px rgba(0,0,0,0.1);
-}
-
 .topbar-island {
   background: hsl(var(--card));
-  border-radius: 12px;
-  border: 1px solid hsl(var(--border) / 0.5);
-  box-shadow: 0 1px 2px rgba(0,0,0,0.03);
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid hsl(var(--border));
   margin: 8px 8px 0 8px;
 }
 
 .ai-bubble-island {
   background: hsl(var(--card));
-  border-radius: 16px;
-  border: 1px solid hsl(var(--border) / 0.5);
-  box-shadow: 0 4px 24px rgba(0,0,0,0.08), 0 1px 4px rgba(0,0,0,0.04);
+  border-radius: calc(var(--radius) - 4px);
+  border: 1px solid hsl(var(--border));
+  box-shadow: var(--shadow-elevated);
 }
 
-.dark .ai-bubble-island {
-  box-shadow: 0 4px 24px rgba(0,0,0,0.3), 0 1px 4px rgba(0,0,0,0.15);
-}
-
-/* Active nav item */
+/* Voce di menu attiva: tinta d'accento + tick a sinistra da 2px (l'accento
+   va su un elemento solo), testo in inchiostro per il contrasto. */
 .nav-item-active {
-  background: hsl(var(--primary) / 0.12);
-  color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.1);
+  color: hsl(var(--foreground));
   border-left: 2px solid hsl(var(--primary));
-  font-weight: 600;
+  font-weight: 500;
 }
 
 .dark .nav-item-active {
@@ -241,8 +384,10 @@
 }
 
 .fc .fc-toolbar-title {
+  font-family: var(--font-display);
   font-size: 1.125rem !important;
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.01em;
   color: hsl(var(--foreground));
 }
 
@@ -512,4 +657,29 @@
 cap-widget {
   --cap-border-radius: 0;
   --cap-checkbox-border-radius: 0;
+}
+
+/* ── Sonner ──
+ * Toast con i token del brand; i `richColors` usano gli stati semantici
+ * invece della palette interna di Sonner. `html` alza la specificità sopra
+ * lo stylesheet che Sonner inietta a runtime. I token cambiano già con .dark,
+ * quindi una sola regola copre entrambi i temi. */
+html [data-sonner-toaster][data-theme] {
+  --normal-bg: hsl(var(--popover));
+  --normal-border: hsl(var(--border));
+  --normal-text: hsl(var(--popover-foreground));
+  --success-bg: hsl(var(--status-success-soft));
+  --success-border: hsl(var(--status-success) / 0.35);
+  --success-text: hsl(var(--status-success-foreground));
+  --info-bg: hsl(var(--status-info-soft));
+  --info-border: hsl(var(--status-info) / 0.35);
+  --info-text: hsl(var(--status-info-foreground));
+  --warning-bg: hsl(var(--status-warning-soft));
+  --warning-border: hsl(var(--status-warning) / 0.35);
+  --warning-text: hsl(var(--status-warning-foreground));
+  --error-bg: hsl(var(--status-danger-soft));
+  --error-border: hsl(var(--status-danger) / 0.35);
+  --error-text: hsl(var(--status-danger-foreground));
+  --border-radius: calc(var(--radius) - 4px);
+  font-family: var(--font-sans);
 }
