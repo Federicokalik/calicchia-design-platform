@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   Download, Eye, File, FileArchive, FileImage, FileText, FileVideo,
-  Loader2, Trash2, Upload,
+  Link2, Loader2, Trash2, Upload,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
@@ -52,7 +52,16 @@ function fileIcon(contentType: string) {
   return File;
 }
 
-export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope) {
+interface ClientUploadsPanelProps extends ClientUploadsScope {
+  /**
+   * Nella scheda di un progetto: il cliente del progetto. Il pannello mostra
+   * anche i suoi file rimasti senza progetto (il portale li salvava di default
+   * nell'archivio generale) con il comando per associarli qui.
+   */
+  projectCustomerId?: string;
+}
+
+export function ClientUploadsPanel({ customerId, projectId, projectCustomerId }: ClientUploadsPanelProps) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [includeAll, setIncludeAll] = useState(false);
@@ -64,6 +73,25 @@ export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope
   const previewable = files.filter((file) => getPreviewKind(file) !== null);
   // In the customer view files can belong to different projects (or none).
   const showProject = !projectId;
+
+  // File dello stesso cliente senza progetto (solo nella scheda di un progetto).
+  const { data: customerData } = useClientUploads({ customerId: projectId ? projectCustomerId : undefined });
+  const unassigned = projectId
+    ? (customerData?.files ?? []).filter((f) => f.project_id === null && f.status === 'completed')
+    : [];
+
+  const assignMutation = useMutation({
+    mutationFn: (uploadId: string) =>
+      apiFetch(`/api/portal-admin/uploads/${uploadId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ project_id: projectId }),
+      }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [CLIENT_UPLOADS_QUERY_KEY] });
+      toast.success('File associato al progetto');
+    },
+    onError: (err: Error) => toast.error(err.message || 'Associazione non riuscita'),
+  });
 
   const deleteMutation = useMutation({
     mutationFn: (uploadId: string) =>
@@ -90,7 +118,10 @@ export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope
     <div className="rounded-lg border bg-card p-6 space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold">File caricati dal cliente</h3>
+          <h3 className="flex items-center gap-2 text-sm font-semibold">
+            File caricati dal cliente
+            <Badge variant="outline">{files.length}</Badge>
+          </h3>
           <p className="text-xs text-muted-foreground">
             {showProject
               ? 'Tutto ciò che il cliente ha inviato dal portale, per qualsiasi progetto o in archivio generale.'
@@ -101,12 +132,48 @@ export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope
           <div className="flex items-center gap-2">
             <Switch id={`uploads-all-${projectId ?? customerId}`} checked={includeAll} onCheckedChange={setIncludeAll} />
             <Label htmlFor={`uploads-all-${projectId ?? customerId}`} className="text-xs text-muted-foreground">
-              Mostra tentativi non riusciti
+              Mostra anche caricamenti incompleti o rifiutati
             </Label>
           </div>
-          <Badge variant="outline">{files.length}</Badge>
         </div>
       </div>
+
+      {unassigned.length > 0 && (
+        <div className="rounded-md border border-status-warning/40 bg-status-warning-soft p-4 space-y-3">
+          <div>
+            <p className="text-sm font-medium">File del cliente senza progetto ({unassigned.length})</p>
+            <p className="text-xs text-muted-foreground">
+              Caricati dal portale senza scegliere un progetto. Associali qui se riguardano questo lavoro.
+            </p>
+          </div>
+          <div className="divide-y rounded-md border bg-card">
+            {unassigned.map((file) => {
+              const Icon = fileIcon(file.content_type);
+              return (
+                <div key={file.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-sm font-medium" title={file.original_name}>{file.original_name}</p>
+                    <p className="text-xs text-muted-foreground">
+                      {formatBytes(file.size)} · {formatUploadDate(file.uploaded_at)}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={assignMutation.isPending}
+                    onClick={() => assignMutation.mutate(file.id)}
+                  >
+                    <Link2 className="mr-1.5 h-3.5 w-3.5" />
+                    Associa a questo progetto
+                  </Button>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {isLoading ? (
         <LoadingState />

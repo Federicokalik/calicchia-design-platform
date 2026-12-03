@@ -7,11 +7,43 @@ import { MonoLabel } from '@/components/ui/MonoLabel';
 import { uploadPortalFileAction } from '@/lib/portal-actions';
 import type { PortalProject } from '@/lib/portal-api';
 
+/** Valore del select per "nessun progetto": portal-api lo traduce in archivio generale. */
+export const GENERAL_ARCHIVE_VALUE = '__general';
+
+/** Progetti a cui ha senso associare un file nuovo (non chiusi né annullati). */
+const CLOSED_STATUSES = new Set(['completed', 'cancelled']);
+
 interface UploadZoneProps {
   projects?: PortalProject[];
+  /** Progetto da preselezionare (es. ?project=<id> dalla pagina del progetto). */
+  defaultProjectId?: string | null;
+  labels: {
+    project: string;
+    chooseProject: string;
+    generalArchive: string;
+    singleProjectHint: string;
+  };
 }
 
-export function UploadZone({ projects = [] }: UploadZoneProps) {
+/**
+ * Prima il select partiva su "Archivio generale" e quasi tutti i file finivano
+ * senza progetto: invisibili nella scheda del progetto in admin, senza evento
+ * in timeline. Ora: progetto indicato nel link → preselezionato; un solo
+ * progetto attivo → preselezionato; più progetti → scelta obbligatoria, con
+ * "nessun progetto specifico" come opzione esplicita.
+ */
+function initialProject(projects: PortalProject[], defaultProjectId?: string | null): string {
+  if (defaultProjectId && projects.some((p) => p.id === defaultProjectId)) return defaultProjectId;
+  const open = projects.filter((p) => !CLOSED_STATUSES.has(p.status));
+  if (open.length === 1) return open[0].id;
+  return '';
+}
+
+export function UploadZone({ projects = [], defaultProjectId, labels }: UploadZoneProps) {
+  const [projectId, setProjectId] = useState(() => initialProject(projects, defaultProjectId));
+  const openProjects = projects.filter((p) => !CLOSED_STATUSES.has(p.status));
+  const closedProjects = projects.filter((p) => CLOSED_STATUSES.has(p.status));
+  const singleOpenProject = openProjects.length === 1 && projectId === openProjects[0].id;
   // TODO P0-06 polish: progress per chunk, multiple files, drag preview and retry queue.
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -45,7 +77,7 @@ export function UploadZone({ projects = [] }: UploadZoneProps) {
         startTransition(async () => {
           try {
             await uploadPortalFileAction(formData);
-            formRef.current?.reset();
+            if (inputRef.current) inputRef.current.value = '';
             setFileName(null);
             router.refresh();
           } catch {
@@ -56,9 +88,12 @@ export function UploadZone({ projects = [] }: UploadZoneProps) {
     >
       {projects.length > 0 && (
         <label className="flex flex-col gap-3">
-          <MonoLabel>PROGETTO</MonoLabel>
+          <MonoLabel>{labels.project.toUpperCase()}</MonoLabel>
           <select
             name="projectId"
+            required
+            value={projectId}
+            onChange={(event) => setProjectId(event.target.value)}
             className="px-4 py-4 text-base outline-none focus-visible:outline-2 focus-visible:outline-offset-2"
             style={{
               background: 'var(--color-surface)',
@@ -66,13 +101,26 @@ export function UploadZone({ projects = [] }: UploadZoneProps) {
               color: 'var(--color-text-primary)',
             }}
           >
-            <option value="">Archivio generale</option>
-            {projects.map((project) => (
+            <option value="" disabled>
+              {labels.chooseProject}
+            </option>
+            {openProjects.map((project) => (
               <option key={project.id} value={project.id}>
                 {project.name}
               </option>
             ))}
+            {closedProjects.map((project) => (
+              <option key={project.id} value={project.id}>
+                {project.name}
+              </option>
+            ))}
+            <option value={GENERAL_ARCHIVE_VALUE}>{labels.generalArchive}</option>
           </select>
+          {singleOpenProject && (
+            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              {labels.singleProjectHint}
+            </span>
+          )}
         </label>
       )}
 

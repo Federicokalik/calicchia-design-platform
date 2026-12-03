@@ -75,6 +75,14 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
           <header className="flex flex-col gap-3">
             <PortalLabel>{formatPortalStatus(project.status, t)}</PortalLabel>
             <PortalDisplay>{project.name}</PortalDisplay>
+            {customer.role === 'client' && (
+              <Link
+                href={`/clienti/upload?project=${encodeURIComponent(project.id)}`}
+                className="self-start text-sm underline underline-offset-4 hover:text-foreground"
+              >
+                {t('projects.detail.uploadFiles')}
+              </Link>
+            )}
             {project.description && (
               <PortalBody className="text-muted-foreground max-w-[60ch]">
                 {project.description}

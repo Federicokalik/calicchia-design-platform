@@ -20,10 +20,13 @@ import type { Locale } from '@/lib/i18n';
 
 interface PageProps {
   params: Promise<{ locale: Locale }>;
+  searchParams: Promise<{ project?: string | string[] }>;
 }
 
-export default async function UploadPage({ params }: PageProps) {
+export default async function UploadPage({ params, searchParams }: PageProps) {
   await params;
+  const { project } = await searchParams;
+  const defaultProjectId = typeof project === 'string' ? project : null;
 
   try {
     const [customer, projects, t] = await Promise.all([
@@ -51,7 +54,16 @@ export default async function UploadPage({ params }: PageProps) {
             </PortalBody>
           </header>
 
-          <UploadZone projects={projects} />
+          <UploadZone
+            projects={projects}
+            defaultProjectId={defaultProjectId}
+            labels={{
+              project: t('upload.projectLabel'),
+              chooseProject: t('upload.chooseProject'),
+              generalArchive: t('upload.generalArchive'),
+              singleProjectHint: t('upload.singleProjectHint'),
+            }}
+          />
 
           <aside className="flex flex-col gap-2 p-5 border border-border bg-card rounded-sm">
             <PortalLabel>{t('upload.noteLabel')}</PortalLabel>
