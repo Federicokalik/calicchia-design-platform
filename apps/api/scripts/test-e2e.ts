@@ -6,17 +6,20 @@
  *   TEST_EMAIL=me@example.com TEST_PASSWORD=secret pnpm test:e2e
  *   # defaults to env vars ADMIN_EMAIL / ADMIN_PASSWORD if TEST_* not set
  *
- * Auth: the API issues an httpOnly `auth_token` cookie (no bearer token in the
- * body), so this script keeps a cookie jar and replays it on every request.
- * Turnstile on /api/auth/login is skipped when TURNSTILE_SECRET_KEY is unset
- * (dev/CI) — keep it unset for the test environment.
+ * Auth: login con password su Better Auth (/api/identity/sign-in/email), che
+ * risponde con il cookie di sessione `caldes.session_token`: lo script tiene
+ * un cookie jar e lo rimanda a ogni richiesta. Il captcha del login è saltato
+ * quando TURNSTILE_SECRET_KEY non è impostata (dev/CI). L'admin di prova non
+ * deve avere il TOTP attivo.
  */
 
 const BASE_URL = process.env.API_URL || 'http://localhost:3001';
+// Better Auth accetta le scritture solo dalle origini fidate (ADMIN_URL).
+const ORIGIN = new URL(process.env.ADMIN_URL || 'http://localhost:5173').origin;
 const EMAIL = process.env.TEST_EMAIL || process.env.ADMIN_EMAIL || '';
 const PASSWORD = process.env.TEST_PASSWORD || process.env.ADMIN_PASSWORD || '';
 
-let cookie = '';
+const jar = new Map<string, string>();
 let passed = 0;
 let failed = 0;
 
@@ -33,9 +36,15 @@ function captureCookie(res: Response) {
         ? [headers.get('set-cookie') as string]
         : [];
   for (const sc of setCookies) {
-    const match = sc.match(/^auth_token=([^;]*)/);
-    if (match && match[1]) cookie = `auth_token=${match[1]}`;
+    const match = sc.match(/^((?:__Secure-)?caldes\.[^=]+)=([^;]*)/);
+    if (!match) continue;
+    if (match[2]) jar.set(match[1], match[2]);
+    else jar.delete(match[1]);
   }
+}
+
+function cookieHeader(): string {
+  return [...jar].map(([name, value]) => `${name}=${value}`).join('; ');
 }
 
 async function req(
@@ -49,8 +58,9 @@ async function req(
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     Connection: 'close',
+    Origin: ORIGIN,
   };
-  if (auth && cookie) headers['Cookie'] = cookie;
+  if (auth && jar.size) headers['Cookie'] = cookieHeader();
 
   const res = await fetch(`${BASE_URL}${path}`, {
     method,
@@ -92,15 +102,15 @@ async function testAuth() {
   }
 
   // Invalid login
-  const bad = await req('POST', '/api/auth/login', { email: EMAIL, password: 'wrongpassword' }, false);
-  ok('POST /login with bad password → 401', bad.status === 401);
+  const bad = await req('POST', '/api/identity/sign-in/email', { email: EMAIL, password: 'wrongpassword' }, false);
+  ok('POST /sign-in/email with bad password → 401', bad.status === 401);
 
-  // Valid login — issues the auth_token cookie (captured by req()).
-  const good = await req('POST', '/api/auth/login', { email: EMAIL, password: PASSWORD }, false);
-  ok('POST /login with correct password → 200', good.status === 200);
+  // Valid login — sets the session cookie (captured by req()).
+  const good = await req('POST', '/api/identity/sign-in/email', { email: EMAIL, password: PASSWORD }, false);
+  ok('POST /sign-in/email with correct password → 200', good.status === 200);
 
   const goodData = good.data as Record<string, unknown>;
-  ok('login set the auth cookie', !!cookie);
+  ok('login set the session cookie', jar.size > 0);
   ok('response contains user', !!(goodData?.user));
 
   // GET /me
@@ -277,7 +287,7 @@ async function testMediaUpload() {
   formData.append('folder', 'test');
 
   const headers: Record<string, string> = { Connection: 'close' };
-  if (cookie) headers['Cookie'] = cookie;
+  if (jar.size) headers['Cookie'] = cookieHeader();
 
   const res = await fetch(`${BASE_URL}/api/media/upload`, {
     method: 'POST',
@@ -312,7 +322,7 @@ async function main() {
     await testHealth();
     await testAuth();
 
-    if (!cookie) {
+    if (!jar.size) {
       console.log('\n⚠️  No auth cookie — skipping protected route tests');
     } else {
       await testDashboard();

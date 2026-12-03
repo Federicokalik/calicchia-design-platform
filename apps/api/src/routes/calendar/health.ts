@@ -41,10 +41,8 @@
 
 import { Hono } from 'hono';
 import type { Context } from 'hono';
-import { jwtVerify } from 'jose';
 import { sql } from '../../db';
-import { ABSOLUTE_SESSION_MS, getJwtSecret } from '../../lib/jwt';
-import { extractToken } from '../../middleware/auth';
+import { resolveAdmin } from '../../middleware/auth';
 import { logger } from '../../lib/logger';
 import { readBackendStateFresh, storeKindForMode } from '../../lib/calendar/backend-mode';
 import { getDegradedBookingMode } from '../../lib/calendar/busy';
@@ -70,8 +68,6 @@ const CACHE_MS = 5_000;
 const SECTION_TIMEOUT_MS = 5_000;
 /** Job pending maturi da più di così: backlog (degraded). */
 const JOB_BACKLOG_DEGRADED_S = 600;
-/** Inattività massima della sessione admin (come authMiddleware). */
-const SESSION_IDLE_MS = 30 * 60_000;
 /** Oggetti in quarantena elencati nel dettaglio (il conteggio resta completo). */
 const QUARANTINE_DETAIL_LIMIT = 100;
 
@@ -439,25 +435,12 @@ export function resetCalendarHealthCache(): void {
 // ─── Autenticazione facoltativa ───────────────────────────────
 
 /**
- * true se la richiesta porta un JWT admin valido (cookie o Bearer), con le
- * stesse verifiche di authMiddleware (ruolo admin, inattività di 30 minuti,
- * durata assoluta della sessione) ma senza rinnovare il cookie né rispondere
- * 401: senza JWT valido la salute risponde comunque, solo con lo stato.
+ * true se la richiesta viene da un admin autenticato (sessione Better Auth o
+ * JWT interno), con le stesse verifiche di authMiddleware ma senza rispondere
+ * 401: senza admin la salute risponde comunque, solo con lo stato.
  */
 export async function isAdminRequest(c: Context): Promise<boolean> {
-  const token = extractToken(c);
-  if (!token) return false;
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    if (!payload.sub || payload.role !== 'admin') return false;
-    const lastActivity = payload.last_activity as number | undefined;
-    if (lastActivity && Date.now() - lastActivity > SESSION_IDLE_MS) return false;
-    const authAt = payload.auth_at as number | undefined;
-    if (authAt && Date.now() - authAt > ABSOLUTE_SESSION_MS) return false;
-    return true;
-  } catch {
-    return false;
-  }
+  return (await resolveAdmin(c)).ok;
 }
 
 calendarHealth.get('/', async (c) => {

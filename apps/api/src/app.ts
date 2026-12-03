@@ -15,6 +15,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 
 import { initBugsink, captureException } from './lib/bugsink';
 import { authMiddleware } from './middleware/auth';
+import { AUTH_BASE_PATH, authHandler } from './lib/auth/better-auth';
 import { sql } from './db';
 import { decryptSecret, isEncryptedSecret } from './lib/crypto';
 import { logger } from './lib/logger';
@@ -265,6 +266,9 @@ app.route('/api/files', files);
 
 // Auth routes (no auth required)
 app.route('/api/auth', auth);
+// Better Auth (fase 2): login con passkey o password + TOTP, sessioni,
+// passkey e TOTP dell'admin. Origine e rate limit nel config.
+app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, (c) => authHandler(c.req.raw));
 
 // Public routes (no auth required)
 // Public-form rate limit (3 / 10 min). Applied to POST submissions only — the

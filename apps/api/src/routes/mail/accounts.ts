@@ -1,23 +1,15 @@
 import { Hono } from 'hono';
 import { sql } from '../../db';
+import { currentUserId } from '../../lib/auth/current-user';
 import { encryptSecret } from '../../lib/mail/crypto';
 import { testImapConnection } from '../../lib/mail/imap-client';
 import { testSmtpConnection } from '../../lib/mail/smtp-client';
-import { extractToken } from '../../middleware/auth';
-import { jwtVerify } from 'jose';
-import { getJwtSecret } from '../../lib/jwt';
 
 export const mailAccounts = new Hono();
 
+// Dietro authMiddleware (/api/mail): l'admin è già verificato.
 async function getUserId(c: any): Promise<string | null> {
-  const token = extractToken(c);
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    return payload.sub as string;
-  } catch {
-    return null;
-  }
+  return currentUserId(c);
 }
 
 // GET /api/mail/accounts — list user's accounts (without secrets)
