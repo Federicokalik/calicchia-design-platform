@@ -15,6 +15,7 @@ import { createHmac, timingSafeEqual } from 'crypto';
 
 import { initBugsink, captureException } from './lib/bugsink';
 import { authMiddleware } from './middleware/auth';
+import { AUTH_BASE_PATH, authHandler } from './lib/auth/better-auth';
 import { sql } from './db';
 import { decryptSecret, isEncryptedSecret } from './lib/crypto';
 import { logger } from './lib/logger';
@@ -49,6 +50,7 @@ import { exportRoutes } from './routes/export';
 import { importRoutes } from './routes/import';
 import { stripeWebhook } from './routes/stripe-webhook';
 import { paypalWebhook } from './routes/paypal-webhook';
+import { einvoices, einvoiceWebhook } from './routes/einvoices';
 import { paypal } from './routes/paypal';
 import { publicPay } from './routes/public-pay';
 import { clientProjects } from './routes/client-projects';
@@ -84,6 +86,7 @@ import { emailMarketing } from './routes/email-marketing';
 import { leads } from './routes/leads';
 import { customerNotes } from './routes/customer-notes';
 import { paymentTracker } from './routes/payment-tracker';
+import { money } from './routes/money';
 import { quotesV2 } from './routes/quotes-v2';
 import { quotePublic } from './routes/quote-public';
 import { signables } from './routes/signables';
@@ -113,6 +116,7 @@ import { mcpTokens } from './routes/mcp-tokens';
 import { caldavTokens } from './routes/caldav-tokens';
 import { device } from './routes/device';
 import { backup } from './routes/backup';
+import { system } from './routes/system';
 import { analyticsTrack } from './routes/analytics-track';
 import { mcpAuthMiddleware } from './middleware/mcp-auth';
 import { setGatewayApp } from './lib/mcp/api-gateway';
@@ -163,6 +167,8 @@ const LARGE_BODY_PREFIXES = [
   // JSON base64 diventano ~27 MB.
   '/api/mail/send',
   '/api/mail/drafts',
+  // Import dello storico delle fatture elettroniche (zip di XML): fino a 100 MB.
+  '/api/einvoices/import',
 ];
 app.use('*', async (c, next) => {
   const path = c.req.path.toLowerCase();
@@ -170,6 +176,7 @@ app.use('*', async (c, next) => {
   return bodyLimit({ maxSize: 10 * 1024 * 1024 })(c, next);
 });
 app.use('/api/media/*', bodyLimit({ maxSize: 50 * 1024 * 1024 }));
+app.use('/api/einvoices/import/*', bodyLimit({ maxSize: 100 * 1024 * 1024 }));
 app.use('/api/ai/extract-invoice', bodyLimit({ maxSize: 20 * 1024 * 1024 }));
 app.use('/api/whatsapp-admin/conversations/*', bodyLimit({ maxSize: 16 * 1024 * 1024 }));
 app.use('/api/portal/upload', bodyLimit({ maxSize: 50 * 1024 * 1024 }));
@@ -264,6 +271,9 @@ app.route('/api/files', files);
 
 // Auth routes (no auth required)
 app.route('/api/auth', auth);
+// Better Auth (fase 2): login con passkey o password + TOTP, sessioni,
+// passkey e TOTP dell'admin. Origine e rate limit nel config.
+app.on(['GET', 'POST'], `${AUTH_BASE_PATH}/*`, (c) => authHandler(c.req.raw));
 
 // Public routes (no auth required)
 // Public-form rate limit (3 / 10 min). Applied to POST submissions only — the
@@ -336,6 +346,9 @@ app.use('/api/stripe/webhook', paymentWebhookRateLimit);
 app.use('/api/paypal-webhook', paymentWebhookRateLimit);
 app.route('/api/stripe/webhook', stripeWebhook);
 app.route('/api/paypal-webhook', paypalWebhook);
+// Esiti SDI dal provider (fase 4): pubblico, firma HMAC verificata nella rotta.
+app.use('/api/einvoice-webhook/*', paymentWebhookRateLimit);
+app.route('/api/einvoice-webhook', einvoiceWebhook);
 app.route('/api/cron/domains', domainCron);
 app.route('/api/public', publicRoutes);
 // CMS public reads — mount under /api/public/cms to inherit the public
@@ -512,6 +525,10 @@ const protectedPaths = [
   '/api/leads',
   '/api/customer-notes',
   '/api/payment-tracker',
+  // Registro dei soldi (fase 3): incassi, crediti, KPI, import dello storico.
+  '/api/money',
+  // Fatture elettroniche (fase 4). Il webhook del provider è su /api/einvoice-webhook.
+  '/api/einvoices',
   '/api/quotes-v2',
   '/api/signables',
   '/api/ai',
@@ -530,6 +547,8 @@ const protectedPaths = [
   '/api/mcp-tokens',
   '/api/caldav-tokens',
   '/api/backup',
+  // Stato dei job in background (Impostazioni → Sistema).
+  '/api/system',
   '/api/whatsapp-admin',
   '/api/admin/kb',
   '/api/cms',
@@ -586,6 +605,8 @@ app.route('/api/email-marketing', emailMarketing);
 app.route('/api/leads', leads);
 app.route('/api/customer-notes', customerNotes);
 app.route('/api/payment-tracker', paymentTracker);
+app.route('/api/money', money);
+app.route('/api/einvoices', einvoices);
 app.route('/api/quotes-v2', quotesV2);
 app.route('/api/signables', signables);
 app.route('/api/ai', ai);
@@ -620,6 +641,7 @@ app.use('/api/backup/import', backupRateLimit);
 // Backup coordinato su richiesta: limite proprio, non condiviso con export/import.
 app.use('/api/backup/stack/run', createRateLimit(6, 60 * 60 * 1000));
 app.route('/api/backup', backup);
+app.route('/api/system', system);
 
 // MCP endpoints (service-token auth, separato dal JWT admin)
 app.use('/api/mcp', mcpAuthMiddleware);

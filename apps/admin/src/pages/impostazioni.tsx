@@ -1,21 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { Link, useLocation } from 'react-router-dom';
+import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import {
+import { Bell,
   User, Link2, Key, KeyRound, History, Palette, FileSignature, Sparkles,
   Trash2, CheckCircle2, XCircle, RefreshCw, Building2, CreditCard, MapPin,
   Shield, Activity, ChevronDown, Scale, Database, Download, Upload, AlertTriangle,
-  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock,
+  Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog, FileCode2,
 } from 'lucide-react';
 import { DEFAULT_CONTRACT_ARTICLES, DEFAULT_CLAUSOLE_VESSATORIE, parseContractArticle } from '@calicchia/shared';
 import { McpTokensSection } from './impostazioni/mcp-tokens-section';
 import { CaldavTokensSection } from './impostazioni/caldav-tokens-section';
 import { WhatsAppSection } from './impostazioni/whatsapp-section';
-import { MfaSection } from './impostazioni/mfa-section';
+import { SecuritySection } from './impostazioni/security-section';
 import { KnowledgeBaseSection } from './impostazioni/knowledge-base-section';
 import { CaptchaSection } from './impostazioni/captcha-section';
 import { StackBackupSection } from './impostazioni/stack-backup-section';
+import { SystemJobsSection } from './impostazioni/system-jobs-section';
+import { NotificationsSection } from './impostazioni/notifications-section';
+import { EInvoiceSection } from './impostazioni/einvoice-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -58,6 +61,7 @@ const NAV_GROUPS = [
     label: 'Documenti',
     items: [
       { id: 'preventivi', label: 'Preventivi & PDF', icon: FileSignature },
+      { id: 'fattura-elettronica', label: 'Fattura elettronica', icon: FileCode2 },
     ],
   },
   {
@@ -70,7 +74,7 @@ const NAV_GROUPS = [
   {
     label: 'Sicurezza & accesso',
     items: [
-      { id: 'sicurezza', label: '2FA', icon: Shield },
+      { id: 'sicurezza', label: 'Accesso e dispositivi', icon: Shield },
       { id: 'api-keys', label: 'API Keys', icon: Key },
       { id: 'mcp-tokens', label: 'Token MCP', icon: KeyRound },
       { id: 'caldav-tokens', label: 'CalDAV', icon: CalendarClock },
@@ -87,6 +91,8 @@ const NAV_GROUPS = [
   {
     label: 'Sistema',
     items: [
+      { id: 'notifiche', label: 'Notifiche', icon: Bell },
+      { id: 'sistema', label: 'Job in background', icon: ServerCog },
       { id: 'backup', label: 'Backup', icon: Database },
       { id: 'audit', label: 'Audit Log', icon: History },
     ],
@@ -97,9 +103,11 @@ export default function ImpostazioniPage() {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const location = useLocation();
-  // Allow deep-link from KB warning banner: <Link state={{ activeTab: 'knowledge-base' }} />.
+  // Deep link: dallo stato della navigazione (banner KB) o dall'URL ?tab=
+  // (link delle notifiche, es. ?tab=sistema per i job non riusciti).
+  const [searchParams] = useSearchParams();
   const initialTab =
-    (location.state as { activeTab?: string } | null)?.activeTab ?? 'profilo';
+    (location.state as { activeTab?: string } | null)?.activeTab ?? searchParams.get('tab') ?? 'profilo';
   const [activeTab, setActiveTab] = useState(initialTab);
   useEffect(() => {
     const fromState = (location.state as { activeTab?: string } | null)?.activeTab;
@@ -441,6 +449,41 @@ export default function ImpostazioniPage() {
                   description="Tetto ricavi annui (85.000€ dal 2023)"
                 />
               </div>
+              {(() => {
+                // Anno precedente senza incassi nel registro (es. il primo anno
+                // dopo la fase 3): imposta e contributi dalla dichiarazione, base
+                // di saldo e acconti nella pagina Tasse.
+                const prevYear = String(new Date().getFullYear() - 1);
+                const history = (getFs('tax_history', {}) || {}) as Record<string, { imposta_sostitutiva_eur?: number; inps_eur?: number }>;
+                const row = history[prevYear] ?? {};
+                const setHistory = (field: 'imposta_sostitutiva_eur' | 'inps_eur', v: string) => {
+                  const n = parseFloat(v.replace(',', '.'));
+                  setFsField('tax_history', { ...history, [prevYear]: { ...row, [field]: Number.isFinite(n) ? n : 0 } });
+                };
+                return (
+                  <div className="space-y-3 border-t pt-4">
+                    <p className="text-xs text-muted-foreground">
+                      Dalla dichiarazione del {prevYear}: servono per saldo e acconti nella pagina Tasse quando il {prevYear} non ha incassi nel registro.
+                    </p>
+                    <div className="grid grid-cols-2 gap-4">
+                      <Field
+                        label={`Imposta sostitutiva ${prevYear} (€)`}
+                        value={String(row.imposta_sostitutiva_eur ?? '')}
+                        onChange={(v) => setHistory('imposta_sostitutiva_eur', v)}
+                        type="number"
+                        description="Imposta dovuta per l'anno, non quanto versato"
+                      />
+                      <Field
+                        label={`Contributi INPS ${prevYear} (€)`}
+                        value={String(row.inps_eur ?? '')}
+                        onChange={(v) => setHistory('inps_eur', v)}
+                        type="number"
+                        description="Contributi Gestione Separata dovuti per l'anno"
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
 
             <Button onClick={saveFs} disabled={saveMutation.isPending || Object.keys(fs).length === 0}>
@@ -945,11 +988,14 @@ export default function ImpostazioniPage() {
           </>
         )}
 
+        {/* === FATTURA ELETTRONICA === */}
+        {activeTab === 'fattura-elettronica' && <EInvoiceSection />}
+
         {/* === KNOWLEDGE BASE AI === */}
         {activeTab === 'knowledge-base' && <KnowledgeBaseSection />}
 
         {/* === TOKEN MCP === */}
-        {activeTab === 'sicurezza' && <MfaSection />}
+        {activeTab === 'sicurezza' && <SecuritySection />}
 
         {activeTab === 'mcp-tokens' && <McpTokensSection />}
 
@@ -961,6 +1007,12 @@ export default function ImpostazioniPage() {
 
         {/* === WHATSAPP === */}
         {activeTab === 'whatsapp' && <WhatsAppSection />}
+
+        {/* === NOTIFICHE: CANALI PER EVENTO === */}
+        {activeTab === 'notifiche' && <NotificationsSection />}
+
+        {/* === SISTEMA: JOB IN BACKGROUND === */}
+        {activeTab === 'sistema' && <SystemJobsSection />}
 
         {/* === BACKUP === */}
         {activeTab === 'backup' && <BackupSection />}

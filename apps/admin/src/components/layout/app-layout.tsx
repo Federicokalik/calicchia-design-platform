@@ -3,7 +3,6 @@ import { TooltipProvider } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
 import { useSidebar } from '@/hooks/use-sidebar';
 import { useCommandPalette } from '@/hooks/use-command-palette';
-import { useSessionWarning } from '@/hooks/use-session-warning';
 import { TopbarProvider } from '@/hooks/use-topbar';
 import { AiEntityContextProvider } from '@/hooks/use-ai-entity-context';
 import { AiPanelProvider } from '@/hooks/use-ai-panel';
@@ -18,7 +17,6 @@ export function AppLayout() {
   const sidebar = useSidebar();
   const commandPalette = useCommandPalette();
   const location = useLocation();
-  useSessionWarning();
   const hideAiBar = /^\/boards\/(sketch|mindmap|mind-maps)\//.test(location.pathname);
 
   return (

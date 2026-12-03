@@ -129,17 +129,15 @@ messagesRoutes.post('/projects/:id/messages', portalAuth, async (c) => {
     VALUES (${projectId}, ${project.customer_id}, 'message', ${'Messaggio da ' + senderName}, ${content.trim().substring(0, 200)}, ${role === 'collaborator' ? 'collaborator' : 'client'})
   `;
 
-  // Send Telegram notification (audit B-026: was swallowed silently; if the
-  // bot token gets revoked we want a server log instead of dark failure).
-  try {
-    const { notifyTelegram } = await import('../../lib/telegram');
-    await notifyTelegram(
-      'Nuovo messaggio dal cliente',
-      `Da: ${sender?.company_name || senderName}\nProgetto: ${project.name}\n"${content.trim().substring(0, 300)}"`
-    );
-  } catch (err) {
-    log.warn({ err, projectId }, 'telegram notify failed');
-  }
+  // Notifica all'admin (campanella + Telegram; email se Telegram non va).
+  const { notify } = await import('../../lib/notify');
+  await notify('portal.message', {
+    title: `Messaggio da ${sender?.company_name || senderName}`,
+    body: `Progetto: ${project.name}\n"${content.trim().substring(0, 300)}"`,
+    entity: { type: 'project', id: project.id },
+    url: `/progetti/${project.id}?tab=messaggi`,
+    metadata: { project_id: project.id, sender_role: role },
+  });
 
   return c.json({ message: { ...message, sender_type: role === 'collaborator' ? 'collaborator' : 'client' } }, 201);
 });

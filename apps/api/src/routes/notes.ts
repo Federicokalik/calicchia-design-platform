@@ -109,7 +109,9 @@ notes.get('/', async (c) => {
 notes.get('/:id', async (c) => {
   const [note] = await sql`SELECT * FROM notes WHERE id = ${c.req.param('id')}`;
   if (!note) return c.json({ error: 'Nota non trovata' }, 404);
-  return c.json({ note });
+  // search_vector è un indice interno (come per clienti, blog e portfolio).
+  const { search_vector: _sv, ...safeNote } = note;
+  return c.json({ note: safeNote });
 });
 
 // POST /api/notes — create

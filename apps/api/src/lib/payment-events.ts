@@ -42,6 +42,12 @@ export interface RecordPaymentSuccessInput {
    * `session.metadata.payment_schedule_id` is the authoritative link.
    */
   scheduleIdFallback?: string | null;
+  /**
+   * Riferimento dell'incasso nel registro (lib/money/ledger.ts) quando è
+   * diverso da providerOrderId: per Stripe il payment intent, così il checkout
+   * e l'evento payment_intent.succeeded finiscono sulla stessa riga.
+   */
+  ledgerRef?: string | null;
 }
 
 export interface RecordPaymentSuccessResult {
@@ -141,6 +147,15 @@ export async function recordPaymentSuccess(
         status: 'received',
       })}
     `;
+    // Soldi arrivati ma non abbinati: prima restavano in una tabella che
+    // nessuna schermata legge.
+    const { notify } = await import('./notify');
+    await notify('payment.orphan', {
+      title: `Pagamento da abbinare: ${input.amount} ${currency}`,
+      body: `${input.provider} · ordine ${input.providerOrderId}${input.payerEmail ? ` · ${input.payerEmail}` : ''}`,
+      dedupeKey: `payment:${input.provider}:${input.providerOrderId}:orphan`,
+      metadata: { provider: input.provider, provider_order_id: input.providerOrderId },
+    });
     return {
       alreadyProcessed: false,
       paymentLinkId: null,
@@ -271,6 +286,39 @@ export async function recordPaymentSuccess(
 
   // ── 4. Resolve customer + generate receipt (best-effort) ─
   const customerId = await resolveCustomerId(link);
+
+  // ── 4b. Registro degli incassi (fase 3): l'incasso entra nel registro e
+  // paga il credito della rata. Stessa chiave del webhook payment_intent per
+  // Stripe: nessun doppio conteggio. Un errore qui non annulla il pagamento già
+  // registrato sul link, ma va visto: notifica "da abbinare".
+  let ledgerPaymentId: string | null = null;
+  try {
+    const { recordPayment, receivableForSchedule, toCents } = await import('./money/ledger');
+    const receivableId = scheduleId ? await receivableForSchedule(scheduleId) : null;
+    const res = await recordPayment({
+      amountCents: toCents(input.amount),
+      receivedOn: paidAt,
+      method: input.provider === 'bank_transfer' ? 'bank_transfer' : input.provider,
+      source: 'payment_link',
+      provider: input.provider,
+      providerRef: input.ledgerRef || input.providerOrderId,
+      customerId,
+      payerEmail: input.payerEmail ?? null,
+      description: 'Pagamento online',
+      metadata: { payment_link_id: link.id, schedule_id: scheduleId, invoice_id: invoiceId },
+      allocations: receivableId ? [{ receivableId }] : [],
+    });
+    ledgerPaymentId = res.payment.id;
+  } catch (err) {
+    log.error({ err, linkId: link.id }, 'registrazione nel registro degli incassi non riuscita');
+    const { notify } = await import('./notify');
+    await notify('payment.orphan', {
+      title: `Incasso da registrare: ${input.amount} ${currency}`,
+      body: `${input.provider} · link ${link.id}: il pagamento è sul link ma non nel registro degli incassi`,
+      dedupeKey: `payment:${input.provider}:${input.providerOrderId}:ledger-failed`,
+      metadata: { payment_link_id: link.id },
+    });
+  }
   const receipt = await maybeGenerateReceipt({
     linkId: link.id,
     scheduleId,
@@ -284,7 +332,26 @@ export async function recordPaymentSuccess(
     return null;
   });
 
-  // ── 5. Send confirmation email (best-effort) ─
+  // ── 5. Notify the admin (prima solo il cliente riceveva una conferma) ─
+  {
+    let who = 'Cliente';
+    if (customerId) {
+      const [cust] = await sql`SELECT company_name, contact_name FROM customers WHERE id = ${customerId}` as Array<{ company_name: string | null; contact_name: string | null }>;
+      who = cust?.company_name || cust?.contact_name || who;
+    }
+    const { notify } = await import('./notify');
+    await notify('payment.received', {
+      title: `Pagamento ricevuto: ${Number(input.amount).toLocaleString('it-IT', { minimumFractionDigits: 2 })} ${currency}`,
+      body: `${who} · ${input.provider}`,
+      entity: customerId ? { type: 'customer', id: customerId } : null,
+      url: customerId ? `/clienti/${customerId}?tab=payments` : '/fatturazione',
+      // Chiave del registro quando c'è: Stripe notifica anche payment_intent.succeeded.
+      dedupeKey: ledgerPaymentId ? `ledger:${ledgerPaymentId}:received` : `payment:${input.provider}:${input.providerOrderId}:received`,
+      metadata: { payment_link_id: link.id, schedule_id: scheduleId, invoice_id: invoiceId, ledger_payment_id: ledgerPaymentId },
+    });
+  }
+
+  // ── 6. Send confirmation email (best-effort) ─
   void sendPaymentConfirmedEmail({
     linkId: link.id,
     scheduleId,
@@ -327,7 +394,7 @@ export async function recordRefund(input: RecordRefundInput): Promise<{
   paymentLinkStatus: 'paid' | 'refunded' | 'partially_refunded';
 }> {
   const [link] = await sql`
-    SELECT id, amount, refunded_amount, currency, refund_history, status
+    SELECT id, amount, refunded_amount, currency, refund_history, status, provider, provider_order_id, payload_json
     FROM payment_links
     WHERE id = ${input.paymentLinkId}
     LIMIT 1
@@ -338,6 +405,9 @@ export async function recordRefund(input: RecordRefundInput): Promise<{
     currency: string;
     refund_history: unknown;
     status: string;
+    provider: string;
+    provider_order_id: string | null;
+    payload_json: unknown;
   }>;
 
   if (!link) throw new Error(`payment_link ${input.paymentLinkId} not found`);
@@ -388,6 +458,25 @@ export async function recordRefund(input: RecordRefundInput): Promise<{
       updated_at = NOW()
     WHERE id = ${link.id}
   `;
+
+  // Registro degli incassi: il rimborso riduce l'incasso e i suoi abbinamenti
+  // (il credito torna da pagare). Idempotente sull'id del rimborso.
+  if (link.provider_order_id) {
+    try {
+      const { refundPayment, toCents } = await import('./money/ledger');
+      const ledgerRef = (link.payload_json as { payment_intent_id?: string } | null)?.payment_intent_id;
+      const refRefs = [ledgerRef, link.provider_order_id].filter((r): r is string => !!r);
+      for (const ref of refRefs) {
+        const updated = await refundPayment({ provider: link.provider, providerRef: ref }, toCents(input.amount), {
+          refundRef: input.providerRefundId,
+          reason: input.reason ?? null,
+        });
+        if (updated) break;
+      }
+    } catch (err) {
+      log.error({ err, linkId: link.id }, 'rimborso nel registro degli incassi non riuscito');
+    }
+  }
 
   return { newRefundedAmount: newRefunded, fullyRefunded, paymentLinkStatus: newStatus };
 }

@@ -19,8 +19,9 @@ export async function runBrainAnalysis() {
   if (unseen?.c > 0) lines.push(`📄 ${unseen.c} preventivi non aperti`);
 
   // 4. Revenue
-  const [rev] = await sql`SELECT COALESCE(SUM(amount),0)::numeric AS t FROM payment_tracker WHERE status='pagata' AND DATE_TRUNC('month',paid_date)=DATE_TRUNC('month',CURRENT_DATE)`;
-  const [avg] = await sql`SELECT COALESCE(AVG(mt),0)::numeric AS a FROM (SELECT SUM(amount) AS mt FROM payment_tracker WHERE status='pagata' AND paid_date > NOW()-INTERVAL '6 months' GROUP BY DATE_TRUNC('month',paid_date)) sub`;
+  // Registro degli incassi (fase 3), per data di incasso, al netto dei rimborsi.
+  const [rev] = await sql`SELECT COALESCE(SUM(amount_cents - refunded_cents),0)::bigint / 100.0 AS t FROM payments WHERE voided_at IS NULL AND DATE_TRUNC('month', received_on) = DATE_TRUNC('month', (now() AT TIME ZONE 'Europe/Rome')::date)`;
+  const [avg] = await sql`SELECT COALESCE(AVG(mt),0)::numeric AS a FROM (SELECT SUM(amount_cents - refunded_cents) / 100.0 AS mt FROM payments WHERE voided_at IS NULL AND received_on > (now() AT TIME ZONE 'Europe/Rome')::date - INTERVAL '6 months' GROUP BY DATE_TRUNC('month', received_on)) sub`;
   const r = parseFloat(rev?.t || '0');
   const a = parseFloat(avg?.a || '0');
   if (a > 0 && r < a * 0.7) lines.push(`📉 Revenue €${r.toFixed(0)} vs media €${a.toFixed(0)}`);

@@ -142,6 +142,23 @@ const server = serve({
 // Start cron jobs
 startCronEngine();
 
+// TOTP dell'accesso precedente → Better Auth (fase 2). Idempotente; un errore
+// resta nel log e non ferma l'avvio (la passkey funziona comunque).
+{
+  const { migrateLegacyMfa } = await import('./lib/auth/legacy-mfa');
+  migrateLegacyMfa().catch((err) => {
+    console.error(`⚠️  Migrazione del TOTP non riuscita: ${(err as Error).message}`);
+  });
+}
+
+// Job non riusciti → campanella + Telegram (lib/notify/job-failures.ts).
+{
+  const { listCronJobs } = await import('./cron');
+  const { registerJobFailureNotifications } = await import('./lib/notify/job-failures');
+  const labels = new Map(listCronJobs().map((j) => [j.name, j.label]));
+  registerJobFailureNotifications((name) => labels.get(name));
+}
+
 // Control-plane di Radicale (F1, docs/calendar-radicale/contracts/control-plane.md):
 // policy.json derivata da calendar_backend_state e heartbeat.json ogni 30 s sul
 // volume caldes_control. Attivo solo se il volume è montato (CALDES_CONTROL_PLANE);
@@ -182,6 +199,7 @@ function shutdown(signal: string) {
     await calendarStopped;
     // Drain the Postgres pool so in-flight queries finish before exit (DBX-01).
     await sql.end({ timeout: 5 }).catch(() => {});
+    await (await import('./lib/auth/better-auth')).closeAuthPool().catch(() => {});
     console.log('Server closed.');
     process.exit(0);
   });

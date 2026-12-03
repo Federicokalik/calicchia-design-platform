@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
@@ -37,6 +37,9 @@ import { PORTAL_URL } from '@/lib/public-urls';
 import { LoadingState } from '@/components/shared/loading-state';
 import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
 import { useClientUploads } from '@/hooks/use-client-uploads';
+import { CustomerMoneyPanel } from '@/components/money/customer-money-panel';
+import { fetchCustomerSummary, formatCents } from '@/lib/money';
+import { INVOICE_TIMING_OPTIONS } from '@/lib/einvoices';
 import type { Customer, CustomerNote } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 
@@ -81,10 +84,10 @@ function ClienteDetailPage() {
     enabled: !!id,
   });
 
-  // Fetch customer payments
-  const { data: paymentsData } = useQuery({
-    queryKey: ['customer-payments', id],
-    queryFn: () => apiFetch(`/api/payment-tracker?customer_id=${id}`),
+  // Incassato dal registro unico (fase 3): sostituisce customers.total_revenue, mai aggiornato.
+  const { data: moneySummary } = useQuery({
+    queryKey: ['money', 'customer-summary', id],
+    queryFn: () => fetchCustomerSummary(id!),
     enabled: !!id,
   });
 
@@ -92,7 +95,11 @@ function ClienteDetailPage() {
   const { data: uploadsData } = useClientUploads({ customerId: id });
 
   // Fetch portal preview (lazy: only when tab opens)
-  const [portalTabActive, setPortalTabActive] = useState(false);
+  // Tab nell'URL (?tab=): i link delle notifiche (es. ?tab=files) aprono la
+  // tab giusta e il ricaricamento la mantiene.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const activeTab = searchParams.get('tab') || 'overview';
+  const portalTabActive = activeTab === 'portal-preview';
   const { data: portalPreviewData, isLoading: portalPreviewLoading } = useQuery<{
     customer: { id: string; email: string | null; contact_name: string | null; company_name: string | null };
     projects: Array<{
@@ -129,7 +136,6 @@ function ClienteDetailPage() {
   const notes: CustomerNote[] = notesData?.notes || [];
   const projects = projectsData?.projects || [];
   const domains = domainsData?.domains || [];
-  const payments = paymentsData?.payments || [];
   const uploadsCount = uploadsData?.files.length ?? 0;
 
   useTopbar({ title: customer?.contact_name || 'Dettaglio Cliente', subtitle: customer?.company_name || '' });
@@ -289,7 +295,7 @@ function ClienteDetailPage() {
         (res.stripe_customers_checked ? ` (${res.stripe_customers_checked} account Stripe controllati)` : ''),
       );
       queryClient.invalidateQueries({ queryKey: ['customer', id] });
-      queryClient.invalidateQueries({ queryKey: ['customer-payments', id] });
+      queryClient.invalidateQueries({ queryKey: ['money'] });
     },
     onError: (err: Error) => toast.error(err.message || 'Sincronizzazione Stripe fallita'),
   });
@@ -331,8 +337,8 @@ function ClienteDetailPage() {
                 <Phone className="h-3.5 w-3.5" /> {customer.phone}
               </span>
             )}
-            <span className="font-medium text-foreground">
-              Revenue: €{(customer.total_revenue || 0).toLocaleString('it-IT')}
+            <span className="font-medium text-foreground" title="Incassato netto di sempre, dal registro degli incassi">
+              Incassato: {moneySummary ? formatCents(moneySummary.revenue_cents) : '—'}
             </span>
           </div>
           <div className="mt-3 flex flex-wrap gap-2">
@@ -406,9 +412,15 @@ function ClienteDetailPage() {
 
       {/* Tabs */}
       <Tabs
-        defaultValue="overview"
+        value={activeTab}
         className="space-y-4"
-        onValueChange={(v) => setPortalTabActive(v === 'portal-preview')}
+        onValueChange={(v) =>
+          setSearchParams((prev) => {
+            const next = new URLSearchParams(prev);
+            next.set('tab', v);
+            return next;
+          }, { replace: true })
+        }
       >
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
@@ -521,6 +533,53 @@ function ClienteDetailPage() {
                   />
                 </div>
               ))}
+              {/* Indirizzo di fatturazione: obbligatorio nella fattura elettronica (fase 4). */}
+              <div className="sm:col-span-2 border-t pt-4">
+                <p className="text-sm font-medium">Indirizzo di fatturazione</p>
+                <p className="text-xs text-muted-foreground">Serve per emettere la fattura elettronica: via, CAP, città e provincia.</p>
+              </div>
+              {([
+                ['street', 'Via e numero civico', 'Via Roma 1', 'sm:col-span-2'],
+                ['postal_code', 'CAP', '00100', ''],
+                ['city', 'Città', 'Roma', ''],
+                ['province', 'Provincia (sigla)', 'RM', ''],
+                ['country', 'Paese (codice)', 'IT', ''],
+              ] as const).map(([field, label, placeholder, span]) => {
+                const current = String((customer.billing_address as Record<string, unknown> | null)?.[field] ?? '');
+                return (
+                  <div key={field} className={`space-y-1.5 ${span}`}>
+                    <Label htmlFor={`customer-address-${field}`}>{label}</Label>
+                    <Input
+                      id={`customer-address-${field}`}
+                      defaultValue={current}
+                      placeholder={placeholder}
+                      maxLength={field === 'province' || field === 'country' ? 2 : undefined}
+                      onBlur={(e) => {
+                        let value = e.target.value.trim();
+                        if (field === 'province' || field === 'country') value = value.toUpperCase();
+                        if (value !== current) updateMutation.mutate({ billing_address: { [field]: value || null } });
+                      }}
+                    />
+                  </div>
+                );
+              })}
+              <div className="space-y-1.5 sm:col-span-2 border-t pt-4">
+                <Label htmlFor="customer-invoice-timing">Fatture elettroniche</Label>
+                <Select
+                  value={customer.invoice_timing ?? 'per_payment'}
+                  onValueChange={(v) => {
+                    if (v !== (customer.invoice_timing ?? 'per_payment')) updateMutation.mutate({ invoice_timing: v as Customer['invoice_timing'] });
+                  }}
+                >
+                  <SelectTrigger id="customer-invoice-timing" className="sm:max-w-sm"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {INVOICE_TIMING_OPTIONS.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+                <p className="text-xs text-muted-foreground">
+                  {INVOICE_TIMING_OPTIONS.find((o) => o.value === (customer.invoice_timing ?? 'per_payment'))?.hint}
+                </p>
+              </div>
             </div>
             <div className="space-y-1.5">
               <Label>Note generali</Label>
@@ -687,24 +746,9 @@ function ClienteDetailPage() {
           <ClientUploadsPanel customerId={id} />
         </TabsContent>
 
-        {/* Payments tab */}
+        {/* Pagamenti: registro unico (incassi + crediti del cliente) */}
         <TabsContent value="payments">
-          {payments.length === 0 ? (
-            <EmptyState title="Nessun pagamento" description="I pagamenti tracciati per questo cliente appariranno qui" icon={Receipt} />
-          ) : (
-            <div className="rounded-lg border bg-card divide-y">
-              {payments.map((p: any) => (
-                <div key={p.id} className="flex items-center gap-4 px-4 py-3">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-medium truncate">{p.description}</p>
-                    <p className="text-xs text-muted-foreground">{p.due_date ? new Date(p.due_date).toLocaleDateString('it-IT') : 'Nessuna scadenza'}</p>
-                  </div>
-                  <span className="text-sm font-medium">€{parseFloat(p.amount).toLocaleString('it-IT')}</span>
-                  <Badge variant="outline" className="text-xs">{p.status}</Badge>
-                </div>
-              ))}
-            </div>
-          )}
+          <CustomerMoneyPanel customer={{ id: customer.id, name: customer.company_name || customer.contact_name || 'Cliente' }} />
         </TabsContent>
 
         {/* Domains tab */}

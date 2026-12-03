@@ -8,6 +8,7 @@ interface LocalizedRoute {
 const ROUTES: LocalizedRoute[] = [
   { it: '/', en: '/' },
   { it: '/oggi', en: '/today' },
+  { it: '/notifiche', en: '/notifications' },
   { it: '/posta', en: '/mail' },
   { it: '/pipeline', en: '/pipeline' },
   { it: '/clienti/:id', en: '/clients/:id' },
@@ -46,6 +47,8 @@ const ROUTES: LocalizedRoute[] = [
   { it: '/workflows/:id', en: '/workflows/:id' },
   { it: '/workflows', en: '/workflows' },
   { it: '/domini', en: '/domains' },
+  { it: '/incassi', en: '/income' },
+  { it: '/fatture', en: '/invoices' },
   { it: '/fatturazione', en: '/billing' },
   { it: '/analytics', en: '/analytics' },
   { it: '/impostazioni', en: '/settings' },

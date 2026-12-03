@@ -1,8 +1,6 @@
 import { Hono, type Context } from 'hono';
-import { jwtVerify } from 'jose';
 import { sql } from '../../db';
-import { extractToken } from '../../middleware/auth';
-import { getJwtSecret } from '../../lib/jwt';
+import { currentUserId } from '../../lib/auth/current-user';
 import { ATTACHMENT_FIELD_HINTS, resolveAttachments } from '../../lib/mail/attachments';
 import { createDraftSchema, DRAFT_FIELD_HINTS } from '../../lib/mail/message-schema';
 import { draftColumns, createDraft, deleteDraft, presentDraft, resolveReplyTarget, type DraftRow } from '../../lib/mail/drafts';
@@ -11,15 +9,9 @@ import { fieldError, parseOr400 } from '../../lib/validation';
 
 export const mailDrafts = new Hono();
 
+// Dietro authMiddleware (/api/mail): l'admin è già verificato.
 async function getUserId(c: Context): Promise<string | null> {
-  const token = extractToken(c);
-  if (!token) return null;
-  try {
-    const { payload } = await jwtVerify(token, getJwtSecret());
-    return payload.sub as string;
-  } catch {
-    return null;
-  }
+  return currentUserId(c);
 }
 
 // GET /api/mail/drafts?pending=1 — list pending drafts for user

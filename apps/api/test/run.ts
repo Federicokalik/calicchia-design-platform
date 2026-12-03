@@ -42,8 +42,16 @@ const SUITES: Record<string, string> = {
   // Fase 0 del refactoring: dati riservati nelle risposte, campi scrivibili,
   // portale (commenti interni, stato del cliente, sessioni dopo l'erase GDPR).
   security: 'test/security/**/*.test.ts',
+  // Flussi end-to-end con effetti collaterali (storage finto, notifiche, timeline).
+  flows: 'test/flows/**/*.test.ts',
   // Analytics del sito: identità degli hit di /api/track e KPI della panoramica.
   analytics: 'test/analytics/**/*.test.ts',
+  // Job in background: registro dei run (job_runs), reportJobProblem, fuso di
+  // Roma, recupero all'avvio e API del pannello Sistema.
+  system: 'test/system/**/*.test.ts',
+  // Fase 3: registro dei soldi (incassi, crediti, abbinamenti), KPI, tasse per
+  // cassa, import dello storico.
+  money: 'test/money/**/*.test.ts',
 };
 
 /** Opzioni di node --test che accettano il valore come argomento separato. */

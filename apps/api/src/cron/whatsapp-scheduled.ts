@@ -20,9 +20,11 @@ import { sendWhatsAppText, sendWhatsAppMedia } from '../lib/whatsapp';
 import { canSendWhatsApp, type WhatsAppCategory } from '../lib/whatsapp-policy';
 import { publishWaEvent } from '../lib/whatsapp-events';
 import { signFileUrl } from '../lib/private-files';
+import { reportJobProblem, reportJobWarning } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'whatsapp-scheduled' });
+const JOB = 'whatsapp-scheduled';
 
 interface ScheduledRow {
   id: string;
@@ -56,6 +58,7 @@ export async function runWhatsAppScheduled(): Promise<void> {
     `;
   } catch (err) {
     log.error({ err }, 'whatsapp-scheduled: query failed');
+    reportJobProblem(JOB, `Messaggi programmati non letti: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
 
@@ -69,6 +72,8 @@ export async function runWhatsAppScheduled(): Promise<void> {
         leadId: row.lead_id,
       });
       if (!policy.allowed) {
+        // Scelta del destinatario (opt-out), non un guasto: avviso senza cambiare l'esito.
+        reportJobWarning(JOB, `Messaggio programmato non inviato per opt-out (${policy.reason || 'motivo non indicato'})`, { scheduled_id: row.id });
         await sql`
           UPDATE whatsapp_scheduled_messages
           SET error = ${`opt_out:${policy.reason || 'unknown'}`},
@@ -134,6 +139,7 @@ export async function runWhatsAppScheduled(): Promise<void> {
     } catch (err) {
       const msg = (err as Error).message || 'unknown_error';
       log.warn({ err, scheduledId: row.id }, 'whatsapp-scheduled: send failed');
+      reportJobProblem(JOB, `Messaggio programmato non inviato (va reinviato a mano): ${msg.slice(0, 300)}`, { scheduled_id: row.id });
       await sql`
         UPDATE whatsapp_scheduled_messages
         SET error = ${msg.slice(0, 500)},

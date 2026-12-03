@@ -137,9 +137,12 @@ geoAudit.post('/unlock', async (c) => {
       WHERE id = ${audit_id}
     `;
 
-    import('../lib/telegram').then(({ notifyTelegram }) => {
-      notifyTelegram('🔎 Nuovo lead GEO Audit', `${email}\n${audit.url} — ${audit.score}/100${intent}`);
-    }).catch((err) => log.error({ err }, 'Telegram notify failed'));
+    import('../lib/notify').then(({ notify }) => notify('lead.new', {
+      title: `Nuovo lead GEO Audit: ${email}`,
+      body: `${audit.url} — ${audit.score}/100${intent}`,
+      entity: { type: 'lead', id: String(lead.id) },
+      url: '/pipeline',
+    })).catch((err) => log.error({ err }, 'notify failed'));
   } catch (err) {
     log.error({ err }, 'geo audit unlock: lead creation failed');
     // Still return the report — losing the lead row shouldn't block the user.

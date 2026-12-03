@@ -15,9 +15,11 @@
 import { sql } from '../db';
 import { sendBookingReminder } from '../lib/calendar/email';
 import type { Booking, EventType } from '../lib/calendar/types';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'booking-reminders' });
+const JOB = 'booking-reminders';
 
 async function processReminderType(kind: '24h' | '2h') {
   const reminderTypeKey = kind === '24h' ? 'reminder_24h' : 'reminder_2h';
@@ -73,14 +75,30 @@ async function processReminderType(kind: '24h' | '2h') {
           `(attendee=${booking.attendee_email}, start=${booking.start_time}). Reminder ${reminderTypeKey} non inviato. ` +
           `Cancellare il booking o ripristinare l'event type.`
         );
+        reportJobProblem(JOB, `Promemoria ${kind} non inviato: tipo di evento eliminato per la prenotazione ${booking.uid}`, {
+          booking_uid: booking.uid,
+          event_type_id: booking.event_type_id,
+        });
         continue;
       }
       // Anche se inactive, l'event type esiste: invia comunque (l'admin l'ha disattivato
       // per nuovi bookings, ma quelli esistenti devono ricevere la conferma).
-      await sendBookingReminder({ booking, eventType, kind });
-      sent++;
+      const result = await sendBookingReminder({ booking, eventType, kind });
+      if (result.success) {
+        sent++;
+      } else if (result.error !== 'already_processed') {
+        // Invio fallito: errore già salvato sulla riga del reminder, prima solo nel log.
+        reportJobProblem(JOB, `Promemoria ${kind} non inviato (prenotazione ${booking.uid}): ${result.error ?? 'errore sconosciuto'}`, {
+          booking_uid: booking.uid,
+          kind,
+        });
+      }
     } catch (err) {
       log.error({ err }, `errore booking ${booking.uid}`);
+      reportJobProblem(JOB, `Promemoria ${kind} non inviato (prenotazione ${booking.uid}): ${err instanceof Error ? err.message : String(err)}`, {
+        booking_uid: booking.uid,
+        kind,
+      });
     }
   }
 

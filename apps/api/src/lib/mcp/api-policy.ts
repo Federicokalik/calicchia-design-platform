@@ -72,6 +72,9 @@ const HIGH_RISK_WRITE_PATTERNS: readonly RegExp[] = [
   // Proforma: il pagamento crea la fattura e rinnova i domini; l'annullamento
   // è definitivo (l'invio è già coperto da /send).
   /^\/api\/proformas\/[^/]+\/(?:mark-paid|cancel)$/,
+  // Fatture elettroniche: emissione (numero definitivo), nota di credito,
+  // esito segnato a mano, copia di cortesia al cliente (l'invio è /send).
+  /^\/api\/einvoices\/[^/]+\/(?:issue|credit-note|manual-state|courtesy-email)$/,
 ];
 
 export type PathCheck =

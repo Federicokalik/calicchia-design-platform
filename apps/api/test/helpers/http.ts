@@ -11,8 +11,10 @@
  * instradato), così i contratti non incappano nel 429; per provare il limite
  * basta passare lo stesso `ip` a più richieste.
  *
- * Identità admin: authMiddleware accetta qualsiasi JWT HS256 firmato con
- * JWT_SECRET con `sub` e `role: 'admin'` e non legge il database; alcune route
+ * Identità admin: authMiddleware accetta la sessione Better Auth del cookie e,
+ * per le chiamate interne, un JWT HS256 in Authorization firmato con
+ * JWT_SECRET con `sub` e `role: 'admin'`, senza leggere il database. I test
+ * usano il JWT; adminSessionCookies() apre una sessione vera. Alcune route
  * però salvano `user.id` in colonne con foreign key verso profiles (es.
  * caldav_app_passwords.created_by), quindi `ensureTestAdmin()` crea anche le
  * righe users/profiles come fa il primo login (routes/auth.ts) e scripts/seed.ts.
@@ -80,6 +82,62 @@ export async function signTestToken(opts: { role?: string; sub?: string; email?:
 export async function adminToken(): Promise<string> {
   await ensureTestAdmin();
   return signTestToken();
+}
+
+// ─── Sessione Better Auth (fase 2) ───────────────────────────────
+
+/** Password dell'admin dei test, solo per aprire sessioni Better Auth vere. */
+export const TEST_ADMIN_PASSWORD = 'test-admin-password-not-for-production';
+
+/** Origine fidata da cui Better Auth accetta le scritture (ADMIN_URL). */
+export function testAdminOrigin(): string {
+  return new URL(process.env.ADMIN_URL || 'http://localhost:5173').origin;
+}
+
+/**
+ * Imposta la password nota sull'account "credential" dell'admin dei test
+ * (TOTP spento), così il login con password di Better Auth funziona.
+ */
+export async function ensureTestAdminCredential(): Promise<void> {
+  await ensureTestAdmin();
+  const hash = await bcrypt.hash(TEST_ADMIN_PASSWORD, 4);
+  await sql`
+    INSERT INTO auth_accounts (id, user_id, account_id, provider_id, password)
+    VALUES (gen_random_uuid(), ${TEST_ADMIN.id}::uuid, ${TEST_ADMIN.id}, 'credential', ${hash})
+    ON CONFLICT (provider_id, account_id) DO UPDATE SET password = EXCLUDED.password, updated_at = now()
+  `;
+  await sql`UPDATE users SET mfa_enabled = false WHERE id = ${TEST_ADMIN.id}::uuid`;
+}
+
+/** Cookie `nome=valore` da una serie di Set-Cookie (quelli svuotati esclusi). */
+export function cookiesFromSetCookie(setCookies: string[]): Array<{ name: string; value: string }> {
+  const out: Array<{ name: string; value: string }> = [];
+  for (const sc of setCookies) {
+    const [pair] = sc.split(';');
+    const eq = pair.indexOf('=');
+    if (eq <= 0) continue;
+    const name = pair.slice(0, eq).trim();
+    const value = pair.slice(eq + 1).trim();
+    if (value) out.push({ name, value });
+  }
+  return out;
+}
+
+/**
+ * Login con password dell'admin dei test su Better Auth: restituisce i cookie
+ * di sessione, come dopo un login dal browser (e2e dell'admin, crawler).
+ */
+export async function adminSessionCookies(): Promise<Array<{ name: string; value: string }>> {
+  await ensureTestAdminCredential();
+  const res = await app.request('/api/identity/sign-in/email', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: testAdminOrigin() },
+    body: JSON.stringify({ email: TEST_ADMIN.email, password: TEST_ADMIN_PASSWORD }),
+  });
+  if (res.status !== 200) throw new Error(`login dell'admin dei test non riuscito: HTTP ${res.status} ${await res.text()}`);
+  const cookies = cookiesFromSetCookie(res.headers.getSetCookie());
+  if (!cookies.length) throw new Error('login dell\'admin dei test senza cookie di sessione');
+  return cookies;
 }
 
 // ─── Token di gestione delle prenotazioni ───────────────────────────────

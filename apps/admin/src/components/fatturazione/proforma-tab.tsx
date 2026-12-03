@@ -3,13 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import {
-  FileText, Loader2, MoreHorizontal, Plus, Send, Mail, CheckCircle2, Ban, FileDown, Stamp, Trash2, X,
+  FileText, Loader2, MoreHorizontal, Plus, Send, Mail, CheckCircle2, Ban, FileDown, Stamp, Trash2, X, ReceiptText,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Switch } from '@/components/ui/switch';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -41,6 +40,8 @@ interface ProformaRow {
   sent_to: string[];
   paid_at: string | null;
   converted_invoice_id: string | null;
+  /** Fase 4: bozza di fattura elettronica creata al pagamento. */
+  converted_einvoice_id?: string | null;
   pdf_url: string | null;
 }
 
@@ -75,14 +76,14 @@ function todayIso(): string {
 
 interface LineDraft { description: string; quantity: string; unit_price: string }
 
-/** Proforma: emissione, PDF, invio (bozza in Posta o invio diretto), pagamento → fattura in bozza. */
+/** Proforma: emissione, PDF, invio (bozza in Posta o invio diretto), pagamento → bozza di fattura elettronica. */
 export default function ProformaTab() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const confirm = useConfirm();
   const [status, setStatus] = useState<'all' | ProformaStatus>('all');
   const [paying, setPaying] = useState<ProformaRow | null>(null);
-  const [payForm, setPayForm] = useState({ paid_at: todayIso(), payment_method: 'bonifico', invoicePaid: false, invoice_number: '' });
+  const [payForm, setPayForm] = useState({ paid_at: todayIso(), payment_method: 'bonifico' });
   const [creating, setCreating] = useState(false);
   const [newForm, setNewForm] = useState<{ customer_id: string; due_days: string; lines: LineDraft[] }>({
     customer_id: '', due_days: '15', lines: [{ description: '', quantity: '1', unit_price: '' }],
@@ -122,8 +123,16 @@ export default function ProformaTab() {
         toast.success(`Proforma ${number} inviata a ${(res?.to ?? []).join(', ')}`);
         if (res?.sent_copy?.status === 'failed') toast.warning(`Copia in Inviati non salvata: ${res.sent_copy.error}`);
       } else if (vars.path === 'mark-paid') {
-        const inv = res?.invoice;
-        toast.success(`Pagamento registrato: fattura ${inv?.status === 'paid' ? 'pagata' : 'in bozza'} creata`);
+        // Fase 4: la risposta porta la bozza di fattura elettronica da emettere in Fatture.
+        const inv = res?.invoice as { id?: string; kind?: string } | undefined;
+        if (inv?.kind === 'e_invoice' && inv.id) {
+          const invoiceId = inv.id;
+          toast.success(res?.already_converted ? 'Proforma già pagata: la bozza di fattura c\'è già' : 'Pagamento registrato: bozza di fattura creata', {
+            action: { label: 'Apri la fattura', onClick: () => navigate(`/fatture?id=${invoiceId}`) },
+          });
+        } else {
+          toast.success('Pagamento registrato');
+        }
         for (const r of res?.renewals ?? []) toast.success(`${r.full_domain}: nuova scadenza ${formatDate(r.expiration_after)}`);
         for (const w of res?.warnings ?? []) toast.warning(w);
         setPaying(null);
@@ -251,6 +260,11 @@ export default function ProformaTab() {
                         <FileDown className="h-3.5 w-3.5 mr-2" /> Apri PDF
                       </DropdownMenuItem>
                     )}
+                    {row.status === 'converted' && row.converted_einvoice_id && (
+                      <DropdownMenuItem onClick={() => navigate(`/fatture?id=${row.converted_einvoice_id}`)}>
+                        <ReceiptText className="h-3.5 w-3.5 mr-2" /> Apri la fattura
+                      </DropdownMenuItem>
+                    )}
                     {row.status !== 'draft' && row.status !== 'cancelled' && (
                       <DropdownMenuItem onClick={() => action.mutate({ id: row.id, path: 'pdf' })}>
                         <FileText className="h-3.5 w-3.5 mr-2" /> Rigenera PDF
@@ -272,7 +286,7 @@ export default function ProformaTab() {
                           <Send className="h-3.5 w-3.5 mr-2" /> {row.status === 'sent' ? 'Invia di nuovo' : 'Invia al cliente'}
                         </DropdownMenuItem>
                         <DropdownMenuItem onClick={() => {
-                          setPayForm({ paid_at: todayIso(), payment_method: 'bonifico', invoicePaid: false, invoice_number: '' });
+                          setPayForm({ paid_at: todayIso(), payment_method: 'bonifico' });
                           setPaying(row);
                         }}>
                           <CheckCircle2 className="h-3.5 w-3.5 mr-2" /> Segna pagata
@@ -299,13 +313,14 @@ export default function ProformaTab() {
         </div>
       )}
 
-      {/* Pagamento → fattura */}
+      {/* Pagamento → bozza di fattura elettronica */}
       <Dialog open={!!paying} onOpenChange={(v) => { if (!v) setPaying(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Pagamento {paying?.number}</DialogTitle>
             <DialogDescription>
-              Crea la fattura{paying?.domain_name ? ` e aggiorna la scadenza di ${paying.domain_name}` : ''}. La fattura nasce in bozza, da rivedere prima dell&apos;invio SDI.
+              Registra l&apos;incasso{paying?.domain_name ? `, aggiorna la scadenza di ${paying.domain_name}` : ''} e crea la bozza della fattura
+              elettronica con le stesse righe: la controlli e la emetti in Fatture.
             </DialogDescription>
           </DialogHeader>
           <div className="space-y-3">
@@ -319,16 +334,6 @@ export default function ProformaTab() {
                 <Input id="pf-method" value={payForm.payment_method} onChange={(e) => setPayForm({ ...payForm, payment_method: e.target.value })} />
               </div>
             </div>
-            <div className="flex items-center gap-3">
-              <Switch id="pf-invoice-paid" checked={payForm.invoicePaid} onCheckedChange={(v) => setPayForm({ ...payForm, invoicePaid: v })} />
-              <Label htmlFor="pf-invoice-paid" className="text-xs">Fattura già emessa: registrala come pagata</Label>
-            </div>
-            {payForm.invoicePaid && (
-              <div className="space-y-1">
-                <Label className="text-xs" htmlFor="pf-invoice-number">Numero fattura</Label>
-                <Input id="pf-invoice-number" value={payForm.invoice_number} onChange={(e) => setPayForm({ ...payForm, invoice_number: e.target.value })} placeholder="es. FT 12/2026" />
-              </div>
-            )}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setPaying(null)}>Annulla</Button>
@@ -340,7 +345,6 @@ export default function ProformaTab() {
                 body: {
                   paid_at: payForm.paid_at,
                   payment_method: payForm.payment_method.trim() || undefined,
-                  ...(payForm.invoicePaid ? { invoice_status: 'paid', invoice_number: payForm.invoice_number.trim() || undefined } : {}),
                 },
               })}
             >

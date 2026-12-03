@@ -8,9 +8,11 @@
  */
 import { sql } from '../db';
 import { executeStep } from '../lib/marketing/automation';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'marketing-automations' });
+const JOB = 'marketing-automations';
 
 interface RunRow { id: string; automation_id: string; contact_id: string; current_step_order: number; }
 
@@ -26,6 +28,7 @@ export async function runMarketingAutomations(): Promise<void> {
       FOR UPDATE SKIP LOCKED`;
   } catch (err) {
     log.error({ err }, 'due-run query failed');
+    reportJobProblem(JOB, `Automazioni non lette: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   if (!due.length) return;
@@ -70,6 +73,11 @@ export async function runMarketingAutomations(): Promise<void> {
       }
     } catch (err) {
       log.error({ err, runId: run.id }, 'automation step failed');
+      reportJobProblem(JOB, `Passo dell'automazione non eseguito (riprova fra un'ora): ${err instanceof Error ? err.message : String(err)}`, {
+        automation_id: run.automation_id,
+        run_id: run.id,
+        step: run.current_step_order,
+      });
       // Don't retry-loop the same run forever: push it out 1h.
       await sql`UPDATE mkt_automation_runs SET next_run_at = now() + interval '1 hour' WHERE id = ${run.id}`.catch(() => {});
     }

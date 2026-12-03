@@ -163,6 +163,15 @@ paypalWebhook.post('/', async (c) => {
 
       case 'PAYMENT.CAPTURE.DENIED': {
         const orderId = readOrderId(resource);
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: 'Pagamento PayPal rifiutato',
+            body: orderId ? `Ordine ${orderId}` : null,
+            url: '/fatturazione',
+            dedupeKey: `paypal:${eventId}`,
+          });
+        }
         if (orderId) {
           await sql`
             UPDATE payment_links
@@ -232,6 +241,49 @@ paypalWebhook.post('/', async (c) => {
         break;
       }
 
+      // Rinnovo di un abbonamento PayPal (addebito ricorrente): prima non
+      // finiva da nessuna parte. Ora è un incasso nel registro (fase 3),
+      // idempotente sull'id della vendita.
+      case 'PAYMENT.SALE.COMPLETED': {
+        const saleId = String(resource.id ?? '');
+        const agreementId = String(resource.billing_agreement_id ?? '');
+        const amount = asRecord(resource.amount);
+        const total = Number(amount.total ?? 0);
+        const currency = String(amount.currency ?? 'EUR').toUpperCase();
+        if (!saleId || !(total > 0) || currency !== 'EUR') {
+          log.warn({ saleId, total, currency }, 'vendita PayPal non registrabile');
+          break;
+        }
+        const [sub] = agreementId
+          ? await sql`SELECT id, customer_id, name FROM subscriptions WHERE paypal_subscription_id = ${agreementId} LIMIT 1` as Array<{ id: string; customer_id: string | null; name: string | null }>
+          : [];
+        const { recordPayment, toCents } = await import('../lib/money/ledger');
+        const res = await recordPayment({
+          amountCents: toCents(total),
+          receivedOn: String(resource.create_time ?? new Date().toISOString()),
+          method: 'paypal',
+          source: 'paypal',
+          provider: 'paypal',
+          providerRef: saleId,
+          customerId: sub?.customer_id ?? null,
+          subscriptionId: sub?.id ?? null,
+          description: sub?.name ? `Rinnovo ${sub.name}` : 'Pagamento PayPal',
+          metadata: { paypal_billing_agreement_id: agreementId || null },
+        });
+        if (res.created) {
+          const { notify } = await import('../lib/notify');
+          await notify(sub?.customer_id ? 'payment.received' : 'payment.orphan', {
+            title: `${sub?.customer_id ? 'Pagamento ricevuto' : 'Pagamento da abbinare'}: ${total.toLocaleString('it-IT', { minimumFractionDigits: 2 })} EUR`,
+            body: `PayPal${sub?.name ? ` · ${sub.name}` : ''}`,
+            entity: sub?.customer_id ? { type: 'customer', id: sub.customer_id } : null,
+            url: '/incassi',
+            dedupeKey: `ledger:${res.payment.id}:received`,
+            metadata: { ledger_payment_id: res.payment.id, paypal_sale_id: saleId },
+          });
+        }
+        break;
+      }
+
       case 'BILLING.SUBSCRIPTION.CANCELLED': {
         const paypalSubscriptionId = String(resource.id ?? '');
         if (paypalSubscriptionId) {
@@ -246,6 +298,15 @@ paypalWebhook.post('/', async (c) => {
 
       case 'BILLING.SUBSCRIPTION.PAYMENT.FAILED': {
         log.warn({ resourceId: resource.id ?? eventId }, 'subscription payment failed');
+        {
+          const { notify } = await import('../lib/notify');
+          await notify('payment.failed', {
+            title: 'Rinnovo abbonamento PayPal non riuscito',
+            body: `Abbonamento ${String(resource.id ?? '')}`,
+            url: '/fatturazione',
+            dedupeKey: `paypal:${eventId}`,
+          });
+        }
         break;
       }
 

@@ -3,6 +3,7 @@ import { TrendingUp, FolderKanban, Kanban, Globe } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
 import { useI18n } from '@/hooks/use-i18n';
+import { fetchKpi, formatCents } from '@/lib/money';
 
 interface KpiCard {
   label: string;
@@ -13,7 +14,7 @@ interface KpiCard {
 }
 
 export function WidgetKpi() {
-  const { t, formatCurrency } = useI18n();
+  const { t } = useI18n();
   const { data: leadsData } = useQuery({
     queryKey: ['kpi-leads'],
     queryFn: () => apiFetch('/api/leads'),
@@ -29,24 +30,19 @@ export function WidgetKpi() {
     queryFn: () => apiFetch('/api/domains'),
   });
 
-  const { data: paymentsData } = useQuery({
-    queryKey: ['kpi-payments'],
-    queryFn: () => apiFetch('/api/payment-tracker'),
+  // Incassato nel mese dal registro unico (per data di incasso), come Incassi e Tasse.
+  const { data: moneyKpi } = useQuery({
+    queryKey: ['money', 'kpi'],
+    queryFn: () => fetchKpi(),
   });
 
   const leads = leadsData?.leads || [];
   const projects = projectsData?.projects || [];
   const domains = domainsData?.domains || [];
-  const payments = paymentsData?.payments || [];
 
   const activeLeads = leads.filter((l: any) => !['won', 'lost'].includes(l.status)).length;
   // stats.in_progress è calcolato su tutti i progetti, la lista solo sui primi 100
   const activeProjects = projectsData?.stats?.in_progress ?? projects.filter((p: any) => p.status === 'in_progress').length;
-  // Solo i pagamenti incassati nel mese corrente (prima sommava tutto lo storico)
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
-  const revenueMese = payments
-    .filter((p: any) => p.status === 'pagata' && p.paid_date && new Date(p.paid_date) >= monthStart)
-    .reduce((s: number, p: any) => s + parseFloat(p.amount || 0), 0);
   const expiringDomains = domains.filter((d: any) => {
     if (!d.expiration_date) return false;
     const days = Math.ceil((new Date(d.expiration_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
@@ -54,7 +50,13 @@ export function WidgetKpi() {
   }).length;
 
   const kpis: KpiCard[] = [
-    { label: t('dashboard.widgets.kpi.monthRevenue'), value: formatCurrency(revenueMese), change: '', trend: 'up', icon: TrendingUp },
+    {
+      label: t('dashboard.widgets.kpi.monthRevenue'),
+      value: moneyKpi ? formatCents(moneyKpi.this_month_cents) : '—',
+      change: moneyKpi && moneyKpi.receivables.overdue_cents > 0 ? `${formatCents(moneyKpi.receivables.overdue_cents)} ${t('dashboard.widgets.kpi.overdue')}` : '',
+      trend: 'down',
+      icon: TrendingUp,
+    },
     { label: t('dashboard.widgets.kpi.activeProjects'), value: String(activeProjects), change: '', trend: 'up', icon: FolderKanban },
     { label: t('dashboard.widgets.kpi.pipelineLeads'), value: String(activeLeads), change: '', trend: 'up', icon: Kanban },
     { label: t('dashboard.widgets.kpi.expiringDomains'), value: String(expiringDomains), change: t('dashboard.widgets.kpi.next30Days'), trend: 'neutral', icon: Globe },
@@ -67,7 +69,7 @@ export function WidgetKpi() {
           <div className="flex items-center justify-between">
             <kpi.icon className="h-4 w-4 text-muted-foreground" />
             {kpi.change && (
-              <span className={cn('text-xs font-medium', kpi.trend === 'up' ? 'text-emerald-600 dark:text-emerald-400' : 'text-muted-foreground')}>
+              <span className={cn('text-xs font-medium', kpi.trend === 'up' ? 'text-status-success-foreground' : kpi.trend === 'down' ? 'text-status-danger-foreground' : 'text-muted-foreground')}>
                 {kpi.change}
               </span>
             )}

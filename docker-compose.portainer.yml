@@ -162,7 +162,19 @@ services:
       BOOKING_TOKEN_SECRET: ${BOOKING_TOKEN_SECRET}
       # MCP api_request: admin con cui il gateway esegue le route (vuota = primo admin).
       MCP_ACTING_USER_EMAIL: ${MCP_ACTING_USER_EMAIL:-}
+      # Accesso admin (fase 2). Vuota = derivata da JWT_SECRET. Decidila prima
+      # del primo deploy e poi non cambiarla: cifra i segreti TOTP, cambiarla
+      # rende illeggibile il secondo fattore (e cambiare JWT_SECRET con questa
+      # vuota fa lo stesso).
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
       # Integrazioni opzionali (degradano graceful se vuote)
+      # Fatture elettroniche (fase 4): senza chiave il provider è "manuale"
+      # (XML da scaricare). Webhook: https://<api>/api/einvoice-webhook/invoicetronic
+      INVOICETRONIC_API_KEY: ${INVOICETRONIC_API_KEY:-}
+      INVOICETRONIC_WEBHOOK_SECRET: ${INVOICETRONIC_WEBHOOK_SECRET:-}
+      INVOICETRONIC_BASE_URL: ${INVOICETRONIC_BASE_URL:-}
+      INVOICETRONIC_SIGNATURE: ${INVOICETRONIC_SIGNATURE:-}
+      EINVOICE_PROVIDER: ${EINVOICE_PROVIDER:-}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
       STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
       PAYPAL_CLIENT_ID: ${PAYPAL_CLIENT_ID}

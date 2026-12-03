@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { ThemeToggle } from '@/components/theme-toggle';
 import { InboxDropdown } from '@/components/layout/inbox-dropdown';
+import { NotificationBell } from '@/components/layout/notification-bell';
 import { CopyLinkButton } from '@/components/shared/copy-link-button';
 import { useTopbarState } from '@/hooks/use-topbar';
 import { cn } from '@/lib/utils';
@@ -71,6 +72,7 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
         <CopyLinkButton />
         <TimerWidget />
         <InboxDropdown />
+        <NotificationBell />
         <LanguageToggle />
         <ThemeToggle />
       </div>
@@ -107,6 +109,7 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
             <CopyLinkButton />
             <TimerWidget />
             <InboxDropdown />
+            <NotificationBell />
             <LanguageToggle />
             <ThemeToggle />
           </PopoverContent>

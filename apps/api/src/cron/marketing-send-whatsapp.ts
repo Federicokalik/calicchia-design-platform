@@ -12,9 +12,11 @@ import { sql } from '../db';
 import { finalizeCampaign } from '../lib/marketing/finalize';
 import { sendWhatsAppText } from '../lib/whatsapp';
 import { canSendWhatsApp } from '../lib/whatsapp-policy';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'marketing-send-wa' });
+const JOB = 'marketing-send-whatsapp';
 
 const DAILY_CAP = Number(process.env.WA_BROADCAST_DAILY_CAP || 200);
 const PER_TICK_CAP = 25; // hard ceiling per tick regardless of campaign throttle
@@ -34,6 +36,7 @@ export async function runMarketingSendWhatsApp(): Promise<void> {
       ORDER BY updated_at ASC LIMIT 5`;
   } catch (err) {
     log.error({ err }, 'wa campaign query failed');
+    reportJobProblem(JOB, `Campagne WhatsApp non lette: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
   if (!campaigns.length) return;
@@ -51,6 +54,7 @@ export async function runMarketingSendWhatsApp(): Promise<void> {
       budget -= await drainWhatsAppCampaign(camp, budget);
     } catch (err) {
       log.error({ err, campaignId: camp.id }, 'wa drain failed');
+      reportJobProblem(JOB, `Campagna WhatsApp ${camp.id}: invio interrotto: ${err instanceof Error ? err.message : String(err)}`, { campaign_id: camp.id });
     }
   }
 }
@@ -58,6 +62,7 @@ export async function runMarketingSendWhatsApp(): Promise<void> {
 async function drainWhatsAppCampaign(camp: CampaignRow, budget: number): Promise<number> {
   if (!camp.wa_body) {
     await sql`UPDATE mkt_campaigns SET status='failed', updated_at=now() WHERE id=${camp.id}`;
+    reportJobProblem(JOB, `Campagna WhatsApp ${camp.id} segnata fallita: testo del messaggio vuoto`, { campaign_id: camp.id });
     return 0;
   }
   await sql`UPDATE mkt_campaigns SET status='sending' WHERE id=${camp.id} AND status='queued'`;
@@ -89,6 +94,8 @@ async function drainWhatsAppCampaign(camp: CampaignRow, budget: number): Promise
     WHERE mm.id = ANY(${ids}::uuid[])`;
 
   let sent = 0;
+  let failed = 0;
+  let lastError: string | null = null;
   for (const r of rows) {
     if (!r.to_phone) {
       await sql`UPDATE mkt_messages SET status='skipped', skip_reason='invalid' WHERE id=${r.id}`;
@@ -106,9 +113,18 @@ async function drainWhatsAppCampaign(camp: CampaignRow, budget: number): Promise
       await sleep(300 + Math.floor(Math.random() * 900)); // jitter — anti-ban
     } catch (err) {
       await sql`UPDATE mkt_messages SET status='failed', error=${String((err as Error).message ?? 'error').slice(0, 500)}, failed_at=now() WHERE id=${r.id}`;
+      failed++;
+      lastError = String((err as Error).message ?? 'error');
     }
   }
   if (sent) await sql`UPDATE mkt_campaigns SET total_sent = total_sent + ${sent}, updated_at=now() WHERE id=${camp.id}`;
+  if (failed) {
+    reportJobProblem(JOB, `Campagna WhatsApp ${camp.id}: ${failed} invii falliti su ${rows.length} (${lastError})`, {
+      campaign_id: camp.id,
+      failed,
+      batch: rows.length,
+    });
+  }
   log.info({ campaignId: camp.id, sent }, 'wa batch sent');
   return sent;
 }

@@ -13,6 +13,7 @@ import QuoteSignPage from '@/pages/preventivi/sign';
 // Main pages
 import DashboardPage from '@/pages/dashboard';
 import OggiPage from '@/pages/oggi';
+import NotifichePage from '@/pages/notifiche';
 import PostaPage from '@/pages/posta';
 import PipelinePage from '@/pages/pipeline';
 import ClientiPage from '@/pages/clienti';
@@ -21,6 +22,8 @@ import ProgettiPage from '@/pages/progetti';
 import ProgettoDetailPage from '@/pages/progetti/detail';
 import TimeTrackingPage from '@/pages/time-tracking';
 import TassePage from '@/pages/tasse';
+import IncassiPage from '@/pages/incassi';
+import FatturePage from '@/pages/fatture';
 import SpesePage from '@/pages/spese';
 import FirmePage from '@/pages/firme';
 import CalendarioPage from '@/pages/calendario';
@@ -150,6 +153,8 @@ export default function App() {
         <Route index element={<DashboardPage />} />
         <Route path="oggi" element={<OggiPage />} />
         <Route path="today" element={<OggiPage />} />
+        <Route path="notifiche" element={<NotifichePage />} />
+        <Route path="notifications" element={<NotifichePage />} />
         <Route path="posta" element={<PostaPage />} />
         <Route path="mail" element={<PostaPage />} />
         <Route path="whatsapp" element={<WhatsAppInboxPage />} />
@@ -187,6 +192,13 @@ export default function App() {
 
         {/* Time tracking */}
         <Route path="time-tracking" element={<TimeTrackingPage />} />
+
+        {/* Soldi: registro incassi, crediti, da abbinare (fase 3) */}
+        <Route path="incassi" element={<IncassiPage />} />
+        <Route path="income" element={<IncassiPage />} />
+        {/* Fatture elettroniche (fase 4) */}
+        <Route path="fatture" element={<FatturePage />} />
+        <Route path="invoices" element={<FatturePage />} />
 
         {/* Tasse / fiscal */}
         <Route path="tasse" element={<TassePage />} />

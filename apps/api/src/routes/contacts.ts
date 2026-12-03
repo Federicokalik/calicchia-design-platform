@@ -240,11 +240,13 @@ contacts.post('/', async (c) => {
         ${jsonb(brandPalette)}
       )
     `;
-    // Notify via Telegram
-    import('../lib/telegram').then(({ notifyTelegram }) => {
-      const value = company ? ` (${company})` : '';
-      notifyTelegram('🔔 Nuovo lead dal sito', `${name}${value}\n${email}${phone ? `\n${phone}` : ''}`);
-    }).catch((err) => log.error({ err }, 'Telegram notify failed'));
+    // Campanella + Telegram (l'email dettagliata parte qui sotto, come prima).
+    import('../lib/notify').then(({ notify }) => notify('lead.new', {
+      title: `Nuovo lead dal sito: ${name}${company ? ` (${company})` : ''}`,
+      body: `${email}${phone ? `\n${phone}` : ''}`,
+      url: '/pipeline',
+      channels: { email: false },
+    })).catch((err) => log.error({ err }, 'notify failed'));
     // Fire workflow event
     import('../lib/workflow/triggers').then(({ fireEvent }) => {
       fireEvent('nuovo_lead', { name, email, phone, company });

@@ -76,6 +76,19 @@ function publicBaseUrl(): string {
   return (process.env.PUBLIC_BASE_URL || process.env.PORTAL_URL || 'http://localhost:3000').replace(/\/$/, '');
 }
 
+/**
+ * Documento per le GET admin, come i preventivi (lib/quotes/redact.ts): niente
+ * secondo fattore della firma (otp_*) né token grezzo, che è la capability del
+ * link; al suo posto il link già pronto, lo stesso inviato al firmatario.
+ */
+const SIGNABLE_SECRET_KEYS = ['sign_token', 'otp_code', 'otp_hash', 'otp_expires_at', 'otp_attempts'] as const;
+
+function redactSignable(doc: SignableDocument): Record<string, unknown> {
+  const copy: Record<string, unknown> = { ...doc };
+  for (const key of SIGNABLE_SECRET_KEYS) delete copy[key];
+  return { ...copy, sign_url: doc.sign_token ? `${publicBaseUrl()}/firma/${doc.sign_token}` : null };
+}
+
 function htmlEscape(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -121,7 +134,7 @@ signables.get('/', async (c) => {
     ORDER BY created_at DESC
   ` as SignableDocument[];
 
-  return c.json({ signables: rows, count: rows.length });
+  return c.json({ signables: rows.map(redactSignable), count: rows.length });
 });
 
 signables.get('/:id', async (c) => {
@@ -135,7 +148,7 @@ signables.get('/:id', async (c) => {
     WHERE signable_id = ${id}
     ORDER BY created_at DESC
   `;
-  return c.json({ document: doc, audit });
+  return c.json({ document: redactSignable(doc), audit });
 });
 
 signables.post('/', async (c) => {

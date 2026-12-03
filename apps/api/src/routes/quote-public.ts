@@ -125,6 +125,15 @@ quotePublic.get('/:token', async (c) => {
   if (quote.status === 'sent') {
     await sql`UPDATE quotes_v2 SET status = 'viewed', viewed_at = now() WHERE id = ${quote.id} AND status = 'sent'`;
     await sql`INSERT INTO signature_audit_log (quote_id, action, ip_address, user_agent) VALUES (${quote.id}, 'viewed', ${c.req.header('x-forwarded-for') || null}, ${c.req.header('user-agent') || null})`;
+    // Prima apertura: il momento giusto per ricontattare. Una volta sola.
+    const { notify } = await import('../lib/notify');
+    await notify('quote.viewed', {
+      title: `${quote.company_name || quote.customer_name || 'Il cliente'} ha aperto il preventivo`,
+      body: quoteDisplayTitle(quote.title),
+      entity: { type: 'quote', id: String(quote.id) },
+      url: `/preventivi/${quote.id}`,
+      dedupeKey: `quote:${quote.id}:viewed`,
+    });
   }
 
   // Clauses requiring specific approval (artt. 1341-1342 c.c.) — the client
@@ -448,18 +457,18 @@ quotePublic.post('/:token/sign', async (c) => {
   const displayTitle = quoteDisplayTitle(quote.title);
   const totalFmt = parseFloat(quote.total || '0').toLocaleString('it-IT');
 
-  // Admin notification of signature (standard transport; the OTP/customer
-  // confirmation goes through critical above)
-  sendEmail({
-    to: process.env.ADMIN_EMAIL || 'admin@calicchia.design',
-    subject: `Preventivo firmato: ${displayTitle}`,
-    html: `<p><strong>${escapeHtml(displayTitle)}</strong> (€${totalFmt}) firmato da ${escapeHtml(signer_name || quote.customer_email || '')}.</p>${project ? `<p>Progetto creato automaticamente: <strong>${escapeHtml(project.name)}</strong></p>` : ''}<p>IP: ${ip} — ${new Date().toLocaleString('it-IT')}</p>`,
-  }).catch((err) => log.error({ err }, 'admin signature notification failed'));
-
-  // Notify Telegram
-  import('../lib/telegram').then(({ notifyTelegram }) => {
-    notifyTelegram('✅ Preventivo firmato!', `${displayTitle}\nFirmato da: ${signer_name || quote.customer_email}\n€${totalFmt}${project ? `\n📁 Progetto creato: ${project.name}` : ''}`);
-  }).catch((err) => log.error({ err }, 'Telegram notify failed'));
+  // Notifica all'admin: campanella + Telegram + email (catalogo quote.signed).
+  // Prima email (con un indirizzo di riserva diverso da quello degli altri
+  // moduli) e Telegram scritti qui a mano.
+  const { notify } = await import('../lib/notify');
+  await notify('quote.signed', {
+    title: `Preventivo firmato: ${displayTitle}`,
+    body: `Firmato da ${signer_name || quote.customer_email || 'cliente'} · €${totalFmt}${project ? `\nProgetto creato: ${project.name}` : ''}\nIP ${ip} · ${new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
+    entity: { type: 'quote', id: String(quote.id) },
+    url: project ? `/progetti/${project.id}` : `/preventivi/${quote.id}`,
+    dedupeKey: `quote:${quote.id}:signed`,
+    metadata: { project_id: project?.id ?? null },
+  });
   // Fire workflow event
   import('../lib/workflow/triggers').then(({ fireEvent }) => {
     fireEvent('preventivo_firmato', { quote_id: quote.id, title: quote.title, total: quote.total, signer_name, customer_email: quote.customer_email });

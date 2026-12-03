@@ -12,6 +12,18 @@ Decisioni già prese con te:
 - **Progetti:** eliminabili davvero.
 - **Incassi:** conteggio esatto di ogni euro, da qualunque origine (lead o no).
 
+### Stato di avanzamento
+
+| Fase | Stato | Dove |
+|---|---|---|
+| F0 Sicurezza e bug bloccanti | **completata** — upload S4, dati riservati, campi scrivibili, portale, CRM, FK fiscali (174), inbox, sidebar, brand sull'admin, KPI analytics, test del calendario indipendenti dalla data | PR #25 |
+| F1 Test e notifiche | **completata** — `notify()` + catalogo eventi (175), campanella e pagina `/notifiche`, preferenze per evento, eventi collegati (portale, preventivi, firme, pagamenti, lead, GDPR, domini, dunning, job), registro dei job e pannello Sistema (176), orari dei job in ora di Roma con recupero all'avvio, timeline delle campagne (177), sweep di tutte le GET admin in CI (233 rotte), test di flusso con S3 finto, sidebar per attività | branch `fase-1-notifiche` |
+| F1 — da decidere | cron interni per `domains/check-expiring` e la pubblicazione programmata del blog: in attesa di sapere se esiste un cron esterno su Portainer (rischio di doppi invii) | — |
+| F2 Accesso | **completata** — Better Auth su `/api/identity` (178): passkey come accesso principale, password + TOTP come alternativa, sessioni scorrevoli di 90 giorni nel database, conferma d'identità per le operazioni sensibili (15 minuti), TOTP di prima migrato senza nuovo QR, Impostazioni → Accesso e dispositivi (passkey, sessioni, password, codice dell'app, codici di recupero); il cookie `auth_token` e il timeout di 30 minuti spariscono, il JWT resta solo per le chiamate interne | branch `fase-2-accesso` |
+| F3 Soldi: registro | **completata** — registro `payments` in centesimi (179) con crediti, abbinamenti e stato calcolato; tutti i percorsi del denaro passano da `recordPayment()` (link, Stripe, rinnovi PayPal, proforma, rate, manuale, assistente); KPI, revenue cliente e tasse per cassa (INPS versato dedotto, acconti 40/60 e 40/40, F24 registrati) dal registro; area Incassi; import dello storico con anteprima e conferma; portale senza bozze. Fattura per acconto o unica: scelta per cliente, senza avvisi (confermato dal commercialista) | branch `fase-3-soldi` |
+| F4 Fatturazione elettronica | **completata (da attivare)** — `e_invoices` (180): numerazione per anno senza buchi assegnata all'emissione, fatture e note di credito (TD04) immutabili dopo l'emissione (trigger), snapshot di cliente e fornitore, XML FatturaPA e PDF di cortesia con hash; bozza automatica a ogni incasso (o fattura unica a fine lavoro, per cliente) e dalla proforma pagata; provider Invoicetronic (invio con validazione, esiti SDI anche fuori ordine, scarto → correzione → rinvio con stesso numero, webhook firmato, giro orario) e provider manuale; fatture passive (anche .p7m) → spese; import dello storico Desksite (xml, p7m, zip con ricevute) che porta avanti la numerazione; area Fatture, iframe Desksite tolto. Attivazione: `docs/fatturazione-elettronica.md` | branch `fase-4-sdi` |
+| F5–F8 | da fare | — |
+
 ---
 
 ## 0. Principi (perché questo refactoring non diventi un altro v2 a metà)
@@ -224,7 +236,7 @@ Un preventivo scaduto si riattiva cambiando la validità.
 
 Per le prestazioni di servizi l'operazione si considera effettuata **al pagamento** (art. 6 DPR 633/72), anche in regime forfettario. Ogni acconto incassato richiede quindi una fattura, che va emessa entro 12 giorni; la proforma non basta.
 
-Il default è `per_payment`. La modalità `final` resta selezionabile ma mostra un avviso. Va verificato con il commercialista **prima** della Fase 4.
+Il default è `per_payment`. La modalità `final` resta selezionabile. **Verificato con il commercialista (3/12/2026): resta una scelta per cliente, senza avvisi.**
 
 ### 3.5 Portale cliente → admin
 Upload, messaggi, approvazioni, accettazione legale e richieste GDPR passano da `notify()`, il canale unico definito nell'audit §4: notifica in-app + Telegram + email secondo le preferenze. Ogni notifica ha un link diretto all'elemento.

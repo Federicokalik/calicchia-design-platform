@@ -15,7 +15,7 @@ import { API_BASE } from '@/lib/api';
 const setupSchema = z.object({
   full_name: z.string().min(2, 'Inserisci il tuo nome'),
   email: z.string().email('Email non valida'),
-  password: z.string().min(8, 'Minimo 8 caratteri'),
+  password: z.string().min(12, 'Minimo 12 caratteri'),
   password_confirm: z.string(),
 }).refine((d) => d.password === d.password_confirm, {
   message: 'Le password non corrispondono',
@@ -66,8 +66,8 @@ export default function SetupPage() {
       const result = await res.json();
       if (!res.ok) throw new Error(result.error || 'Errore durante la registrazione');
 
-      toast.success('Account creato! Benvenuto.');
-      navigate('/');
+      toast.success('Account creato. Accedi con la password, poi aggiungi una passkey da Impostazioni → Sicurezza.');
+      navigate('/login', { replace: true });
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Errore');
     } finally {

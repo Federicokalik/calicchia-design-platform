@@ -3,8 +3,9 @@
  */
 
 import { sql } from '../db';
-import { executeWorkflow } from '../lib/workflow/engine';
+import { executeWorkflow, WORKFLOW_SCHEDULER_JOB } from '../lib/workflow/engine';
 import { captureException } from '../lib/bugsink';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'workflow-scheduler' });
@@ -27,11 +28,17 @@ export async function runWorkflowScheduler() {
 
     if (now - lastRun >= intervalMs) {
       log.info(`Executing: ${wf.name} (${wf.id})`);
+      // Non atteso: un workflow lungo non blocca gli altri. Il fallimento
+      // (reportJobProblem qui o nell'engine) arriva anche a run già chiuso e
+      // marca il run dello scheduler che lo ha lanciato (lib/jobs/report.ts).
       executeWorkflow(wf.id, { scheduled: true, triggered_at: new Date().toISOString() })
         .catch((err) => {
           log.error({ err }, `Error executing ${wf.name}`);
           captureException(err instanceof Error ? err : new Error(String(err)), {
             source: 'workflow-scheduler', workflow_id: wf.id, workflow_name: wf.name,
+          });
+          reportJobProblem(WORKFLOW_SCHEDULER_JOB, `Workflow "${wf.name}" non avviato: ${err instanceof Error ? err.message : String(err)}`, {
+            workflow_id: wf.id,
           });
         });
     }

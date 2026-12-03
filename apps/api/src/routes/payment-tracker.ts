@@ -116,66 +116,16 @@ function normalizePaymentMethod(value: unknown): string | null {
 }
 
 // POST /api/payment-tracker
-paymentTracker.post('/', async (c) => {
-  const {
-    customer_id, project_id, description, amount, status,
-    due_date, paid_date, paid_amount, notes, external_ref, payment_method,
-  } = await c.req.json();
-  if (!description || !amount) return c.json({ error: 'description e amount richiesti' }, 400);
-
-  const method = normalizePaymentMethod(payment_method);
-
-  const rows = await sql`
-    INSERT INTO payment_tracker (
-      customer_id, project_id, description, amount, status,
-      due_date, paid_date, paid_amount, notes, external_ref, payment_method
-    )
-    VALUES (
-      ${customer_id || null}, ${project_id || null}, ${description}, ${amount}, ${status || 'emessa'},
-      ${due_date || null},
-      ${paid_date || (status === 'pagata' ? sql`CURRENT_DATE` : null)},
-      ${paid_amount ?? (status === 'pagata' ? amount : 0)},
-      ${notes || null}, ${external_ref || null}, ${method}
-    )
-    RETURNING *
-  `;
-
-  return c.json({ payment: rows[0] }, 201);
+paymentTracker.post('/', (c) => {
+  return c.json({ error: 'Il tracker è sostituito dal registro degli incassi: registra l\'incasso da Incassi.' }, 410);
 });
 
 // PUT /api/payment-tracker/:id
-paymentTracker.put('/:id', async (c) => {
-  const { id } = c.req.param();
-  const body = await c.req.json();
-  const method = body.payment_method !== undefined
-    ? normalizePaymentMethod(body.payment_method)
-    : null;
-
-  const rows = await sql`
-    UPDATE payment_tracker SET
-      description   = COALESCE(${body.description || null}, description),
-      amount        = COALESCE(${body.amount || null}, amount),
-      status        = COALESCE(${body.status || null}, status),
-      due_date      = ${body.due_date !== undefined ? body.due_date : sql`due_date`},
-      paid_date     = ${body.paid_date !== undefined ? body.paid_date : sql`paid_date`},
-      paid_amount   = COALESCE(${body.paid_amount ?? null}, paid_amount),
-      notes         = ${body.notes !== undefined ? body.notes : sql`notes`},
-      external_ref  = ${body.external_ref !== undefined ? body.external_ref : sql`external_ref`},
-      payment_method = ${body.payment_method !== undefined ? method : sql`payment_method`},
-      customer_id   = COALESCE(${body.customer_id ?? null}, customer_id),
-      project_id    = COALESCE(${body.project_id ?? null}, project_id),
-      updated_at    = now()
-    WHERE id = ${id}
-    RETURNING *
-  `;
-
-  if (!rows.length) return c.json({ error: 'Pagamento non trovato' }, 404);
-  return c.json({ payment: rows[0] });
+paymentTracker.put('/:id', (c) => {
+  return c.json({ error: 'Il tracker è sostituito dal registro degli incassi: registra l\'incasso da Incassi.' }, 410);
 });
 
 // DELETE /api/payment-tracker/:id
-paymentTracker.delete('/:id', async (c) => {
-  const { id } = c.req.param();
-  await sql`DELETE FROM payment_tracker WHERE id = ${id}`;
-  return c.json({ success: true });
+paymentTracker.delete('/:id', (c) => {
+  return c.json({ error: 'Il tracker è sostituito dal registro degli incassi: registra l\'incasso da Incassi.' }, 410);
 });

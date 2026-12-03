@@ -20,7 +20,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
-import { apiFetch, API_BASE } from '@/lib/api';
+import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 
@@ -37,7 +37,8 @@ interface Signable {
   signer_phone: string | null;
   signature_method: SignatureMethod;
   status: SignableStatus;
-  sign_token: string;
+  /** Link pubblico di firma (l'API non espone più il token grezzo). */
+  sign_url: string | null;
   sent_at: string | null;
   viewed_at: string | null;
   signed_at: string | null;
@@ -283,10 +284,10 @@ export default function FirmePage() {
     }));
   };
 
-  const copyLink = (token: string) => {
-    const url = `${API_BASE.replace('/api', '')}/firma/${token}`;
+  const copyLink = (url: string | null) => {
+    if (!url) return;
     navigator.clipboard?.writeText(url);
-    setCopiedToken(token);
+    setCopiedToken(url);
     toast.success('Link copiato');
     setTimeout(() => setCopiedToken(null), 2000);
   };
@@ -366,7 +367,7 @@ export default function FirmePage() {
                   actions.push({
                     label: 'Copia link firma',
                     icon: Copy,
-                    onClick: () => copyLink(d.sign_token),
+                    onClick: () => copyLink(d.sign_url),
                   });
                 }
                 if (['draft', 'sent', 'viewed'].includes(d.status)) {
@@ -430,9 +431,9 @@ export default function FirmePage() {
                         <Button
                           size="sm"
                           variant="ghost"
-                          onClick={() => copyLink(d.sign_token)}
+                          onClick={() => copyLink(d.sign_url)}
                         >
-                          {copiedToken === d.sign_token ? (
+                          {copiedToken === d.sign_url ? (
                             <Check className="h-3 w-3 mr-1" />
                           ) : (
                             <Copy className="h-3 w-3 mr-1" />

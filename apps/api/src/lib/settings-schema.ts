@@ -58,6 +58,15 @@ const settingsSchemas = {
     inps_rate: z.number().min(0).max(1).default(0.2607),
     irpef_substitute_rate: z.number().min(0).max(1).default(0.05),
     forfettario_plafond_eur: z.number().nonnegative().default(85000),
+    // Imposta e contributi di anni senza incassi nel registro (dalla
+    // dichiarazione): base di saldo e acconti nella pagina Tasse (fase 3).
+    tax_history: z.record(
+      z.string().regex(/^\d{4}$/),
+      z.object({
+        imposta_sostitutiva_eur: z.number().nonnegative().optional(),
+        inps_eur: z.number().nonnegative().optional(),
+      }).strict(),
+    ).optional(),
   }).passthrough(),
 
   'billing.defaults': z.object({
@@ -65,6 +74,15 @@ const settingsSchemas = {
     default_tax_rate: z.number().min(0).max(100).default(22),
     default_currency: z.string().default('EUR'),
     default_notes: z.string().default(''),
+  }).passthrough(),
+
+  // Fatturazione elettronica (fase 4): formato del numero (continua quello di
+  // Desksite), modalità di pagamento di default, copia di cortesia via email.
+  'billing.einvoice': z.object({
+    number_template: z.string().trim().max(40).default('{n}'),
+    payment_method: z.string().regex(/^MP\d{2}$/).default('MP05'),
+    payment_due_days: z.number().int().min(0).max(365).default(0),
+    send_courtesy_email: z.boolean().default(true),
   }).passthrough(),
 
   'billing.bank_accounts': z.object({

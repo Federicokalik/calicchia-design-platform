@@ -3,7 +3,7 @@
  * routes/calendar/migration.ts nella F4R3-06 per usarla anche da
  * routes/calendar/admin.ts, che ha la route distruttiva POST /events/:id/split).
  *
- * Il cookie auth_token è SameSite=Lax, che non ferma le richieste da un
+ * Il cookie di sessione dell'admin (Better Auth) è SameSite=Lax, che non ferma le richieste da un
  * sottodominio dello stesso sito. Per POST, PATCH, PUT e DELETE: Fetch Metadata
  * (Sec-Fetch-Site same-origin o none, cioè l'admin o uno strumento), altrimenti
  * un'Origin presente deve essere fra quelle ammesse (CORS_ORIGINS più l'origine

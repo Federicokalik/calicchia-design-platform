@@ -16,7 +16,8 @@ export async function runDailyDigest() {
     sql`SELECT COUNT(*)::int AS c FROM project_tasks WHERE DATE(due_date) = ${today} AND status != 'done'`,
     sql`SELECT COUNT(*)::int AS c FROM leads WHERE DATE(created_at) = ${today}`,
     sql`SELECT COUNT(*)::int AS c FROM quotes_v2 WHERE status IN ('sent', 'viewed')`,
-    sql`SELECT COALESCE(SUM(amount), 0)::numeric AS t FROM payment_tracker WHERE status = 'emessa'`,
+    // Da incassare: residuo dei crediti aperti nel registro (fase 3).
+    sql`SELECT COALESCE(SUM(outstanding_cents), 0)::bigint / 100.0 AS t FROM receivable_balances WHERE status IN ('open', 'partial', 'overdue')`,
     sql`SELECT COUNT(*)::int AS c FROM leads WHERE status IN ('new','contacted','proposal','negotiation') AND updated_at < NOW() - INTERVAL '3 days'`,
   ]);
 

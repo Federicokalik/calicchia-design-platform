@@ -3,6 +3,48 @@ import { sql } from '../db';
 
 export const auditLogs = new Hono();
 
+/**
+ * I trigger di audit (012, 118) salvano in old_data/new_data la riga intera:
+ * con i clienti arrivano l'hash bcrypt del codice del portale e il
+ * search_vector, con i workflow il secret cifrato del webhook. L'API li
+ * maschera; la chiave resta, così il diff mostra comunque che il campo è cambiato.
+ */
+const SENSITIVE_AUDIT_KEYS = new Set([
+  'portal_access_code',
+  'portal_access_code_hash',
+  'search_vector',
+  'password_hash',
+  'mfa_secret',
+  'mfa_backup_codes',
+  'secret',
+  'webhook_secret',
+  'signature_token',
+  'sign_token',
+  'otp_code',
+  'otp_hash',
+  'token_hash',
+  'code_hash',
+  'key_hash',
+  'refresh_token_hash',
+  'previous_refresh_token_hash',
+  'password_enc',
+  'password_iv',
+  'password_tag',
+]);
+
+function redactAuditData(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactAuditData);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, child]) => [
+        key,
+        SENSITIVE_AUDIT_KEYS.has(key) && child !== null && child !== undefined ? '[redacted]' : redactAuditData(child),
+      ]),
+    );
+  }
+  return value;
+}
+
 auditLogs.get('/', async (c) => {
   const tableName = c.req.query('table_name');
   const action = c.req.query('action');
@@ -27,7 +69,12 @@ auditLogs.get('/', async (c) => {
   `;
 
   const count = logs[0]?._total_count ? parseInt(logs[0]._total_count as string) : 0;
-  const cleaned = logs.map((l) => ({ ...l, _total_count: undefined }));
+  const cleaned = logs.map((l) => ({
+    ...l,
+    old_data: redactAuditData(l.old_data),
+    new_data: redactAuditData(l.new_data),
+    _total_count: undefined,
+  }));
 
   return c.json({ logs: cleaned, count, limit, offset });
 });
