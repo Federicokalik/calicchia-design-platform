@@ -15,6 +15,8 @@ import {
   type FiscalColumn,
 } from '../lib/customers/fiscal';
 import { withoutCustomerInternals } from '../lib/customers/embed';
+import { PeopleError } from '../lib/people/service';
+import { primaryPersonId, revokeCustomerSessions, rotateIdentityCode, setIdentityCode } from '../lib/people/portal';
 import { fieldError, parseOr400 } from '../lib/validation';
 import { logger } from '../lib/logger';
 import { sendEmail } from '../lib/email';
@@ -31,7 +33,9 @@ export const customers = new Hono();
 function stripPortalSecrets(row: Record<string, unknown>): Record<string, unknown> {
   const { _total_count, ...rest } = row;
   const safe = withoutCustomerInternals(rest);
-  return { ...withFiscalInBillingAddress(safe), has_portal_access: Boolean(row.portal_access_code_hash), _total_count };
+  // Fase 5: accesso al portale = almeno una persona con un codice attivo.
+  const hasAccess = row.has_portal_identity !== undefined ? Boolean(row.has_portal_identity) : Boolean(row.portal_access_code_hash);
+  return { ...withFiscalInBillingAddress(safe), has_portal_access: hasAccess, _total_count };
 }
 
 const log = logger.child({ scope: 'customers' });
@@ -129,9 +133,10 @@ async function prepareCustomerUpdate(body: CustomerUpdate): Promise<Record<strin
   const next: Record<string, unknown> = { ...rest };
 
   if (tags !== undefined) next.tags = jsonb(tags);
+  // Fase 5: il codice scelto dall'admin va all'accesso del referente
+  // principale (portal_identities), dopo l'aggiornamento: vedi PUT.
   if (typeof portal_access_code === 'string' && portal_access_code.trim()) {
-    next.portal_access_code_hash = await bcrypt.hash(portal_access_code.trim(), 12);
-    next.portal_access_code_rotated_at = new Date().toISOString();
+    next.__portal_access_code = portal_access_code.trim();
   }
 
   return next;
@@ -158,34 +163,18 @@ function buildPortalAccessMessage(opts: { name: string | null; link: string; cod
   ].join('\n');
 }
 
-async function rotateCustomerPortalCode(id: string): Promise<{ id: string; code: string } | null> {
-  // 128-bit entropy (audit B-010): randomBytes(16) base64url-encoded gives
-  // ~22 chars vs the previous 4-byte hex (32-bit, brute-forceable with botnet).
-  // 'PRJ-' kept intentionally so existing onboarding emails don't break — the
-  // type-leak risk is acceptable trade-off.
-  const random = randomBytes(16).toString('base64url');
-  const code = 'PRJ-' + random;
-  const hash = await bcrypt.hash(code, 12);
-  // First 4 chars of the random part feed an indexed lookup (audit B-009 —
-  // findActorByCode used to bcrypt-scan every row; now filters by prefix first).
-  const prefix = random.slice(0, 4);
-
-  // Bump session_version atomically so any cookie still authenticating with the
-  // old code (typical scenario: code leaked, admin clicks "Rigenera") is
-  // invalidated by the portalAuth middleware on the next request. Without this
-  // the new code lived alongside the old session cookie until natural expiry
-  // (audit B-007).
-  const [customer] = await sql`
-    UPDATE customers
-    SET portal_access_code_hash = ${hash},
-        portal_access_code_prefix = ${prefix},
-        portal_access_code_rotated_at = NOW(),
-        session_version = session_version + 1
-    WHERE id = ${id}
-    RETURNING id
-  `;
-  if (!customer) return null;
-  return { id: customer.id as string, code };
+/**
+ * Nuovo codice del portale per una persona del cliente (default: il
+ * referente principale). Fase 5: un codice per persona (portal_identities);
+ * le sessioni aperte con il codice precedente di quella persona si chiudono.
+ */
+async function rotateCustomerPortalCode(id: string, personId?: string | null): Promise<{ id: string; code: string; person_id: string } | null> {
+  const [exists] = await sql`SELECT id FROM customers WHERE id = ${id}`;
+  if (!exists) return null;
+  const target = personId ?? (await primaryPersonId(id));
+  if (!target) throw new PeopleError('Il cliente non ha un referente: aggiungi una persona', 422);
+  const { code } = await rotateIdentityCode(id, target);
+  return { id, code, person_id: target };
 }
 
 customers.get('/', async (c) => {
@@ -203,6 +192,7 @@ customers.get('/', async (c) => {
     sql`
       SELECT c.*,
         COUNT(*) OVER() AS _total_count,
+        EXISTS (SELECT 1 FROM portal_identities pi WHERE pi.customer_id = c.id AND pi.access_code_hash IS NOT NULL AND pi.revoked_at IS NULL) AS has_portal_identity,
         COALESCE(
           json_agg(DISTINCT jsonb_build_object('id', s.id, 'name', s.name, 'status', s.status, 'amount', s.amount, 'next_billing_date', s.next_billing_date))
           FILTER (WHERE s.id IS NOT NULL), '[]'
@@ -240,6 +230,7 @@ customers.get('/:id', async (c) => {
 
   const rows = await sql`
     SELECT c.*,
+      EXISTS (SELECT 1 FROM portal_identities pi WHERE pi.customer_id = c.id AND pi.access_code_hash IS NOT NULL AND pi.revoked_at IS NULL) AS has_portal_identity,
       COALESCE(json_agg(DISTINCT to_jsonb(s.*)) FILTER (WHERE s.id IS NOT NULL), '[]') AS subscriptions,
       COALESCE(json_agg(DISTINCT to_jsonb(i.*)) FILTER (WHERE i.id IS NOT NULL), '[]') AS invoices,
       COALESCE(json_agg(DISTINCT to_jsonb(d.*)) FILTER (WHERE d.id IS NOT NULL), '[]') AS domains
@@ -325,7 +316,16 @@ customers.put('/:id', async (c) => {
       const merged = mergePatch(current.billing_address ?? {}, addressPatch ?? {}) as Record<string, unknown>;
       updates.billing_address = jsonb(dropLegacyKeys(merged, fiscalWritten));
     }
-    const [row] = await tx`UPDATE customers SET ${tx(updates)} WHERE id = ${id} RETURNING *`;
+    const portalCode = updates.__portal_access_code as string | undefined;
+    delete updates.__portal_access_code;
+    const [row] = Object.keys(updates).length
+      ? await tx`UPDATE customers SET ${tx(updates)} WHERE id = ${id} RETURNING *`
+      : await tx`SELECT * FROM customers WHERE id = ${id}`;
+    if (row && portalCode) {
+      const personId = await primaryPersonId(id, tx);
+      if (!personId) throw new PeopleError('Il cliente non ha un referente: aggiungi una persona', 422);
+      await setIdentityCode(id, personId, portalCode, tx);
+    }
     return row as Record<string, unknown>;
   });
   if (!customer) return c.json({ error: 'Cliente non trovato' }, 404);
@@ -519,60 +519,68 @@ customers.post('/:id/payment-link', async (c) => {
 
 customers.post('/:id/generate-portal-code', async (c) => {
   const id = c.req.param('id');
-  const customer = await rotateCustomerPortalCode(id);
-  if (!customer) return c.json({ error: 'Cliente non trovato' }, 404);
-  return c.json({ customer: { id: customer.id, portal_access_code: customer.code } });
+  const body = (await c.req.json().catch(() => ({}))) as { person_id?: string };
+  try {
+    const customer = await rotateCustomerPortalCode(id, body.person_id ?? null);
+    if (!customer) return c.json({ error: 'Cliente non trovato' }, 404);
+    return c.json({ customer: { id: customer.id, portal_access_code: customer.code, person_id: customer.person_id } });
+  } catch (err) {
+    if (err instanceof PeopleError) return c.json({ error: err.message }, err.status);
+    throw err;
+  }
 });
 
 customers.post('/:id/send-portal-access', async (c) => {
   const id = c.req.param('id');
-  const rows = await sql`
-    SELECT id, contact_name, company_name, email, phone
-    FROM customers
-    WHERE id = ${id}
-    LIMIT 1
-  ` as Array<{
-    id: string;
-    contact_name: string | null;
-    company_name: string | null;
-    email: string | null;
-    phone: string | null;
-  }>;
-  const current = rows[0];
-  if (!current) return c.json({ error: 'Cliente non trovato' }, 404);
-  if (!current.email && !current.phone) {
-    return c.json({ error: 'Il cliente non ha email o telefono per ricevere l\'accesso' }, 422);
+  const body = (await c.req.json().catch(() => ({}))) as { person_id?: string };
+  const [customer] = await sql`SELECT id, company_name FROM customers WHERE id = ${id}` as Array<{ id: string; company_name: string | null }>;
+  if (!customer) return c.json({ error: 'Cliente non trovato' }, 404);
+  // Fase 5: l'accesso è della persona (default: il referente principale).
+  const personId = body.person_id ?? (await primaryPersonId(id));
+  if (!personId) return c.json({ error: 'Il cliente non ha un referente: aggiungi una persona' }, 422);
+  const [person] = await sql`
+    SELECT p.full_name, p.email_norm AS email, p.phone FROM customer_people cp JOIN people p ON p.id = cp.person_id
+    WHERE cp.customer_id = ${id} AND cp.person_id = ${personId} AND p.anonymized_at IS NULL
+  ` as Array<{ full_name: string; email: string | null; phone: string | null }>;
+  if (!person) return c.json({ error: 'Persona non collegata al cliente' }, 404);
+  if (!person.email && !person.phone) {
+    return c.json({ error: 'La persona non ha email o telefono per ricevere l\'accesso' }, 422);
   }
 
-  const access = await rotateCustomerPortalCode(id);
+  let access: { id: string; code: string } | null;
+  try {
+    access = await rotateCustomerPortalCode(id, personId);
+  } catch (err) {
+    if (err instanceof PeopleError) return c.json({ error: err.message }, err.status);
+    throw err;
+  }
   if (!access) return c.json({ error: 'Cliente non trovato' }, 404);
 
   const link = `${portalBaseUrl()}/clienti/p/${encodeURIComponent(access.code)}`;
-  const name = current.contact_name || current.company_name;
+  const name = person.full_name || customer.company_name;
 
-  if (current.email) {
+  if (person.email) {
     const message = buildPortalAccessMessage({ name, link, code: access.code });
     const email = await sendEmail({
-      to: current.email,
+      to: person.email,
       subject: 'Accesso area clienti - Calicchia Design',
       html: message.replace(/\n/g, '<br />'),
       text: message,
       transport: 'critical',
     });
     if (!email.success) return c.json({ error: 'Invio email accesso portale fallito' }, 502);
-    return c.json({ channel: 'email', to: current.email, portal_access_code: access.code, link });
+    return c.json({ channel: 'email', to: person.email, portal_access_code: access.code, link, person_id: personId });
   }
 
-  const phone = current.phone;
-  if (!phone) return c.json({ error: 'Il cliente non ha telefono per ricevere l\'accesso' }, 422);
-  const policy = await canSendWhatsApp(phone, 'transactional', { customerId: current.id });
+  const phone = person.phone!;
+  const policy = await canSendWhatsApp(phone, 'transactional', { customerId: id });
   if (!policy.allowed) {
     return c.json({ error: 'Invio WhatsApp non consentito', reason: policy.reason }, 422);
   }
   const message = buildPortalAccessMessage({ name, link, code: access.code });
   const result = await sendWhatsAppText(phone, message);
   if (!result.success) return c.json({ error: 'Invio WhatsApp accesso portale fallito' }, 502);
-  return c.json({ channel: 'whatsapp', to: phone, portal_access_code: access.code, link });
+  return c.json({ channel: 'whatsapp', to: phone, portal_access_code: access.code, link, person_id: personId });
 });
 
 // ── Revoke all portal sessions for a customer ─────────────
@@ -580,13 +588,9 @@ customers.post('/:id/send-portal-access', async (c) => {
 // rejected by portalAuth middleware on next request. Forces re-login.
 customers.post('/:id/revoke-portal-sessions', async (c) => {
   const id = c.req.param('id');
-  const [row] = await sql`
-    UPDATE customers
-    SET session_version = session_version + 1
-    WHERE id = ${id}
-    RETURNING id, email, session_version
-  ` as Array<{ id: string; email: string; session_version: number }>;
-
+  // Fase 5: ogni persona del cliente (portal_identities) e i JWT di prima.
+  if (!(await revokeCustomerSessions(id))) return c.json({ error: 'Cliente non trovato' }, 404);
+  const [row] = await sql`SELECT id, email, session_version FROM customers WHERE id = ${id}` as Array<{ id: string; email: string; session_version: number }>;
   if (!row) return c.json({ error: 'Cliente non trovato' }, 404);
 
   // Best-effort audit

@@ -7,8 +7,10 @@
  * In produzione 3 lead su 4 avevano un cliente creato a parte e nessuno era
  * collegato.
  *
- * Ordine: cliente già collegato al lead → stessa email (senza distinzione di
- * maiuscole) → stesso telefono (ultime 10 cifre) → nuovo cliente. Un cliente
+ * Ordine: cliente già collegato al lead → cliente della persona del lead
+ * (fase 5: chi torna è già nelle anagrafiche) → stessa email (senza
+ * distinzione di maiuscole) → stesso telefono (ultime 10 cifre) → nuovo
+ * cliente. Un cliente
  * disattivato che torna viene riattivato; i suoi dati non vengono
  * sovrascritti con quelli del lead. Mai un cliente anonimizzato (GDPR).
  */
@@ -22,6 +24,8 @@ export interface LeadForConversion {
   phone: string | null;
   company: string | null;
   converted_customer_id: string | null;
+  person_id?: string | null;
+  customer_id?: string | null;
 }
 
 export interface ResolvedCustomer {
@@ -47,7 +51,20 @@ export async function findOrCreateCustomerForLead(tx: Tx, lead: LeadForConversio
   const digits = phoneDigits(lead.phone);
   let existing: (Record<string, unknown> & { id: string }) | undefined;
 
-  if (email) {
+  // Cliente che torna: la trattativa lo sa già (customer_id dalla persona).
+  if (lead.customer_id) {
+    [existing] = await tx`SELECT * FROM customers WHERE id = ${lead.customer_id} AND anonymized_at IS NULL LIMIT 1`;
+  }
+  if (!existing && lead.person_id) {
+    [existing] = await tx`
+      SELECT c.* FROM customer_people cp JOIN customers c ON c.id = cp.customer_id
+      WHERE cp.person_id = ${lead.person_id} AND c.anonymized_at IS NULL
+      ORDER BY cp.is_primary DESC, (c.status = 'active') DESC, c.created_at ASC
+      LIMIT 1
+    `;
+  }
+
+  if (!existing && email) {
     [existing] = await tx`
       SELECT * FROM customers
       WHERE lower(email) = ${email} AND anonymized_at IS NULL
@@ -74,6 +91,7 @@ export async function findOrCreateCustomerForLead(tx: Tx, lead: LeadForConversio
       WHERE id = ${existing.id}
       RETURNING *
     `;
+    await linkLeadPerson(tx, lead, reactivated.id);
     return { customer: reactivated, created: false };
   }
 
@@ -82,5 +100,31 @@ export async function findOrCreateCustomerForLead(tx: Tx, lead: LeadForConversio
     VALUES (${lead.name || lead.company || 'Cliente'}, ${email || null}, ${lead.phone}, ${lead.company}, ${lead.id}, 'active')
     RETURNING *
   `;
+  await linkLeadPerson(tx, lead, created.id);
   return { customer: created, created: true };
+}
+
+/**
+ * La persona del lead diventa una persona del cliente (se non lo era: es.
+ * cliente trovato per telefono con un altro referente) e la sua
+ * conversazione WhatsApp e la sua posta passano al cliente.
+ */
+async function linkLeadPerson(tx: Tx, lead: LeadForConversion, customerId: string): Promise<void> {
+  if (lead.person_id) {
+    await tx`
+      INSERT INTO customer_people (customer_id, person_id, roles)
+      VALUES (${customerId}, ${lead.person_id}, ARRAY['project'])
+      ON CONFLICT (customer_id, person_id) DO NOTHING
+    `;
+  }
+  await tx`
+    UPDATE whatsapp_conversations SET customer_id = ${customerId}, updated_at = now()
+    WHERE customer_id IS NULL AND (lead_id = ${lead.id} ${lead.person_id ? tx`OR person_id = ${lead.person_id}` : tx``})
+  `;
+  await tx`
+    INSERT INTO email_links (message_id, entity_type, entity_id, auto)
+    SELECT el.message_id, 'cliente', ${customerId}, true FROM email_links el
+    WHERE el.entity_type = 'lead' AND el.entity_id = ${lead.id}
+      AND NOT EXISTS (SELECT 1 FROM email_links x WHERE x.message_id = el.message_id AND x.entity_type = 'cliente' AND x.entity_id = ${customerId})
+  `;
 }

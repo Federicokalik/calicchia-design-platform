@@ -1,6 +1,11 @@
 /**
  * Match incoming email addresses to CRM entities (customers, leads, collaborators)
  * and create email_links rows automatically.
+ *
+ * Fase 5: il confronto passa dalle persone (people.email_norm), quindi un
+ * messaggio di una persona qualsiasi del cliente (amministrazione,
+ * referente di progetto) si collega al cliente, non solo quello dell'email
+ * principale; per i lead contano le trattative aperte della persona.
  */
 import { sql } from '../../db';
 
@@ -23,9 +28,14 @@ export async function autoLinkMessage(
   const emails = Array.from(candidates);
   let linksCreated = 0;
 
-  // Clienti
+  // Clienti: email principale o persona del cliente (qualunque ruolo).
   const customers = await sql`
-    SELECT id FROM customers WHERE LOWER(email) = ANY(${emails})
+    SELECT id FROM customers WHERE LOWER(email) = ANY(${emails}) AND anonymized_at IS NULL
+    UNION
+    SELECT cp.customer_id FROM customer_people cp
+    JOIN people p ON p.id = cp.person_id
+    JOIN customers c ON c.id = cp.customer_id
+    WHERE p.email_norm = ANY(${emails}) AND c.anonymized_at IS NULL
   `;
   for (const row of customers) {
     await sql`
@@ -36,9 +46,12 @@ export async function autoLinkMessage(
     linksCreated++;
   }
 
-  // Lead
+  // Lead: quelli con l'email e le trattative aperte della persona.
   const leads = await sql`
-    SELECT id FROM leads WHERE LOWER(email) = ANY(${emails})
+    SELECT id FROM leads WHERE LOWER(email) = ANY(${emails}) AND anonymized_at IS NULL
+    UNION
+    SELECT l.id FROM leads l JOIN people p ON p.id = l.person_id
+    WHERE p.email_norm = ANY(${emails}) AND l.status NOT IN ('won', 'lost') AND l.anonymized_at IS NULL
   `;
   for (const row of leads) {
     await sql`

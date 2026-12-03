@@ -48,7 +48,16 @@ export function customerEmbedJson() {
 }
 
 /** Colonne interne del cliente che non devono mai uscire dall'API. */
-const CUSTOMER_INTERNAL_KEYS = ['portal_access_code', 'portal_access_code_hash', 'search_vector'] as const;
+// Fase 5: anche prefisso del codice e versione di sessione (prima uscivano in
+// GET /api/customers, nell'export e nel gateway MCP).
+const CUSTOMER_INTERNAL_KEYS = [
+  'portal_access_code',
+  'portal_access_code_hash',
+  'portal_access_code_prefix',
+  'session_version',
+  'search_vector',
+  'has_portal_identity',
+] as const;
 
 /** Rimuove le colonne interne da una riga `customers` letta con `c.*`. */
 export function withoutCustomerInternals<T extends Record<string, unknown>>(row: T): Omit<T, (typeof CUSTOMER_INTERNAL_KEYS)[number]> {

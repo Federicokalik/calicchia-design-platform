@@ -75,7 +75,7 @@ exportRoutes.get('/collaborators', async (c) => {
   // Come i clienti: l'hash bcrypt del codice del portale non esce dall'API.
   if (format === 'json') return c.json({ collaborators: collaborators.map(({ portal_access_code_hash: _h, ...row }) => row) });
 
-  const headers = ['id', 'contact_name', 'email', 'company_name', 'phone', 'status', 'total_revenue', 'created_at'];
+  const headers = ['id', 'name', 'email', 'company', 'phone', 'type', 'specialization', 'status', 'created_at'];
   return new Response(toCsv(collaborators as Record<string, unknown>[], headers), {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="collaborators-${Date.now()}.csv"` },
   });

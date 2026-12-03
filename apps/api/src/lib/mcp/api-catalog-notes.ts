@@ -29,7 +29,7 @@ export const DOMAIN_NOTES: Readonly<Record<string, string>> = {
   '/api/project-comments': 'Commenti sui progetti.',
   '/api/deliverables': 'Deliverable consegnati ai clienti.',
   '/api/my-work': 'Vista "il mio lavoro": task e scadenze aggregate.',
-  '/api/collaborators': 'Collaboratori esterni (v1): pagamenti e sync Stripe.',
+  '/api/collaborators': 'Dismessa (410): usa /api/collaborators-v2.',
   '/api/collaborators-v2': 'Collaboratori (v2): CRUD e invio accesso portale.',
   '/api/portal-admin': 'Gestione portale clienti: messaggi al cliente, report, richiesta materiali, timeline, traduzioni.',
   '/api/websites': 'Siti web gestiti per i clienti.',
