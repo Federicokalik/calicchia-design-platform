@@ -28,52 +28,81 @@ export function periodFromQuery(q: string | undefined | null): Period {
 
 // ─── Overview (single-period KPIs) ───────────────────────────────────────────
 
-export async function fetchOverview(period: Period, websiteId: string) {
+export type OverviewKpis = {
+  pageviews: number;
+  visitors: number;
+  sessions: number;
+  bounce_rate: number;
+  avg_duration_ms: number;
+  page_loads: number;
+};
+
+/**
+ * KPI della panoramica. Visitatori, sessioni, bounce e durata si calcolano
+ * sulla stessa popolazione delle pageview: le visite (visit_id) con almeno una
+ * pageview, cioè browser con consenso analytics.
+ *
+ * Prima visitatori e sessioni contavano gli id di qualunque evento, compresi
+ * i web vital inviati senza consenso: 430 visitatori e 476 sessioni contro 53
+ * pageview, bounce al 98% (le visite senza pageview contavano come rimbalzi)
+ * e durata sempre 0 (somma di duration_ms, che nessun client invia).
+ *
+ * - visitors: session_id distinti (identità mensile) con almeno una pageview.
+ * - sessions: visit_id distinti (identità oraria) con almeno una pageview.
+ * - bounce_rate: % di sessioni con una sola pageview.
+ * - avg_duration_ms: media per sessione dell'intervallo tra il primo e
+ *   l'ultimo evento della visita (pageview, eventi, web vital con consenso),
+ *   o la somma di duration_ms se un client la invia ed è maggiore.
+ * - page_loads: caricamenti di pagina anonimi, uno per TTFB (web vital
+ *   inviato a ogni caricamento completo anche senza consenso). Misura il
+ *   traffico che le pageview non vedono, senza identità.
+ *
+ * `offset` sposta la finestra indietro (periodo precedente per il confronto).
+ */
+export async function fetchOverview(period: Period, websiteId: string, offset?: Period): Promise<OverviewKpis> {
+  const windowEnd = offset ? sql`NOW() - CAST(${offset} AS INTERVAL)` : sql`NOW()`;
+
   const [row] = await sql`
     WITH base AS (
       SELECT
         session_id,
         visit_id,
         event_type,
+        event_name,
         duration_ms,
         created_at
       FROM analytics
       WHERE website_id = ${websiteId}
-        AND created_at >= NOW() - CAST(${period} AS INTERVAL)
+        AND created_at >= ${windowEnd} - CAST(${period} AS INTERVAL)
+        AND created_at < ${windowEnd}
     ),
     visits AS (
       SELECT
         visit_id,
         COUNT(*) FILTER (WHERE event_type = 'pageview') AS pv_in_visit,
-        SUM(duration_ms) AS dur_ms
+        GREATEST(
+          COALESCE(SUM(duration_ms), 0),
+          EXTRACT(EPOCH FROM (MAX(created_at) - MIN(created_at))) * 1000
+        ) AS dur_ms
       FROM base
       WHERE visit_id IS NOT NULL
       GROUP BY visit_id
+      HAVING COUNT(*) FILTER (WHERE event_type = 'pageview') > 0
     )
     SELECT
       (SELECT COUNT(*) FROM base WHERE event_type = 'pageview')::int AS pageviews,
-      (SELECT COUNT(DISTINCT session_id) FROM base WHERE session_id IS NOT NULL)::int AS visitors,
+      (SELECT COUNT(DISTINCT session_id) FROM base
+        WHERE event_type = 'pageview' AND session_id IS NOT NULL)::int AS visitors,
       (SELECT COUNT(*) FROM visits)::int AS sessions,
       COALESCE(
-        ROUND(
-          100.0 * (SELECT COUNT(*) FROM visits WHERE pv_in_visit <= 1)
-          / NULLIF((SELECT COUNT(*) FROM visits), 0),
-          1
-        ),
+        ROUND(100.0 * COUNT(*) FILTER (WHERE pv_in_visit = 1) / NULLIF(COUNT(*), 0), 1),
         0
       )::float AS bounce_rate,
-      COALESCE(
-        ROUND(AVG(dur_ms) FILTER (WHERE dur_ms > 0)),
-        0
-      )::int AS avg_duration_ms
+      COALESCE(ROUND(AVG(dur_ms)), 0)::int AS avg_duration_ms,
+      (SELECT COUNT(*) FROM base
+        WHERE event_type = 'web_vital' AND event_name = 'TTFB')::int AS page_loads
     FROM visits
-  ` as Array<{
-    pageviews: number;
-    visitors: number;
-    sessions: number;
-    bounce_rate: number;
-    avg_duration_ms: number;
-  }>;
+  ` as OverviewKpis[];
 
   return row || {
     pageviews: 0,
@@ -81,6 +110,7 @@ export async function fetchOverview(period: Period, websiteId: string) {
     sessions: 0,
     bounce_rate: 0,
     avg_duration_ms: 0,
+    page_loads: 0,
   };
 }
 
@@ -102,13 +132,14 @@ export async function fetchTimeseries(
   const shift = offsetInterval ? sql`+ CAST(${offsetInterval} AS INTERVAL)` : sql``;
   const windowEnd = offsetInterval ? sql`NOW() - CAST(${offsetInterval} AS INTERVAL)` : sql`NOW()`;
 
-  // Build the metric expression
+  // Build the metric expression. Visitatori e sessioni sulle pageview, come la
+  // panoramica (fetchOverview): i web vital senza consenso non sono visite.
   const metricExpr =
     metric === 'pageviews'
       ? sql`COUNT(*) FILTER (WHERE event_type = 'pageview')::int`
       : metric === 'visitors'
-        ? sql`COUNT(DISTINCT session_id)::int`
-        : sql`COUNT(DISTINCT visit_id)::int`;
+        ? sql`COUNT(DISTINCT session_id) FILTER (WHERE event_type = 'pageview')::int`
+        : sql`COUNT(DISTINCT visit_id) FILTER (WHERE event_type = 'pageview')::int`;
 
   return await sql`
     SELECT

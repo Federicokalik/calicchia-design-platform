@@ -990,13 +990,36 @@ export const tools: ToolDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        lead_name: { type: 'string', description: 'Nome del lead da cercare' },
+        lead_id: { type: 'string', description: 'Id del lead (preferibile: evita ambiguità)' },
+        lead_name: { type: 'string', description: 'Nome del lead da cercare, se non hai l\'id' },
         status: { type: 'string', enum: ['new', 'contacted', 'proposal', 'negotiation', 'won', 'lost'] },
       },
-      required: ['lead_name', 'status'],
+      required: ['status'],
     },
+    // Prima: UPDATE ... WHERE name ILIKE '%x%' cambiava TUTTI i lead con un
+    // nome simile e ne riportava uno solo. Ora si aggiorna un lead solo:
+    // per id, oppure per nome se la corrispondenza è unica (o esatta).
     execute: async (args) => {
-      const rows = await sql`UPDATE leads SET status = ${args.status as string}, updated_at = now() WHERE name ILIKE ${'%' + (args.lead_name as string) + '%'} RETURNING id, name, status`;
+      const status = args.status as string;
+      let leadId = typeof args.lead_id === 'string' && args.lead_id ? args.lead_id : null;
+      if (!leadId) {
+        const name = typeof args.lead_name === 'string' ? args.lead_name.trim() : '';
+        if (!name) return JSON.stringify({ error: 'Indica lead_id oppure lead_name' });
+        const matches = await sql`
+          SELECT id, name, company, status FROM leads
+          WHERE name ILIKE ${'%' + name + '%'} AND anonymized_at IS NULL
+          ORDER BY updated_at DESC
+          LIMIT 10
+        ` as Array<{ id: string; name: string; company: string | null; status: string }>;
+        if (!matches.length) return JSON.stringify({ error: 'Lead non trovato' });
+        const exact = matches.filter((m) => m.name.trim().toLowerCase() === name.toLowerCase());
+        const pick = matches.length === 1 ? matches : exact.length === 1 ? exact : [];
+        if (!pick.length) {
+          return JSON.stringify({ error: 'Più lead corrispondono al nome: ripeti con lead_id', candidates: matches });
+        }
+        leadId = pick[0].id;
+      }
+      const rows = await sql`UPDATE leads SET status = ${status}, updated_at = now() WHERE id = ${leadId} RETURNING id, name, status`;
       if (!rows.length) return JSON.stringify({ error: 'Lead non trovato' });
       return JSON.stringify({ updated: rows[0] });
     },

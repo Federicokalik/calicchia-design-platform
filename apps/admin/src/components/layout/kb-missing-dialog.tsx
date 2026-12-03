@@ -37,9 +37,9 @@ interface KbStatusResponse {
 export function KbMissingDialog() {
   const location = useLocation();
   const navigate = useNavigate();
-  const onSettings =
-    location.pathname.startsWith('/impostazioni') ||
-    location.pathname.startsWith('/settings');
+  // Solo nei preventivi (unica funzione che usa la KB): prima il dialog si
+  // apriva da solo all'ingresso in dashboard, sopra il banner con lo stesso avviso.
+  const onSettings = !/^\/(preventivi|quotes)(\/|$)/.test(location.pathname);
 
   const { data } = useQuery<KbStatusResponse>({
     queryKey: ['kb-status'],
@@ -78,7 +78,7 @@ export function KbMissingDialog() {
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-amber-600" />
+            <AlertTriangle className="h-5 w-5 text-status-warning" />
             Knowledge base AI incompleta
           </DialogTitle>
           <DialogDescription>
@@ -89,7 +89,7 @@ export function KbMissingDialog() {
         <ul className="mt-2 space-y-1 text-sm font-mono text-muted-foreground">
           {missing.map((name) => (
             <li key={name} className="flex items-center gap-2">
-              <span className="inline-block h-1.5 w-1.5 rounded-full bg-amber-500" />
+              <span className="inline-block h-1.5 w-1.5 rounded-full bg-status-warning" />
               {name}
             </li>
           ))}

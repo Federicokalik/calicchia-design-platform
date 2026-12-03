@@ -31,7 +31,7 @@ export function CopyLinkButton({ url }: CopyLinkButtonProps = {}) {
           onClick={handleCopy}
           aria-label="Copia link alla pagina"
         >
-          {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <LinkIcon className="h-4 w-4" />}
+          {copied ? <Check className="h-4 w-4 text-status-success" /> : <LinkIcon className="h-4 w-4" />}
         </Button>
       </TooltipTrigger>
       <TooltipContent side="bottom" sideOffset={4}>

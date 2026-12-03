@@ -58,7 +58,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
       {/* Mobile backdrop — sits between content (no z) and sidebar (z-50). */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/50 lg:hidden z-[var(--z-sidebar-backdrop)]"
+          className="fixed inset-0 bg-[var(--scrim)] lg:hidden z-[var(--z-sidebar-backdrop)]"
           onClick={onCloseMobile}
           aria-hidden="true"
         />
@@ -76,13 +76,19 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
       >
         {/* Header */}
         <div className={cn(
-          'flex items-center border-b border-foreground/5',
-          collapsed ? 'h-12 justify-center px-1' : 'h-14 justify-between px-3'
+          'flex items-center border-b border-border',
+          collapsed ? 'h-12 justify-center px-1' : 'h-16 justify-between pl-4 pr-2'
         )}>
           {!collapsed && (
             <>
-              <Logo className="h-7 text-foreground" />
-              <Button variant="ghost" size="icon" className="hidden lg:flex h-7 w-7" onClick={onToggle}>
+              {/* Logo sopra l'eyebrow, come nell'header di PortalShell */}
+              <div className="flex flex-col items-start gap-1.5">
+                <Logo className="h-7 w-auto text-foreground" />
+                <span className="text-[11px] font-medium uppercase leading-none tracking-[0.18em] text-muted-foreground">
+                  Admin
+                </span>
+              </div>
+              <Button variant="ghost" size="icon" className="hidden lg:flex h-7 w-7" onClick={onToggle} aria-label="Comprimi menu">
                 <ChevronsLeft className="h-4 w-4" />
               </Button>
               {/* Mobile close: full 44px target for the drawer dismiss. */}
@@ -101,7 +107,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
             <button
               onClick={onToggle}
               aria-label="Espandi menu"
-              className="flex h-8 w-8 items-center justify-center rounded-md hover:bg-foreground/5 transition-colors"
+              className="flex h-8 w-8 items-center justify-center rounded-sm hover:bg-muted transition-colors"
             >
               <Logo collapsed className="h-5" />
             </button>
@@ -114,11 +120,11 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
         </div>
 
         {/* User section */}
-        <div className={cn('border-t border-foreground/5', collapsed ? 'py-1.5 flex flex-col items-center' : 'p-3')}>
+        <div className={cn('border-t border-border', collapsed ? 'py-1.5 flex flex-col items-center' : 'p-3')}>
           {!collapsed ? (
             <div className="space-y-2">
               <div className="flex items-center gap-3">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-medium">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-sm bg-primary/15 text-foreground text-xs font-medium">
                   {user?.email?.[0].toUpperCase() || 'A'}
                 </div>
                 <div className="flex-1 truncate">
@@ -129,9 +135,9 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
                 onClick={aiPanel.toggle}
                 aria-pressed={aiPanel.open}
                 className={cn(
-                  'flex w-full items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs transition-colors',
+                  'flex w-full items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-xs transition-colors',
                   aiPanel.open
-                    ? 'bg-primary/15 text-primary'
+                    ? 'bg-primary/15 text-foreground'
                     : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                 )}
               >
@@ -143,14 +149,14 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
                   href={SITE_URL}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                 >
                   <ExternalLink className="h-3 w-3" />
                   {t('app.site')}
                 </a>
                 <button
                   onClick={handleSignOut}
-                  className="flex flex-1 items-center justify-center gap-1.5 rounded-md px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
+                  className="flex flex-1 items-center justify-center gap-1.5 rounded-sm px-2 py-1.5 text-xs text-destructive hover:bg-destructive/10 transition-colors"
                 >
                   <LogOut className="h-3 w-3" />
                   {t('app.signOut')}
@@ -166,8 +172,8 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
                     aria-pressed={aiPanel.open}
                     aria-label={t('ai.assistant')}
                     className={cn(
-                      'flex h-6 w-6 items-center justify-center rounded transition-colors',
-                      aiPanel.open ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                      'flex h-6 w-6 items-center justify-center rounded-sm transition-colors',
+                      aiPanel.open ? 'bg-primary/15 text-foreground' : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     )}
                   >
                     <Sparkles className="h-3 w-3" />
@@ -177,7 +183,7 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
               </Tooltip>
               <Tooltip delayDuration={0}>
                 <TooltipTrigger asChild>
-                  <div className="flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-[9px] font-medium cursor-default">
+                  <div className="flex h-6 w-6 items-center justify-center rounded-sm bg-primary/15 text-foreground text-[10px] font-medium cursor-default">
                     {user?.email?.[0].toUpperCase() || 'A'}
                   </div>
                 </TooltipTrigger>
@@ -187,7 +193,8 @@ export function Sidebar({ collapsed, onToggle, mobileOpen, onCloseMobile }: Side
                 <TooltipTrigger asChild>
                   <button
                     onClick={handleSignOut}
-                    className="flex h-5 w-5 items-center justify-center rounded text-destructive hover:bg-destructive/10 transition-colors"
+                    aria-label={t('app.signOut')}
+                    className="flex h-5 w-5 items-center justify-center rounded-sm text-destructive hover:bg-destructive/10 transition-colors"
                   >
                     <LogOut className="h-2.5 w-2.5" />
                   </button>

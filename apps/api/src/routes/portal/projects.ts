@@ -66,7 +66,7 @@ projectsRoutes.get('/', portalAuth, async (c) => {
        WHERE pd.project_id = cp.id AND pd.status = 'client_review') AS pending_deliverables,
       (SELECT COUNT(*) FROM project_comments pc
        WHERE pc.project_id = cp.id AND pc.is_read = false
-       AND pc.customer_id IS NULL AND pc.is_internal = false) AS unread_messages
+       AND pc.customer_id IS NULL AND pc.is_internal = false AND pc.task_id IS NULL) AS unread_messages
     FROM client_projects cp
     JOIN customers cu ON cu.id = cp.customer_id
     WHERE ${accessFilter}

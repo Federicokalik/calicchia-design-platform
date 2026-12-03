@@ -30,6 +30,7 @@ import {
   GenerateFromMarkdownInputSchema,
 } from '../lib/quotes/generate';
 import { sendQuote } from '../lib/quotes/send';
+import { redactQuoteForDetail, redactQuoteForList } from '../lib/quotes/redact';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'quotes-v2' });
@@ -64,7 +65,7 @@ quotesV2.get('/', async (c) => {
     totalValue: rows.reduce((sum, r) => sum + parseFloat(r.total || '0'), 0),
   };
 
-  return c.json({ quotes: rows, stats });
+  return c.json({ quotes: rows.map((r) => redactQuoteForList(r)), stats });
 });
 
 // GET /api/quotes-v2/:id — single quote
@@ -87,7 +88,7 @@ quotesV2.get('/:id', async (c) => {
     SELECT * FROM signature_audit_log WHERE quote_id = ${id} ORDER BY created_at ASC
   `;
 
-  return c.json({ quote: rows[0], audit });
+  return c.json({ quote: redactQuoteForDetail(rows[0]), audit });
 });
 
 // POST /api/quotes-v2/generate — AI-assisted quote generation

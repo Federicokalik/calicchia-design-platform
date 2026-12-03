@@ -39,6 +39,11 @@ const SUITES: Record<string, string> = {
   // Tool "Palette di settore": route /api/palette, brand_palette sul lead e
   // sequenza email (fetch sostituito, nessuna rete).
   palette: 'test/palette/**/*.test.ts',
+  // Fase 0 del refactoring: dati riservati nelle risposte, campi scrivibili,
+  // portale (commenti interni, stato del cliente, sessioni dopo l'erase GDPR).
+  security: 'test/security/**/*.test.ts',
+  // Analytics del sito: identità degli hit di /api/track e KPI della panoramica.
+  analytics: 'test/analytics/**/*.test.ts',
 };
 
 /** Opzioni di node --test che accettano il valore come argomento separato. */

@@ -458,7 +458,9 @@ export async function getFiles(): Promise<PortalFile[]> {
 
 export async function uploadFile(formData: FormData): Promise<{ id: string; key: string; url: string }> {
   const file = formData.get('file');
-  const projectId = String(formData.get('projectId') ?? '').trim();
+  const rawProjectId = String(formData.get('projectId') ?? '').trim();
+  // "Nessun progetto specifico" è una scelta esplicita del cliente (UploadZone).
+  const projectId = rawProjectId === '__general' ? '' : rawProjectId;
 
   if (!(file instanceof File)) {
     throw new Error('Seleziona un file da caricare.');

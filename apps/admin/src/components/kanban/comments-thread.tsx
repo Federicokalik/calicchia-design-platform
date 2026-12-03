@@ -12,12 +12,14 @@ interface CommentsThreadProps {
 
 export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: CommentsThreadProps) {
   const [content, setContent] = useState('');
-  const [isInternal, setIsInternal] = useState(false);
 
+  // I commenti ai task sono note di lavoro: il portale non li mostra mai
+  // (portal/messages.ts esclude task_id). Si salvano sempre come interni, così
+  // restano privati anche se un giorno cambiasse la query del portale.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!content.trim()) return;
-    onAdd(content.trim(), isInternal);
+    onAdd(content.trim(), true);
     setContent('');
   };
 
@@ -81,16 +83,10 @@ export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: Com
           rows={3}
         />
         <div className="flex items-center justify-between">
-          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
-            <input
-              type="checkbox"
-              checked={isInternal}
-              onChange={(e) => setIsInternal(e.target.checked)}
-              className="rounded"
-            />
+          <p className="flex items-center gap-2 text-xs text-muted-foreground">
             <Lock className="h-3 w-3" />
-            Nota interna (non visibile al cliente)
-          </label>
+            Visibile solo a te. Per scrivere al cliente usa la tab Messaggi del progetto.
+          </p>
           <Button type="submit" size="sm" disabled={!content.trim()}>
             <Send className="h-4 w-4 mr-1" />
             Invia

@@ -76,7 +76,7 @@ import { getEventType } from '../availability';
 import { indexBlockingOccurrences, type BlockingOccurrence } from '../busy';
 import { CalendarUnavailableError } from '../errors';
 import { INDEX_LIMITS } from '../index-model';
-import { resolveLocationForBooking } from '../meeting-url';
+import { hasLocationOverride, resolveLocationForBooking } from '../meeting-url';
 import type { Booking, BookingStatus } from '../types';
 import { objectPath, type RadicaleClient } from './client';
 import { isRadicaleError } from './errors';
@@ -256,6 +256,28 @@ export function minimizationRewrite(body: string, wanted: CoreProjectionContent,
   return serializeObject(obj, { prodid: 'preserve', timezones: 'preserve' });
 }
 
+/**
+ * Luogo scelto per la singola prenotazione (update_booking_location, es. link
+ * MEGA) su una proiezione già scritta: riallinea solo LOCATION e URL, se
+ * diversi da quelli voluti, e restituisce il testo da scrivere con If-Match.
+ * null se coincidono, se la risorsa è minimizzata (lì decide
+ * minimizationRewrite) o se il testo non si legge. Gli altri campi non si
+ * toccano: le modifiche fatte dall'API restano.
+ */
+export function locationOverrideRewrite(body: string, wanted: CoreProjectionContent, now: Date): string | null {
+  if (wanted.minimized || projectionResourceMinimized(body) !== false) return null;
+  const parsed = parseCalendarObject(body);
+  if (!parsed.ok || !parsed.value.master) return null;
+  const obj = parsed.value;
+  const ops: PatchOp[] = [
+    { op: 'set', field: 'location', value: wanted.location },
+    { op: 'set', field: 'url', value: wanted.url },
+  ];
+  const res = applyComponentOps(obj.master as NonNullable<typeof obj.master>, ops, { tz: 'UTC', now, timezones: obj.timezones });
+  if (res.changed.length === 0) return null;
+  return serializeObject(obj, { prodid: 'preserve', timezones: 'preserve' });
+}
+
 // ─── Scrittura su Radicale ───────────────────────────────
 
 export type BookingProjectionAction = 'created' | 'exists' | 'rewritten' | 'deleted' | 'absent' | 'skipped';
@@ -365,7 +387,8 @@ export async function syncBookingProjection(
     if (desired && booking && content !== null && wanted !== null) {
       if (existing) {
         warnOnDrift(booking, existing.body, collection.id, href);
-        const rewrite = minimizationRewrite(existing.body, wanted, now);
+        const rewrite = minimizationRewrite(existing.body, wanted, now)
+          ?? (hasLocationOverride(booking) ? locationOverrideRewrite(existing.body, wanted, now) : null);
         if (rewrite === null) {
           if (projectionResourceMinimized(existing.body) === null) {
             log.warn({ calendarId: collection.id, href }, 'proiezione esistente non leggibile: non viene riscritta');

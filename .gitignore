@@ -250,3 +250,6 @@ __pycache__/
 
 # Stato runtime della knowledge base AI (scritto da kb-bootstrap all'avvio)
 apps/api/src/lib/agent/.kb-metadata.json
+
+# Esplorazione automatica dell'admin (e2e/crawl)
+crawl-results/

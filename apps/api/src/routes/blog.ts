@@ -129,13 +129,19 @@ blog.get('/posts', async (c) => {
   `;
 
   const count = posts[0]?._total_count ? parseInt(posts[0]._total_count as string) : 0;
-  return c.json({ posts: posts.map((p) => ({ ...p, _total_count: undefined })), count });
+  // L'elenco non porta il testo completo (fino a 50 KB per articolo) né il
+  // search_vector interno: il contenuto si legge dal dettaglio.
+  return c.json({
+    posts: posts.map(({ content: _content, search_vector: _sv, _total_count: _tc, ...p }) => p),
+    count,
+  });
 });
 
 blog.get('/posts/:id', async (c) => {
   const [post] = await sql`SELECT * FROM blog_posts WHERE id = ${c.req.param('id')}`;
   if (!post) return c.json({ error: 'Post non trovato' }, 404);
-  return c.json({ post });
+  const { search_vector: _sv, ...safePost } = post;
+  return c.json({ post: safePost });
 });
 
 blog.post('/posts', async (c) => {

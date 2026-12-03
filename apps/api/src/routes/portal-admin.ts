@@ -212,11 +212,16 @@ portalAdmin.post('/request-material/:projectId', async (c) => {
         projectName: project.name as string,
         title: title || 'Materiale richiesto',
         description: description ?? null,
-        uploadUrl: `${portalUrl}/clienti/upload`,
+        // Il progetto nel link preseleziona il form: senza, il file finiva
+        // nell'archivio generale e non compariva nella scheda del progetto.
+        uploadUrl: `${portalUrl}/clienti/upload?project=${encodeURIComponent(projectId)}`,
       });
       await sendEmail({ to: project.email as string, subject, html, text });
     }
-  } catch { /* non-blocking */ }
+  } catch (err) {
+    // Non blocca la richiesta (l'evento in timeline c'è), ma deve emergere nei log.
+    log.warn({ err, projectId }, 'material request email failed');
+  }
 
   return c.json({ event }, 201);
 });
@@ -315,6 +320,7 @@ portalAdmin.get('/projects/:projectId/messages', async (c) => {
     FROM project_comments pc
     WHERE pc.project_id = ${projectId}
       AND pc.is_internal = false
+      AND pc.task_id IS NULL
     ORDER BY pc.created_at ASC
     LIMIT ${limit}
   ` as Array<Record<string, unknown>>;
@@ -529,6 +535,53 @@ portalAdmin.get('/uploads/:id/content', async (c) => {
       'Cache-Control': 'private, no-store',
     },
   });
+});
+
+// Associa un file del cliente a un progetto (o lo riporta all'archivio
+// generale con project_id null). Il progetto deve essere dello stesso cliente.
+// Alla prima associazione scrive l'evento "file caricato" nella timeline del
+// progetto, come avrebbe fatto l'upload se il progetto fosse stato scelto.
+portalAdmin.patch('/uploads/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID_RE.test(id)) fail('id non valido', 400);
+  const body = (await c.req.json().catch(() => ({}))) as { project_id?: unknown };
+  const keys = Object.keys(body);
+  if (keys.length !== 1 || keys[0] !== 'project_id') fail('Indica solo project_id (uuid o null)', 400);
+  const projectId = body.project_id === null ? null : String(body.project_id);
+  if (projectId !== null && !UUID_RE.test(projectId)) fail('project_id non valido', 400);
+
+  const [upload] = await sql`
+    SELECT id, customer_id, project_id, original_name, size, status
+    FROM client_uploads
+    WHERE id = ${id} AND status != 'deleted'
+    LIMIT 1
+  ` as Array<{ id: string; customer_id: string; project_id: string | null; original_name: string; size: string | number; status: string }>;
+  if (!upload) fail('File non trovato', 404);
+
+  if (projectId) {
+    const [project] = await sql`
+      SELECT id FROM client_projects WHERE id = ${projectId} AND customer_id = ${upload.customer_id} LIMIT 1
+    ` as Array<{ id: string }>;
+    if (!project) fail('Il progetto non appartiene allo stesso cliente del file', 422);
+  }
+
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- TransactionSql di postgres.js non è chiamabile come template nei tipi (stesso schema delle altre rotte)
+  const updated = await sql.begin(async (tx: any) => {
+    const [row] = await tx`
+      UPDATE client_uploads SET project_id = ${projectId} WHERE id = ${upload.id}
+      RETURNING id, customer_id, project_id, original_name, content_type, size, status, uploaded_at
+    `;
+    if (projectId && projectId !== upload.project_id && upload.status === 'completed') {
+      await tx`
+        INSERT INTO timeline_events (project_id, customer_id, type, title, description, actor_type)
+        VALUES (${projectId}, ${upload.customer_id}, 'file_uploaded', ${'File caricato: ' + upload.original_name},
+                ${'Associato al progetto dall\'admin'}, 'client')
+      `;
+    }
+    return row;
+  });
+
+  return c.json({ file: updated });
 });
 
 portalAdmin.delete('/uploads/:id', async (c) => {

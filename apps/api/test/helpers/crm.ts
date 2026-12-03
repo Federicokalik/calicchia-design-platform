@@ -123,6 +123,11 @@ export function createCrmFixtures(label: string): CrmFixtures {
       `;
       const ids = customers.map((c) => c.id);
       if (ids.length) {
+        // Fatture e pagamenti hanno FK RESTRICT verso il cliente (174): vanno
+        // tolti prima, come i preventivi che li referenziano.
+        await sql`DELETE FROM payments WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM invoices WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM quotes_v2 WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM domains WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM subscriptions WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM customers WHERE id = ANY(${ids}::uuid[])`;

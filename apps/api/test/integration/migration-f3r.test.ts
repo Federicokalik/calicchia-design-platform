@@ -50,7 +50,7 @@ import { objectPath, RadicaleClient } from '../../src/lib/calendar/radicale/clie
 import { resolveEventRef } from '../../src/lib/calendar/radicale/ids';
 import { configureRadicaleRuntime, radicaleRuntime, syncCollection } from '../../src/lib/calendar/radicale/sync';
 import { onBeforeDatabaseClose, resetCalendarBaseline, sql, useTestDatabase } from '../helpers/db';
-import { useFixtures } from '../helpers/fixtures';
+import { addDays, useFixtures } from '../helpers/fixtures';
 import { RADICALE_PLUGINS_DIR, radicaleAvailability, type RadicaleServer, startRadicale, TEST_PRINCIPAL } from '../helpers/radicale';
 import { persistedRun, runItems, runToEnd } from '../calendar/_migration-apply-shared';
 import { buildProductionShape, type ProductionShape, rome } from '../calendar/_migration-init-shared';
@@ -147,10 +147,13 @@ describe('correzioni della revisione F3 (area A) contro Radicale reale', { skip:
 
   test('F3R-1: serie che parte di mercoledì fuori dalla regola, con e senza COUNT e tutto il giorno: anomalia, V3/V4 senza rossi, V5 giallo DTSTART_REALIGNED', async () => {
     const wed = nextWeekday(3, 7);
+    // Il giovedì subito dopo `wed`. Non nextWeekday(4, 7): eseguito di giovedì
+    // cade sei giorni prima di `wed` e l'evento tutto il giorno finirebbe prima di iniziare.
+    const thu = addDays(wed, 1);
     const wedNext = nextWeekday(3, 14);
     const plain = await fx.event({ calendar: shape.lavoro, summary: 'Serie dal mercoledì', start_time: rome(wed, '11:00'), end_time: rome(wed, '12:00'), rrule: 'FREQ=WEEKLY;BYDAY=MO,TU,TH,FR', source: 'admin' });
     const counted = await fx.event({ calendar: shape.lavoro, summary: 'Serie dal mercoledì con COUNT', start_time: rome(wedNext, '16:00'), end_time: rome(wedNext, '17:00'), rrule: 'FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4', source: 'admin' });
-    const allDay = await fx.event({ calendar: shape.lavoro, summary: 'Tutto il giorno dal mercoledì', start_time: rome(wed, '00:00'), end_time: rome(nextWeekday(4, 7), '00:00'), all_day: true, rrule: 'FREQ=WEEKLY;BYDAY=TH;COUNT=3', source: 'admin' });
+    const allDay = await fx.event({ calendar: shape.lavoro, summary: 'Tutto il giorno dal mercoledì', start_time: rome(wed, '00:00'), end_time: rome(thu, '00:00'), all_day: true, rrule: 'FREQ=WEEKLY;BYDAY=TH;COUNT=3', source: 'admin' });
     const keys = [plain, counted, allDay].map((e) => `event:${e.id}`);
 
     const p = await plan({ calendar_ids: [shape.lavoro.id] });
@@ -163,7 +166,7 @@ describe('correzioni della revisione F3 (area A) contro Radicale reale', { skip:
     // Oggetto scritto: DTSTART sulla prima occorrenza legacy (giovedì), COUNT invariato.
     const plainRow = await liveHref(keys[0]);
     const body = (await svc.get(pathOf('lavoro', plainRow.href))).body;
-    assert.match(body, new RegExp(`DTSTART;TZID=Europe/Rome:${nextWeekday(4, 7).replace(/-/g, '')}T110000`), body);
+    assert.match(body, new RegExp(`DTSTART;TZID=Europe/Rome:${thu.replace(/-/g, '')}T110000`), body);
     const countedBody = (await svc.get(pathOf('lavoro', (await liveHref(keys[1])).href))).body;
     assert.match(countedBody, /RRULE:FREQ=WEEKLY;BYDAY=MO,FR;COUNT=4/);
     const [snap] = await sql<Array<{ opt: boolean | null }>>`SELECT (legacy_snapshot->'options'->>'realign_dtstart')::boolean AS opt FROM cal_migration_ledger WHERE legacy_key = ${keys[1]} AND deleted_at IS NULL`;

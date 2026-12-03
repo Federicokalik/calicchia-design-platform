@@ -19,6 +19,7 @@ myWork.get('/', async (c) => {
       WHERE pt.due_date IS NOT NULL
         AND pt.due_date::date = CURRENT_DATE
         AND pt.status NOT IN ('done', 'blocked')
+        AND (cp.id IS NULL OR (cp.deleted_at IS NULL AND cp.status NOT IN ('completed', 'cancelled')))
       ORDER BY pt.priority ASC NULLS LAST, pt.created_at ASC
       LIMIT 30
     `,
@@ -31,6 +32,7 @@ myWork.get('/', async (c) => {
         AND pt.due_date::date > CURRENT_DATE
         AND pt.due_date::date <= CURRENT_DATE + INTERVAL '7 days'
         AND pt.status NOT IN ('done', 'blocked')
+        AND (cp.id IS NULL OR (cp.deleted_at IS NULL AND cp.status NOT IN ('completed', 'cancelled')))
       ORDER BY pt.due_date ASC, pt.priority ASC NULLS LAST
       LIMIT 30
     `,
@@ -42,7 +44,9 @@ myWork.get('/', async (c) => {
       LEFT JOIN client_projects cp ON cp.id = pt.project_id
       WHERE pt.due_date IS NOT NULL
         AND pt.due_date::date < CURRENT_DATE
-        AND pt.status NOT IN ('done', 'blocked')
+        -- Un task bloccato e scaduto è il primo da guardare: prima spariva.
+        AND pt.status <> 'done'
+        AND (cp.id IS NULL OR (cp.deleted_at IS NULL AND cp.status NOT IN ('completed', 'cancelled')))
       ORDER BY pt.due_date ASC
       LIMIT 30
     `,

@@ -1,5 +1,7 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { findOrCreateCustomerForLead } from '../lib/customers/resolve-for-lead';
+import { withoutCustomerInternals } from '../lib/customers/embed';
 
 export const leads = new Hono();
 
@@ -125,32 +127,28 @@ leads.delete('/:id', async (c) => {
 // POST /api/leads/:id/convert — convert lead to customer + project
 leads.post('/:id/convert', async (c) => {
   const { id } = c.req.param();
-  const body = await c.req.json();
-  const { project_name, project_type } = body;
-
-  const leadRows = await sql`SELECT * FROM leads WHERE id = ${id}`;
-  if (!leadRows.length) return c.json({ error: 'Lead non trovato' }, 404);
-
-  const lead = leadRows[0];
+  const body = await c.req.json().catch(() => ({}));
+  const { project_name, project_type } = body as { project_name?: string; project_type?: string };
 
   // Cliente, progetto e chiusura del lead insieme: un errore a metà non deve
-  // lasciare un cliente orfano con il lead ancora aperto.
-  const { customer, project } = await sql.begin(async (txSql: any) => {
-    const [customer] = await txSql`
-      INSERT INTO customers (contact_name, email, phone, company_name, lead_id, status)
-      VALUES (${lead.name}, ${lead.email}, ${lead.phone}, ${lead.company}, ${id}, 'active')
-      RETURNING *
-    `;
+  // lasciare un cliente orfano con il lead ancora aperto. Idempotente: una
+  // seconda conversione riusa cliente e progetto già creati.
+  const result = await sql.begin(async (txSql: any) => {
+    const [lead] = await txSql`SELECT * FROM leads WHERE id = ${id} FOR UPDATE`;
+    if (!lead) return null;
 
-    // Optionally create project
+    const { customer, created } = await findOrCreateCustomerForLead(txSql, lead);
+
     let project = null;
-    if (project_name) {
-      const projectRows = await txSql`
+    if (lead.converted_project_id) {
+      [project] = await txSql`SELECT * FROM client_projects WHERE id = ${lead.converted_project_id}`;
+    }
+    if (!project && project_name) {
+      [project] = await txSql`
         INSERT INTO client_projects (customer_id, name, project_type, status, priority)
         VALUES (${customer.id}, ${project_name}, ${project_type || 'website'}, 'draft', 5)
         RETURNING *
       `;
-      project = projectRows[0];
     }
 
     await txSql`
@@ -162,10 +160,15 @@ leads.post('/:id/convert', async (c) => {
       WHERE id = ${id}
     `;
 
-    return { customer, project };
+    return { customer, project, customer_created: created };
   });
 
-  return c.json({ customer, project });
+  if (!result) return c.json({ error: 'Lead non trovato' }, 404);
+  return c.json({
+    customer: withoutCustomerInternals(result.customer),
+    project: result.project,
+    customer_created: result.customer_created,
+  });
 });
 
 leads.post('/:id/convert-to-quote', async (c) => {
@@ -176,20 +179,7 @@ leads.post('/:id/convert-to-quote', async (c) => {
     const [lead] = await txSql`SELECT * FROM leads WHERE id = ${id}`;
     if (!lead) return { __error: 'Lead non trovato', __status: 404 };
 
-    let customer;
-    if (lead.converted_customer_id) {
-      const [existingCustomer] = await txSql`
-        SELECT * FROM customers WHERE id = ${lead.converted_customer_id}
-      `;
-      customer = existingCustomer;
-    } else {
-      const [createdCustomer] = await txSql`
-        INSERT INTO customers (contact_name, email, phone, company_name, lead_id, status)
-        VALUES (${lead.name}, ${lead.email}, ${lead.phone}, ${lead.company}, ${lead.id}, 'active')
-        RETURNING *
-      `;
-      customer = createdCustomer;
-    }
+    const { customer } = await findOrCreateCustomerForLead(txSql, lead);
 
     const [quote] = await txSql`
       INSERT INTO quotes_v2 (customer_id, lead_id, title, items, valid_until, status)
@@ -218,5 +208,5 @@ leads.post('/:id/convert-to-quote', async (c) => {
   });
 
   if (result.__error) return c.json({ error: result.__error }, 404);
-  return c.json(result, 201);
+  return c.json({ ...result, customer: result.customer ? withoutCustomerInternals(result.customer) : null }, 201);
 });

@@ -336,6 +336,9 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
             notes = NULL,
             tags = '[]'::jsonb,
             portal_access_code_hash = NULL,
+            portal_access_code_prefix = NULL,
+            -- Invalida i JWT del portale ancora validi (fino a 30 giorni).
+            session_version = session_version + 1,
             anonymized_at = NOW(),
             updated_at = NOW()
           WHERE id = ANY(${customerIds as any}) RETURNING id`

@@ -14,6 +14,7 @@ import {
   withFiscalInBillingAddress,
   type FiscalColumn,
 } from '../lib/customers/fiscal';
+import { withoutCustomerInternals } from '../lib/customers/embed';
 import { fieldError, parseOr400 } from '../lib/validation';
 import { logger } from '../lib/logger';
 import { sendEmail } from '../lib/email';
@@ -28,8 +29,9 @@ export const customers = new Hono();
  * leggevano da lì.
  */
 function stripPortalSecrets(row: Record<string, unknown>): Record<string, unknown> {
-  const { portal_access_code, portal_access_code_hash, _total_count, ...safe } = row;
-  return { ...withFiscalInBillingAddress(safe), has_portal_access: Boolean(portal_access_code_hash), _total_count };
+  const { _total_count, ...rest } = row;
+  const safe = withoutCustomerInternals(rest);
+  return { ...withFiscalInBillingAddress(safe), has_portal_access: Boolean(row.portal_access_code_hash), _total_count };
 }
 
 const log = logger.child({ scope: 'customers' });

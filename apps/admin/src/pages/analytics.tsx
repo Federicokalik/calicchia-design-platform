@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import {
   Eye, Users, Activity, MousePointer2, Clock, Smartphone,
   Trash2, Download, Plus, Target, Zap, FileBarChart, Layers, MapPin, Gauge,
-  Bot, Hash, FileWarning, FileCheck, Palette,
+  Bot, Hash, FileWarning, FileCheck, Palette, Globe,
 } from 'lucide-react';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -34,6 +34,8 @@ type OverviewKpis = {
   sessions: number;
   bounce_rate: number;
   avg_duration_ms: number;
+  /** Caricamenti di pagina anonimi (TTFB), anche senza consenso analytics. */
+  page_loads: number;
 };
 
 type Overview = {
@@ -121,12 +123,13 @@ export default function AnalyticsPage() {
         <TabsContent value="overview" className="space-y-5">
           {ovLoading ? <LoadingState /> : (
             <>
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
                 <StatCard title="Visualizzazioni" value={(cur?.pageviews ?? 0).toLocaleString('it-IT')} icon={Eye} deltaPercent={delta?.pageviews} />
                 <StatCard title="Visitatori" value={(cur?.visitors ?? 0).toLocaleString('it-IT')} icon={Users} deltaPercent={delta?.visitors} />
                 <StatCard title="Sessioni" value={(cur?.sessions ?? 0).toLocaleString('it-IT')} icon={Activity} deltaPercent={delta?.sessions} />
                 <StatCard title="Bounce rate" value={`${cur?.bounce_rate ?? 0}%`} icon={MousePointer2} deltaPercent={delta?.bounce_rate} inverse />
                 <StatCard title="Durata media" value={formatDuration(cur?.avg_duration_ms ?? 0)} icon={Clock} deltaPercent={delta?.avg_duration_ms} />
+                <StatCard title="Caricamenti" value={(cur?.page_loads ?? 0).toLocaleString('it-IT')} icon={Globe} deltaPercent={delta?.page_loads} description="Anonimi, anche senza consenso" />
               </div>
 
               <Card>

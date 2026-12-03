@@ -10,6 +10,8 @@ import {
 import { loadSetting } from '../lib/settings-store';
 import { defaultTaxRate } from '../lib/tax/default-rate';
 import { effectiveFiscal } from '../lib/customers/fiscal';
+import { customerEmbedJson } from '../lib/customers/embed';
+import { pickAllowedFields } from '../lib/http/allowed-fields';
 
 export const invoices = new Hono();
 
@@ -53,7 +55,7 @@ invoices.get('/:id', async (c) => {
   const id = c.req.param('id');
 
   const rows = await sql`
-    SELECT i.*, to_jsonb(c.*) AS customers
+    SELECT i.*, ${customerEmbedJson()} AS customers
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
     WHERE i.id = ${id}
@@ -63,28 +65,43 @@ invoices.get('/:id', async (c) => {
   return c.json({ invoice: rows[0] });
 });
 
-invoices.post('/', async (c) => {
-  const body = await c.req.json();
-  const { status: _s, amount_due: _ad, issue_date, ...rest } = body;
+/**
+ * Campi descrittivi modificabili di una fattura. Stato, pagamenti e campi SDI
+ * hanno percorsi dedicati (/status, cascata dei pagamenti, /sdi-xml); token
+ * pubblico e id Stripe non si toccano dall'admin.
+ */
+const INVOICE_WRITABLE_FIELDS = [
+  'customer_id', 'project_id', 'subscription_id', 'quote_id', 'invoice_number', 'description', 'notes',
+  'line_items', 'subtotal', 'tax', 'tax_rate', 'tax_amount', 'discount_percentage', 'discount_amount',
+  'total', 'currency', 'issue_date', 'due_date', 'due_date_manual', 'payment_terms', 'payment_method',
+  'accepted_payment_methods', 'payment_instructions',
+] as const;
 
-  const [invoice] = await sql`
-    INSERT INTO invoices ${sql({
-      ...rest,
-      // Aliquota dal regime (0 in forfettario) se non indicata: prima il DEFAULT 22 della colonna.
-      tax_rate: rest.tax_rate ?? await defaultTaxRate(),
-      status: 'draft',
-      amount_due: body.total,
-      issue_date: issue_date || new Date().toISOString().split('T')[0],
-    })}
-    RETURNING *
-  `;
+invoices.post('/', async (c) => {
+  // Stato e importo dovuto li decide il server (bozza, amount_due = total).
+  const raw = (await c.req.json()) as Record<string, unknown>;
+  const { status: _s, amount_due: _ad, ...writable } = raw;
+  const body = pickAllowedFields(writable, INVOICE_WRITABLE_FIELDS, { entity: 'la fattura' });
+  const { issue_date, ...rest } = body;
+
+  const row: Record<string, unknown> = {
+    ...rest,
+    // Aliquota dal regime (0 in forfettario) se non indicata: prima il DEFAULT 22 della colonna.
+    tax_rate: rest.tax_rate ?? await defaultTaxRate(),
+    status: 'draft',
+    amount_due: body.total,
+    issue_date: issue_date || new Date().toISOString().split('T')[0],
+  };
+  const [invoice] = await sql`INSERT INTO invoices ${sql(row as Record<string, string>)} RETURNING *`;
 
   return c.json({ invoice }, 201);
 });
 
+
 invoices.put('/:id', async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  const body = pickAllowedFields(await c.req.json(), INVOICE_WRITABLE_FIELDS, { entity: 'la fattura' });
+  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
 
   const [invoice] = await sql`UPDATE invoices SET ${sql(body)} WHERE id = ${id} RETURNING *`;
   return c.json({ invoice });
@@ -303,7 +320,7 @@ invoices.get('/:id/sdi-xml', async (c) => {
   const id = c.req.param('id');
 
   const [row] = (await sql`
-    SELECT i.*, to_jsonb(c.*) AS customer
+    SELECT i.*, ${customerEmbedJson()} AS customer
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
     WHERE i.id = ${id}

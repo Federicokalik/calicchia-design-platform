@@ -177,7 +177,8 @@
         "description": "They'll appear here once the project roadmap is visible in the portal."
       },
       "openStaging": "Open staging →",
-      "daysNotDefined": "N/A"
+      "daysNotDefined": "N/A",
+      "uploadFiles": "Upload files for this project"
     }
   },
   "files": {
@@ -210,9 +211,13 @@
   "upload": {
     "eyebrow": "Upload",
     "title": "Upload files.",
-    "intro": "Pick a project, upload a file, and you'll find it in the library.",
+    "intro": "Pick the project and upload the file: it goes straight into the project folder.",
     "noteLabel": "Note",
-    "noteText": "Uploaded files are visible only inside your client area."
+    "noteText": "Uploaded files are visible only inside your client area.",
+    "projectLabel": "Project",
+    "chooseProject": "Choose the project…",
+    "generalArchive": "No specific project",
+    "singleProjectHint": "The file will be attached to this project."
   },
   "billing": {
     "eyebrow": "Transparent numbers",

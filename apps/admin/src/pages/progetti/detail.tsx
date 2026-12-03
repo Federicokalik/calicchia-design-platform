@@ -179,6 +179,11 @@ function ProgettoDetailPage() {
   // Files the client uploaded from the portal for this project
   const { data: uploadsData } = useClientUploads({ projectId: id });
   const uploadsCount = uploadsData?.files.length ?? 0;
+  // File dello stesso cliente caricati senza progetto: da associare (vedi ClientUploadsPanel).
+  const { data: customerUploadsData } = useClientUploads({ customerId: project?.customer_id });
+  const unassignedUploads = (customerUploadsData?.files ?? []).filter(
+    (f) => f.project_id === null && f.status === 'completed',
+  ).length;
 
   // Profittabilità
   const { data: profitabilityData } = useQuery({
@@ -411,6 +416,15 @@ function ProgettoDetailPage() {
             {uploadsCount > 0 && (
               <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">{uploadsCount}</Badge>
             )}
+            {unassignedUploads > 0 && (
+              <Badge
+                variant="warning"
+                className="ml-1 h-5 px-1.5 text-[10px]"
+                title={`${unassignedUploads} file del cliente senza progetto da associare`}
+              >
+                +{unassignedUploads}
+              </Badge>
+            )}
           </TabsTrigger>
           <TabsTrigger value="timeline" className="gap-1.5">
             <Activity className="h-3.5 w-3.5" />
@@ -623,7 +637,7 @@ function ProgettoDetailPage() {
 
         {/* Files uploaded by the client from the portal */}
         <TabsContent value="file-cliente">
-          <ClientUploadsPanel projectId={id!} />
+          <ClientUploadsPanel projectId={id!} projectCustomerId={project?.customer_id} />
         </TabsContent>
 
         {/* Timeline */}

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { pickAllowedFields } from '../lib/http/allowed-fields';
 import { authMiddleware } from '../middleware/auth';
 import { captcha } from '../lib/captcha';
 import { getClientIp } from '../lib/client-ip';
@@ -176,7 +177,10 @@ newsletter.get('/', authMiddleware, async (c) => {
 
 newsletter.put('/:id', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  // Solo dati anagrafici: stato, consenso e token seguono i flussi di
+  // conferma/disiscrizione (prova del consenso), non una modifica a mano.
+  const body = pickAllowedFields(await c.req.json(), ['name', 'tags', 'metadata'], { entity: "l'iscritto" });
+  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
 
   const [subscriber] = await sql`
     UPDATE newsletter_subscribers SET ${sql(body)} WHERE id = ${id} RETURNING *
@@ -186,6 +190,25 @@ newsletter.put('/:id', authMiddleware, async (c) => {
 
 newsletter.delete('/:id', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  await sql`DELETE FROM newsletter_subscribers WHERE id = ${id}`;
+  // Eliminare un iscritto equivale a toglierlo da ogni invio marketing: prima
+  // spariva solo da newsletter_subscribers, mentre il contatto in mkt_contacts
+  // restava 'confirmed' (FK ON DELETE SET NULL) e continuava a ricevere le
+  // campagne. Soppressione 'manual': la sync notturna dell'audience non lo
+  // reinserisce.
+  const deleted = await sql.begin(async (tx: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+    const [row] = await tx`DELETE FROM newsletter_subscribers WHERE id = ${id} RETURNING id, email`;
+    if (!row) return null;
+    await tx`
+      UPDATE mkt_contacts SET email_consent = 'unsubscribed', updated_at = now()
+      WHERE subscriber_id = ${row.id} OR email_norm = lower(btrim(${row.email}))
+    `;
+    await tx`
+      INSERT INTO mkt_suppression (email_norm, reason)
+      VALUES (lower(btrim(${row.email})), 'manual')
+      ON CONFLICT (email_norm) DO NOTHING
+    `;
+    return row;
+  });
+  if (!deleted) return c.json({ error: 'Iscritto non trovato' }, 404);
   return c.json({ success: true });
 });

@@ -177,7 +177,8 @@
         "description": "Appariranno qui quando la roadmap del progetto sarà visibile nel portale."
       },
       "openStaging": "Apri staging →",
-      "daysNotDefined": "N/D"
+      "daysNotDefined": "N/D",
+      "uploadFiles": "Carica file per questo progetto"
     }
   },
   "files": {
@@ -210,9 +211,13 @@
   "upload": {
     "eyebrow": "Upload",
     "title": "Carica file.",
-    "intro": "Seleziona il progetto, carica un file e lo troverai nell'archivio.",
+    "intro": "Scegli il progetto, carica il file: arriva direttamente nella cartella del progetto.",
     "noteLabel": "Nota",
-    "noteText": "I file caricati sono visibili solo dentro la tua area clienti."
+    "noteText": "I file caricati sono visibili solo dentro la tua area clienti.",
+    "projectLabel": "Progetto",
+    "chooseProject": "Scegli il progetto…",
+    "generalArchive": "Nessun progetto specifico",
+    "singleProjectHint": "Il file sarà associato a questo progetto."
   },
   "billing": {
     "eyebrow": "Numeri trasparenti",
