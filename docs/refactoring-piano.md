@@ -1,0 +1,332 @@
+# Piano di refactoring completo — gestionale Calicchia Design
+
+Stato: **PROPOSTA — da approvare per fasi.** Data: 03/12/2026.
+Base: [audit dell'admin](./admin-audit-2026-12.md), mappatura dei domini clienti/progetti e incassi (codice + API live in sola lettura), esplorazione automatica dell'admin (66 pagine, 140 stati tra pagine e tab) e le tue risposte del 03/12.
+
+Decisioni già prese con te:
+- **Fatture elettroniche** emesse dal gestionale tramite un **provider SDI con API**. Desksite si elimina.
+- **Canali di incasso:** bonifico, Stripe, PayPal, Revolut o altri link.
+- **Acconti:** "dipende dal cliente". Il default resta fattura a ogni incasso; la "fattura unica a fine lavori" è un'opzione esplicita (vedi §3.4).
+- **Clienti:** sia aziende con più referenti sia professionisti singoli.
+- **Accesso:** Better Auth con passkey.
+- **Progetti:** eliminabili davvero.
+- **Incassi:** conteggio esatto di ogni euro, da qualunque origine (lead o no).
+
+---
+
+## 0. Principi (perché questo refactoring non diventi un altro v2 a metà)
+
+Il disordine attuale nasce da migrazioni mai chiuse: preventivi v1/v2, collaboratori v1/v2, calendario v1/v2, il redesign "EntityView" usato in una sola tab. Regole:
+
+1. **Una fase è chiusa solo quando il vecchio è eliminato.** Ogni fase ha una lista "Si elimina", che fa parte dei criteri di accettazione.
+2. **Prima i test, poi il codice.** Per ogni fase si scrivono prima i test di flusso del comportamento atteso (livello B, §8). La fase è finita quando passano e il vecchio codice è rimosso.
+3. **Niente big bang.** Ogni fase va in produzione da sola, con migrazione dei dati e verifica sui dati reali.
+4. **Documenti fiscali intoccabili.** Proforma e fatture emesse restano immutabili: numerazione, snapshot, PDF e hash. Le correzioni si fanno con note di credito, mai con UPDATE o DELETE.
+5. **Rinominare solo quando serve.** `customers` (25 foreign key, `sub` dei token del portale, tool MCP) e `client_projects` (20 foreign key) **mantengono il nome**. Cambia il modello attorno a loro. Si rinomina solo dove c'è una collisione reale: il portfolio `projects` diventa `case_studies`.
+6. **Il dataset è piccolo**: 9 clienti, 5 progetti, 4 fatture, 3 righe tracker, 3 rate, 1 proforma. Ogni migrazione produce un report riga per riga che verifichi con me prima dell'applicazione definitiva (dry-run → revisione → apply).
+
+---
+
+## 1. Modello di dominio di arrivo
+
+```
+            ┌────────────┐   ruoli    ┌──────────┐
+  Persona ──┤customer_   ├────────────┤ Cliente  │ (customers: azienda | persona fisica, dati fiscali)
+  (people)  │ people     │            └────┬─────┘
+     │      └────────────┘                 │
+     │ origine                             │
+     ▼                                     ▼
+ Trattativa (leads) ──► Preventivo ──► Progetto ──► Fasi ─► Task / Consegne / File / Messaggi
+     │                  (piano rate)       │
+     │                       │             │
+     │                       ▼             ▼
+     │                 Crediti (receivables): "cosa mi devono e quando"
+     │                       │   ▲ rate, rinnovi domini, canoni, manuali
+     │                       ▼   │
+     │           Richieste di pagamento: proforma, link Stripe/PayPal/Revolut, IBAN
+     │                       │
+     │                       ▼
+     └─(mai usata per i KPI)  Incassi (payments ledger) ──abbinamenti──► Crediti
+                              │
+                              ▼
+                     Fatture elettroniche (provider SDI) ── Note di credito
+```
+
+### 1.1 Anagrafiche
+
+| Concetto | Tabella | Note |
+|---|---|---|
+| **Cliente** | `customers` (resta) | + `kind` (`company` \| `individual`). Restano i dati fiscali già normalizzati (169). `contact_name` diventa un campo calcolato dal referente principale. |
+| **Persona** | `people` (nuova) | `full_name`, `email_norm`, `phone_e164`, unici quando presenti. Una persona esiste **una volta sola** in tutto il sistema. |
+| **Ruoli** | `customer_people` (nuova) | ruoli `{owner, billing, project, marketing}`, `is_primary`. I destinatari delle fatture sono le persone con ruolo `billing`: sostituisce `billing_emails`, con migrazione. |
+| **Accesso portale** | `portal_identities` (nuova) | **Una per persona**, quindi più utenti per azienda. Restano hash e prefisso del codice e `session_version`. I codici già in mano ai clienti vengono migrati e restano validi. Il login verifica lo stato del cliente e `anonymized_at`. |
+| **Trattativa** | `leads` (resta, cambia ruolo) | + `person_id` NOT NULL e `customer_id`, che è nullo per un contatto nuovo e valorizzato per **un cliente che torna**. Stati con CHECK. Diventa un'opportunità commerciale, non più un'anagrafica. |
+| **Messaggi in entrata** | `contacts` → log grezzo | Ogni form, booking, GEO audit, embed o MCP passa da **`upsertInbound()`**, che cerca la persona per email o telefono, la crea se non c'è e apre o aggiorna la trattativa. Sostituisce i 6 punti di creazione dei lead. |
+| **Collaboratori** | `collaborators` (resta) | + `person_id`. Si eliminano le colonne v1 (`contact_name`, `company_name`). |
+| **Marketing** | `mkt_contacts` (resta) | + `person_id`. Il consenso resta qui. |
+| **WhatsApp e posta** | conversazioni → `person_id` | Collegamento automatico per telefono o email **a ogni messaggio**, non solo alla creazione. Il cliente si ricava dalla persona. |
+
+**Conversione.** "Vinta" su una trattativa crea o collega il cliente, in modo idempotente e senza mai duplicare. Il cliente esistente si riconosce da email, telefono o P.IVA. Questo risolve sia l'errore 500 sui clienti che tornano sia "lead vinto senza cliente".
+
+### 1.2 Vendita
+
+- `quotes_v2` → **`quotes`**, dopo l'eliminazione della tabella legacy vuota e il ripuntamento delle sue FK.
+- **Piano di pagamento strutturato**: una tabella `quote_installments`, al posto del JSON libero in `project_template`. Ogni rata ha:
+  - etichetta;
+  - percentuale o importo;
+  - scadenza: alla firma, a una data, a una fase, alla consegna;
+  - modalità di fattura: `per_payment` (default) o `final`.
+- Alla firma:
+  1. si registra **l'opzione di pagamento scelta dal cliente** (oggi va persa);
+  2. si generano i **crediti** del piano;
+  3. si crea il progetto **dal template**, con fasi e task, e con lo stato iniziale definito unico;
+  4. la trattativa passa a "vinta";
+  5. si genera il PDF firmato (oggi `signed_pdf_path` non viene mai scritto) e si invia al cliente.
+
+### 1.3 Lavoro
+
+- **`client_projects`** (resta). Stati con macchina a stati esplicita: `draft → active → review → completed`, più `on_hold` e `cancelled`.
+  - Il sistema **propone** il passaggio di stato, per esempio "tutti i task chiusi → completare il progetto?". Nessun cambio avviene da solo.
+  - Il portale mostra solo `active`, `review` e `completed`.
+- **Fasi** (`project_phases`, nuova). Sostituisce tre cose: `pipeline_steps`/`current_step`, le milestone (mai usate) e i prefissi "M1:" nei titoli dei task. I task hanno una `phase_id` facoltativa.
+- **Messaggi e commenti.**
+  - `project_comments` + `channel` (`client` \| `internal`), con default `internal` per i commenti ai task.
+  - Il portale legge solo `client`.
+  - Si elimina la doppia scrittura messaggio + evento di timeline.
+- **File.** Un'unica vista "File" del progetto che riunisce caricamenti del cliente e consegne. I file senza progetto si possono associare. Il form del portale preseleziona il progetto.
+- **Eliminazione** (richiesta tua):
+  - "Elimina" sposta nel **cestino**: `deleted_at`, invisibile ovunque, ripristinabile per 30 giorni.
+  - **Eliminazione definitiva** dal cestino, o automatica dopo 30 giorni: cancella task, fasi, commenti, timeline, file su S4 e anteprime.
+  - **Non tocca mai incassi e documenti fiscali**: restano con il collegamento al progetto azzerato.
+  - Prima migrazione delle foreign key: `invoices.customer_id` passa da CASCADE a RESTRICT (oggi eliminare davvero un cliente **cancellerebbe le sue fatture**); `invoices.project_id`, `payment_*` e `expenses.project_id` passano a SET NULL.
+- **Portfolio** `projects` → **`case_studies`**, con alias temporaneo `/api/projects` per il sito.
+
+### 1.4 Soldi (il cuore del refactoring)
+
+Le domande sono tre e ognuna ha una sola risposta:
+
+| Domanda | Tabella unica | Sostituisce |
+|---|---|---|
+| Cosa mi devono e quando? | **`receivables`** (crediti) | `payment_schedules`, `payment_tracker` (righe "emessa"), `invoices` open usate come scadenzario, la scadenza delle proforma |
+| Come chiedo di essere pagato? | `proformas` (resta, numerata e immutabile) + `payment_links` (resta), entrambe legate ai **crediti** | i collegamenti a `quotes` legacy e agli schedule |
+| Cosa ho incassato davvero? | **`payments`** (registro incassi, schema nuovo) + `payment_allocations` | `payment_tracker` (righe "pagata"), `payment_schedules.paid_amount`, `proformas.paid_*`, `payments` Stripe, `invoices.amount_paid` |
+
+**`payments` (registro incassi)**
+- Campi: importo **in centesimi**, data di accredito, metodo (`bank_transfer`, `stripe`, `paypal`, `revolut`, `cash`, `other`), `provider` + `provider_ref` UNIQUE (idempotenza dei webhook), pagatore, cliente, rimborsi.
+- Ogni euro entrato è **una riga**, qualunque ne sia l'origine: trattativa, cliente inserito direttamente, rinnovo, abbonamento PayPal (oggi questi rinnovi si perdono), Stripe, bonifico.
+- Gli incassi senza cliente finiscono nella coda **"Da abbinare"** invece di sparire, com'è successo alle 3 righe del tracker senza cliente.
+
+**Abbinamenti.** `payment_allocations` (incasso → credito, importo). Un incasso può pagare più rate e una rata più incassi. Lo stato del credito (`open`, `partial`, `paid`, `cancelled`) è **calcolato**, mai scritto a mano.
+
+**Fatture (`invoices`)**
+- Si ricostruisce come documento fiscale vero:
+  - numerazione annuale **senza buchi**, `UNIQUE(year, seq)`, che continua dall'ultimo numero emesso su Desksite;
+  - TD01, e TD04 per le note di credito;
+  - snapshot di cliente e fornitore;
+  - righe e bollo in centesimi;
+  - XML e PDF salvati con hash;
+  - stato SDI aggiornato dai webhook del provider.
+- **Immutabile dopo l'emissione**, con un trigger DB che blocca UPDATE e DELETE sui campi fiscali.
+- **Momento di emissione:**
+  - `per_payment` (default): alla registrazione dell'incasso si genera la bozza, che emetti con un clic.
+  - `final`: un'unica fattura alla chiusura, collegata a tutti gli incassi, con un avviso (§3.4).
+- Le 4 righe attuali (bozze e import Stripe, nessuna mai numerata) vanno in `invoices_legacy`, in sola lettura.
+
+**Indicatori: tutti dallo stesso registro, per data di incasso.**
+- Incassato nel mese e nell'anno, per cliente, per progetto, per canale.
+- Crediti aperti e scaduti.
+- MRR **normalizzato sull'intervallo** (oggi €149 l'anno risulta €149 al mese).
+- **Tasse forfettario per cassa**:
+  - imponibile = incassi × coefficiente;
+  - si deducono i **contributi INPS versati** nell'anno (oggi non vengono dedotti);
+  - nuova tabella `tax_payments` per gli F24 versati.
+- Il "Revenue" cliente diventa una vista: si eliminano `total_revenue` e `lifetime_value`.
+- Garanzia scritta nei test: **somma dei KPI = somma del registro**, con proprietà verificate in CI.
+
+**Ricorrenti.** Abbonamenti e domini generano un **credito** a ogni rinnovo, con cron e notifica. Al credito si associa la richiesta di pagamento (proforma o link). Si elimina la doppia gestione "dominio via proforma" contro "abbonamento Stripe" per lo stesso servizio.
+
+**Spese.** `expenses` resta. Le **fatture passive** ricevute dal provider SDI diventano spese in bozza, da confermare.
+
+### 1.5 Fatturazione elettronica: provider
+
+Serve un adattatore `EInvoicingProvider` con queste operazioni: `send`, `status`, `webhook`, `fetchReceived`, `archive`. Il gestionale non si lega al fornitore.
+
+| Provider | Prezzo indicativo (dalle pagine dei fornitori, da riverificare) | Note |
+|---|---|---|
+| [Openapi SDI](https://console.openapi.com/apis/sdi/pricing) | ~0,07 € per fattura; ~0,125 € con firma e conservazione | Wallet a consumo; conservazione disponibile come opzione |
+| [Invoicetronic](https://invoicetronic.com/en/pricing/) | 0,10 € per transazione fino a 1.000 transazioni | Webhook e storico degli eventi gratuiti; API pulita |
+| [CloudFinance Free Invoice API](https://www.cloudfinance.it/free-invoice-api) | 99 € di attivazione + ~0,06 € per fattura | Firma inclusa |
+
+Con i tuoi volumi la spesa è di pochi euro l'anno. Requisiti per scegliere:
+1. ricezione delle fatture passive;
+2. webhook sugli esiti SDI;
+3. **conservazione a norma per 10 anni** (dal provider, oppure col servizio gratuito dell'Agenzia delle Entrate);
+4. ambiente di test.
+
+---
+
+## 2. Accesso: Better Auth + passkey
+
+**Oggi:**
+- JWT di 12 ore con scadenza assoluta e inattività di 30 minuti;
+- sessione "ricordami" di 30 giorni, attivabile solo con TOTP attivo;
+- rotazione del refresh token con rilevamento del riuso, che **revoca tutta la sessione**;
+- tutto scritto a mano (`lib/jwt.ts`, `lib/admin-sessions.ts`, `lib/totp.ts`, `routes/auth.ts`).
+
+**Cause probabili del logout dopo pochi giorni**, da confermare con i log di `admin_sessions`:
+1. "Ricordami" non selezionato: la sessione muore dopo 12 ore.
+2. Revoca per falso riuso del token di refresh (più schede, più dispositivi o PWA).
+3. Safari/iOS, che limita la durata dei cookie.
+
+**Arrivo:**
+- [Better Auth](https://www.better-auth.com) solo per l'admin, sullo stesso dominio dell'API, con:
+  - plugin **passkey**: Face ID, Touch ID o Windows Hello, ed è già un secondo fattore;
+  - **two-factor** TOTP come alternativa, con codici di recupero;
+  - **captcha** Turnstile.
+- **Sessioni scorrevoli di 90 giorni** sui dispositivi fidati: ogni uso le rinnova (`expiresIn` 90 giorni, `updateAge` 1 giorno). Finché usi il pannello almeno una volta ogni 3 mesi non ti butta mai fuori.
+- **Sessione fresca** (`freshAge` 15 minuti) per le azioni sensibili: emissione fatture SDI, rimborsi, eliminazioni definitive, export, impostazioni di pagamento. In questi casi ti chiede la passkey, non la password.
+- **Impostazioni → Sicurezza**: elenco di dispositivi e sessioni con revoca, passkey registrate.
+
+**Note tecniche:**
+- Adattatore DB: Better Auth usa `pg`/Kysely, l'app usa `postgres.js`. Pool `pg` dedicato e piccolo per l'auth.
+- Mappatura delle tabelle sull'attuale `users` con UUID, perché le foreign key verso l'utente restano valide.
+- Il TOTP si ri-registra: un solo utente, due minuti.
+- Le API key, l'autenticazione MCP e quella del portale clienti restano invariate. Il portale potrà adottare in seguito magic link e passkey con lo stesso framework.
+
+---
+
+## 3. Flussi di arrivo (cosa succede, chi viene avvisato)
+
+### 3.1 Contatto → cliente
+Form, booking, embed, GEO audit o MCP → `upsertInbound()` (persona + trattativa) → notifica `lead.new` → pipeline. Alla conversione ("vinta") si crea o si collega il cliente e si spostano i collegamenti di WhatsApp e posta.
+
+### 3.2 Preventivo → progetto → crediti
+Invio (`quote.sent`) → visualizzazione (`quote.viewed`, con notifica) → firma:
+1. PDF firmato al cliente;
+2. crediti generati dal piano;
+3. progetto creato dal template con le fasi;
+4. trattativa "vinta";
+5. `quote.signed`.
+
+Un preventivo scaduto si riattiva cambiando la validità.
+
+### 3.3 Incasso
+- **Stripe, PayPal (anche i rinnovi), Revolut**: webhook o polling → `recordPayment()`. In sequenza:
+  1. registro;
+  2. abbinamento automatico tramite i metadati del credito;
+  3. bozza di fattura se `per_payment`;
+  4. notifica `payment.received`;
+  5. ricevuta al cliente.
+- **Bonifico**: da "Incassi" → **Registra incasso**, con suggerimenti di abbinamento per importo e cliente. In una fase successiva, se lo vorrai, l'abbinamento può diventare automatico leggendo i movimenti del conto (Revolut Business o open banking).
+- **Proforma**: "segna pagata" crea l'incasso nel registro, quindi niente più "fattura bozza non pagata".
+
+### 3.4 Acconti e momento della fattura — da verificare con il commercialista
+
+Per le prestazioni di servizi l'operazione si considera effettuata **al pagamento** (art. 6 DPR 633/72), anche in regime forfettario. Ogni acconto incassato richiede quindi una fattura, che va emessa entro 12 giorni; la proforma non basta.
+
+Il default è `per_payment`. La modalità `final` resta selezionabile ma mostra un avviso. Va verificato con il commercialista **prima** della Fase 4.
+
+### 3.5 Portale cliente → admin
+Upload, messaggi, approvazioni, accettazione legale e richieste GDPR passano da `notify()`, il canale unico definito nell'audit §4: notifica in-app + Telegram + email secondo le preferenze. Ogni notifica ha un link diretto all'elemento.
+
+---
+
+## 4. Informazione e navigazione dell'admin (proposta)
+
+Dalle ~47 voci di oggi a circa 12:
+
+```
+Home                — Oggi + KPI di cassa + scadenze (sostituisce Dashboard, Oggi, widget sparsi)
+Notifiche           — campanella + pagina (nuove)
+Clienti             — scheda cliente "360°"
+Trattative          — pipeline (ex Pipeline + Contatti)
+Preventivi & Firme  — preventivi e documenti da firmare insieme
+Progetti            — elenco, fasi, task; Calendario come vista
+Incassi             — Da incassare · Incassati · Da abbinare · Fatture · Proforma · Spese · Tasse
+Comunicazioni       — Posta · WhatsApp · Messaggi portale (con contatori non letti)
+Calendario
+Contenuti           — Blog · Case study · CMS sito
+Marketing           — Audience · Campagne email · Form · Automazioni (Newsletter diventa un filtro)
+Impostazioni        — Profilo aziendale (unica fonte) · Sicurezza · Notifiche · Integrazioni · Sistema (job, salute dati)
+```
+
+**Scheda cliente 360°:**
+- **Panoramica**, con timeline unificata di messaggi, email, WhatsApp, preventivi, incassi e file;
+- **Persone**;
+- **Trattative & preventivi**;
+- **Progetti**;
+- **Soldi** (crediti, incassi, fatture, proforma, abbonamenti, domini);
+- **File**;
+- **Note** (quelle del Second Brain collegate; si elimina `customer_notes`);
+- **Portale** (accessi, accettazioni legali, anteprima).
+
+**Scheda progetto**, da 12 tab a 6: Lavoro (fasi + task) · Messaggi · File · Soldi · Note · Portale.
+
+**Brand.** L'aggiornamento dei token del design system al brand Calicchia Design è in corso su un branch separato e si applica prima della Fase 2.
+
+---
+
+## 5. Fasi
+
+Stime per una persona, giorni di lavoro effettivo. Ogni fase include i test di flusso, la migrazione dei dati con dry-run e la voce "Si elimina".
+
+| # | Fase | Contenuto | Si elimina | Stima |
+|---|---|---|---|---|
+| **F0** | Sicurezza e bug bloccanti | Audit §3. In più: commenti dei task visibili al cliente, tool MCP `update_lead_status` che aggiorna più lead (`ILIKE`), login portale che non verifica stato/anonimizzazione, erase GDPR che non invalida le sessioni, CASCADE fatture → cliente, upload S4 associabili | `to_jsonb(c.*)`, `SELECT q.*` | 2 |
+| **F1** | Test e notifiche | Livelli A+B dei test (§8), `notify()` + campanella, `job_runs` + pannello Sistema, cron interni per domini e blog | `notifications` CHECK, Telegram inline sparso | 4 |
+| **F2** | Accesso | Better Auth + passkey + TOTP + sessioni 90 giorni + pagina Sicurezza | `lib/jwt.ts`, `lib/admin-sessions.ts`, `lib/totp.ts`, `use-session-warning`, rotte auth attuali | 3 |
+| **F3** | Soldi: registro | `payments` + `receivables` + abbinamenti + KPI e tasse dal registro + area Incassi + migrazione di tracker, rate e proforma pagate (con il tuo controllo) | `payment_tracker`, `payment_records`, `payments` Stripe, `total_revenue`/`lifetime_value`, KPI e `tax.ts` attuali, `monthly_invoices_report` e viste inutilizzate | 7 |
+| **F4** | Fatturazione elettronica | Adattatore provider, numerazione senza buchi, immutabilità, note di credito, webhook SDI, fatture passive → spese, conservazione | iframe Desksite, `invoice_numbering`, `generate_document_number`, `invoice_settings`, XML scaricabile a mano | 5 + attivazione provider |
+| **F5** | Anagrafiche | `people`, `customer_people`, `portal_identities` multi-utente, `upsertInbound`, deduplicazione, collegamento WhatsApp/posta, scheda cliente 360° | promozione a lead in Contatti, `customer_notes`, `billing_emails`, collaboratori v1, colonne v1 dei collaboratori | 6 |
+| **F6** | Vendita | `quotes` + `quote_installments`, firma → crediti + progetto da template + PDF firmato, trattative con CHECK, riattivazione dei preventivi scaduti | tabella e rotte `quotes` legacy, FK verso di essa, `project_template` usato come piano | 5 |
+| **F7** | Progetti | Fasi, macchina a stati, canali dei messaggi, file unificati, cestino + eliminazione definitiva, filtri del portale, 6 tab | `project_milestones`, `pipeline_steps`/`current_step`, doppia scrittura nella timeline, 3 componenti morti | 5 |
+| **F8** | Consolidamento | Navigazione nuova, Home unica, calendario solo v2, Marketing unificato, unica fonte del profilo aziendale, eliminazione URL inglesi, code splitting (oggi un bundle da 4,1 MB), `case_studies` | Dashboard/Oggi/my-work doppi, calendario v1 + Cal.com, `/api/analytics` stub, `automation.rules`, alias EN | 5 |
+
+**Totale: circa 42 giorni di lavoro.** È un impegno importante per un freelance da solo. L'ordine sopra segue il **dolore quotidiano**:
+- prima sicurezza, notifiche e accesso, che si sentono subito;
+- poi i soldi, dove oggi i numeri sono sbagliati;
+- poi il resto.
+
+Ogni fase si può fermare senza lasciare il sistema a metà.
+
+---
+
+## 6. Migrazione dei dati (cosa succede ai dati reali)
+
+| Dato reale | Destinazione | Verifica |
+|---|---|---|
+| 3 righe tracker "pagata" (Σ 1.249 / pagato 1.299, nessun cliente) | `payments`, con cliente risolto dal progetto; la riga con pagato > importo va in "Da abbinare" | report riga per riga |
+| 3 rate (25/25/50, 1 pagata da 359,75) | `receivables` + abbinamento all'incasso corrispondente, senza doppio conteggio con il tracker | report |
+| 1 proforma convertita (151 € incassati) | resta così; nuovo incasso nel registro; la sua fattura bozza va in `invoices_legacy` | report |
+| 4 fatture (3 bozze, 1 aperta Stripe con IVA 22%) | `invoices_legacy` in sola lettura; le fatture vere 2026 di Desksite si possono importare via XML dal provider o dal cassetto fiscale | decidi tu |
+| 9 clienti, 4 lead, 3 collaboratori, 265 chat WhatsApp | `people` + `customer_people` + abbinamento delle chat per telefono | elenco dei collegamenti proposti da approvare |
+| 5 progetti, 81 task con prefissi "M1:" | `project_phases` ricavate dai prefissi e dai `pipeline_steps` | anteprima per progetto |
+| Codici del portale | `portal_identities` (stesso hash), nessun cliente deve ri-accedere | test di login sul codice migrato |
+
+---
+
+## 7. Notifiche
+Come nell'[audit §4](./admin-audit-2026-12.md): `notify()` unico, catalogo eventi condiviso con i workflow, campanella con non letti, link diretti, preferenze per canale, `job_runs` per i cron.
+
+## 8. Test
+Come nell'[audit §5](./admin-audit-2026-12.md), con queste aggiunte per i soldi:
+- **proprietà verificate in CI**:
+  - somma degli abbinamenti ≤ importo dell'incasso;
+  - stato del credito coerente con gli abbinamenti;
+  - KPI = registro;
+  - numerazione delle fatture senza buchi e unica;
+  - nessun UPDATE sui documenti emessi;
+- **test con il provider SDI in ambiente di test**;
+- **esplorazione automatica dell'admin** (`apps/admin/e2e/crawl`, già funzionante: stack locale + dati dimostrativi + crawler di pagine e tab con report e screenshot) da portare in CI come E2E di navigazione.
+
+---
+
+## 9. Decisioni che servono da te
+
+1. **Provider SDI**: Openapi o Invoicetronic? Propongo di provarli in ambiente di test con 2-3 fatture prima di scegliere. La conservazione la gestisce il provider o il servizio gratuito dell'Agenzia delle Entrate?
+2. **Ultimo numero di fattura emesso su Desksite** nel 2026, e se importare le fatture 2026 nel gestionale.
+3. **Commercialista**: conferma su acconti e fattura per incasso (§3.4) e su come calcolare imposta e contributi.
+4. **Navigazione proposta (§4)**: va bene come base?
+5. **Eliminazione progetti**: cestino di 30 giorni + eliminazione definitiva, mai su incassi e fatture. Va bene?
+6. **Accesso**: su quali dispositivi usi l'admin (Mac, iPhone, Windows)? Serve per testare le passkey. Sessione di 90 giorni va bene?
+7. **Ordine delle fasi**: confermi F0 → F1 → F2 → F3…?
