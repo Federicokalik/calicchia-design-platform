@@ -119,3 +119,27 @@ describe('evento reale: preventivo aperto dal cliente', () => {
     }
   });
 });
+
+describe('preferenze per evento', () => {
+  test('si salvano, si rileggono e notify() le rispetta', async () => {
+    const put = await api.put('/api/notifications/preferences', {
+      auth: 'admin',
+      body: { events: { 'portal.upload': { telegram: false, email: false } } },
+    });
+    assert.equal(put.status, 200, put.text);
+
+    const get = await api.get('/api/notifications/preferences', { auth: 'admin' });
+    const upload = (get.json.events as Array<{ key: string; telegram: boolean; email: boolean; default: { telegram: boolean } }>)
+      .find((e) => e.key === 'portal.upload');
+    assert.deepEqual({ telegram: upload!.telegram, email: upload!.email, defaultTelegram: upload!.default.telegram }, { telegram: false, email: false, defaultTelegram: true });
+
+    const res = await notify('portal.upload', { title: 'Upload con preferenze', metadata: { marker } });
+    assert.ok(!('telegram' in res.channels), 'Telegram spento dalle preferenze: nessun tentativo');
+
+    const bad = await api.put('/api/notifications/preferences', { auth: 'admin', body: { events: { 'evento.inesistente': { telegram: true, email: true } } } });
+    assert.equal(bad.status, 400);
+
+    // Ripristina il default per gli altri test.
+    await api.put('/api/notifications/preferences', { auth: 'admin', body: { events: { 'portal.upload': { telegram: true, email: false } } } });
+  });
+});
