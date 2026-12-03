@@ -89,9 +89,14 @@ export default function PreventivoEditorPage() {
     () => (location.state as any)?.clientHint || null,
   );
   const [creatingCustomer, setCreatingCustomer] = useState(false);
+  // Il brief importato non porta email né telefono, che l'API richiede (almeno
+  // uno): prima il pulsante falliva sempre con un 400.
+  const [hintEmail, setHintEmail] = useState('');
+  const [hintPhone, setHintPhone] = useState('');
+  const hintHasContact = hintEmail.trim() !== '' || hintPhone.trim() !== '';
 
   const createAndLinkCustomer = async () => {
-    if (!clientHint) return;
+    if (!clientHint || !hintHasContact) return;
     setCreatingCustomer(true);
     try {
       const res = await apiFetch('/api/customers', {
@@ -99,7 +104,9 @@ export default function PreventivoEditorPage() {
         body: JSON.stringify({
           company_name: clientHint.nome || null,
           contact_name: clientHint.referente || clientHint.nome,
-          billing_address: clientHint.piva ? { vat_number: clientHint.piva } : {},
+          ...(hintEmail.trim() ? { email: hintEmail.trim() } : {}),
+          ...(hintPhone.trim() ? { phone: hintPhone.trim() } : {}),
+          ...(clientHint.piva ? { vat_number: clientHint.piva } : {}),
           createOnStripe: false,
         }),
       });
@@ -687,11 +694,28 @@ export default function PreventivoEditorPage() {
                   {clientHint.piva ? ` · P.IVA ${clientHint.piva}` : ''}
                   {clientHint.referente && clientHint.nome ? ` · Rif. ${clientHint.referente}` : ''}
                 </span>
+                <Input
+                  type="email"
+                  value={hintEmail}
+                  onChange={(e) => setHintEmail(e.target.value)}
+                  placeholder="Email"
+                  aria-label="Email del nuovo cliente"
+                  className="h-6 w-44 text-[11px]"
+                />
+                <Input
+                  type="tel"
+                  value={hintPhone}
+                  onChange={(e) => setHintPhone(e.target.value)}
+                  placeholder="Telefono"
+                  aria-label="Telefono del nuovo cliente"
+                  className="h-6 w-32 text-[11px]"
+                />
                 <Button
                   size="sm"
                   variant="outline"
                   className="h-6 text-[11px]"
-                  disabled={creatingCustomer}
+                  disabled={creatingCustomer || !hintHasContact}
+                  title={hintHasContact ? undefined : 'Serve almeno email o telefono'}
                   onClick={createAndLinkCustomer}
                 >
                   {creatingCustomer ? 'Creazione…' : 'Crea e collega'}
