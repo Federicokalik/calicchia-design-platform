@@ -48,7 +48,9 @@
  */
 
 import type { Logger } from 'pino';
+import { formatInTimeZone } from 'date-fns-tz';
 import { sql } from '../../../db';
+import { JOB_TIMEZONE } from '../../jobs/schedule';
 import { logger as rootLogger } from '../../logger';
 import { storeKindForMode, storeKindOverride } from '../backend-mode';
 import { CalendarUnavailableError } from '../errors';
@@ -125,7 +127,7 @@ export const GDPR_ERASURE_INCOMPLETE_ALERT = 'gdpr-erasure-incomplete';
 /** Giri programmati elencati in ParityView.recent. */
 const PARITY_RECENT_LIMIT = 30;
 
-/** Ora (locale del server, come runAtHour del cron) del giro notturno: cron/index.ts la usa per calendar-shadow-nightly. */
+/** Ora di Roma del giro notturno (come gli orari del cron, lib/jobs/schedule.ts): cron/index.ts la usa per calendar-shadow-nightly. */
 export const SHADOW_NIGHTLY_HOUR = 3;
 
 /** Giro notturno saltato per un run in corso: nuovo tentativo ogni 10 minuti per al più 3 ore. */
@@ -733,9 +735,9 @@ export async function runShadowNightly(opts: { retryUntil?: number; retryDelayMs
   }
 }
 
-/** Il giro orario cade nella finestra del giro notturno (ora locale del server, come il cron). */
+/** Il giro orario cade nella finestra del giro notturno (ora di Roma, come il cron). */
 export function inNightlyQuietWindow(now: Date): boolean {
-  const minutes = now.getHours() * 60 + now.getMinutes();
+  const minutes = Number(formatInTimeZone(now, JOB_TIMEZONE, 'H')) * 60 + Number(formatInTimeZone(now, JOB_TIMEZONE, 'm'));
   const nightly = SHADOW_NIGHTLY_HOUR * 60;
   const day = 24 * 60;
   const delta = ((minutes - nightly) % day + day) % day; // minuti dopo l'ora del notturno, in [0, 1440)

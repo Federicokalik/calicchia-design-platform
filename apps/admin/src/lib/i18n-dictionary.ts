@@ -971,6 +971,7 @@ export const literalEn: Record<string, string> = {
   'API Keys': 'API Keys',
   'Token MCP': 'MCP Tokens',
   'Audit Log': 'Audit Log',
+  'Job in background': 'Background jobs',
   'Second Brain': 'Second Brain',
   'Memoria': 'Memory',
   'Preferenze': 'Preferences',

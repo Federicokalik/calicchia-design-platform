@@ -271,8 +271,8 @@ describe('parità dello shadow: verifiche complete, giorni di calendario e fines
     }
   });
 
-  test('finestra del notturno: il giro orario non parte fra 02:55 e 03:15 (ora locale del cron)', () => {
-    const at = (h: number, m: number) => new Date(2026, 9, 16, h, m, 0);
+  test('finestra del notturno: il giro orario non parte fra 02:55 e 03:15 (ora di Roma, come il cron)', () => {
+    const at = (h: number, m: number) => new Date(romeIso('2026-10-16', `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`));
     assert.equal(inNightlyQuietWindow(at(2, 54)), false);
     assert.equal(inNightlyQuietWindow(at(2, 55)), true);
     assert.equal(inNightlyQuietWindow(at(3, 0)), true);
@@ -339,10 +339,10 @@ describe('giri programmati dello shadow', () => {
       assert.equal(await runShadowNightly({ retryDelayMs: 60_000, retryUntil: Date.now() + 120_000 }), 'retry');
       await sql`UPDATE cal_migration_runs SET status = 'succeeded', finished_at = now() WHERE id = ${active.id}::uuid`;
       // Nessun run attivo e fuori dalla finestra (04:00), ma il notturno aspetta il suo tentativo: niente giro orario.
-      await runShadowHourlyParity({ now: new Date(2026, 9, 16, 4, 0) });
+      await runShadowHourlyParity({ now: new Date(romeIso('2026-10-16', '04:00')) });
       assert.equal((await sql`SELECT 1 FROM cal_migration_runs WHERE kind = 'verify' AND id <> ${active.id}::uuid`).length, 0);
       cancelShadowNightlyRetry();
-      await runShadowHourlyParity({ now: new Date(2026, 9, 16, 4, 0) });
+      await runShadowHourlyParity({ now: new Date(romeIso('2026-10-16', '04:00')) });
       assert.equal((await sql`SELECT 1 FROM cal_migration_runs WHERE kind = 'verify' AND id <> ${active.id}::uuid`).length, 1, 'senza tentativi in attesa il giro orario riparte');
     } finally {
       cancelShadowNightlyRetry();
@@ -354,9 +354,9 @@ describe('giri programmati dello shadow', () => {
   test('orario nella finestra del notturno: nessuna verifica accodata', async () => {
     configureRadicaleRuntime({ client: new RadicaleClient({ baseUrl: 'http://127.0.0.1:9', password: 'x', retries: 0 }), principal: 'federico', watch: 'off', identitySource: 'remote' });
     await setState({ volume: VOLUME, shadow: true });
-    await runShadowHourlyParity({ now: new Date(2026, 9, 16, 3, 2) });
+    await runShadowHourlyParity({ now: new Date(romeIso('2026-10-16', '03:02')) });
     assert.equal((await sql`SELECT 1 FROM cal_migration_runs WHERE kind = 'verify'`).length, 0);
-    await runShadowHourlyParity({ now: new Date(2026, 9, 16, 11, 0) });
+    await runShadowHourlyParity({ now: new Date(romeIso('2026-10-16', '11:00')) });
     assert.equal((await sql`SELECT 1 FROM cal_migration_runs WHERE kind = 'verify'`).length, 1);
     await sql`DELETE FROM cal_jobs WHERE kind = 'migration_run'`;
     await sql`DELETE FROM cal_migration_runs`;
@@ -455,8 +455,10 @@ describe('handler del job shadow_mirror senza Radicale', () => {
     }
     // Lock libero: preso e rilasciato.
     assert.equal(await withShadowMigrationLock(async () => 42), 42);
+    // Solo questo database: i lock advisory di altri test sullo stesso cluster non contano.
     const [held] = await sql<Array<{ n: number }>>`
       SELECT count(*)::int AS n FROM pg_locks WHERE locktype = 'advisory' AND granted
+        AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
         AND ((classid::bigint << 32) | objid::bigint) = hashtext(${MIGRATION_LOCK_KEY})::bigint
     `;
     assert.equal(held.n, 0);

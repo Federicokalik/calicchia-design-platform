@@ -17,6 +17,7 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { brandPaletteSchema, encodeSharedPalette, type BrandPalette } from '@calicchia/shared/palette';
 import { sql } from '../db';
 import { sendEmail } from '../lib/email';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 import { hasClientRespondedOrBooked } from './lead-audit-sequence';
 import type { PaletteEmailBase } from '../templates/_palette';
@@ -25,6 +26,7 @@ import { renderPaletteEmail2, type PaletteCaseStudy } from '../templates/palette
 import { renderPaletteEmail3 } from '../templates/palette-email-3';
 
 const log = logger.child({ scope: 'lead-palette-sequence' });
+const JOB = 'lead-palette-sequence';
 
 const SEQUENCE_TYPE = 'palette-onboarding';
 const LAST_STEP = 3;
@@ -261,6 +263,11 @@ async function processSequenceRow(row: PaletteSequenceRow): Promise<void> {
 
   if (!result.success) {
     log.warn({ contactId: row.contact_id, step: row.step, error: result.error }, 'email not sent');
+    // Resta in coda e riprova al prossimo giro, ma il fallimento è visibile.
+    reportJobProblem(JOB, `Email ${row.step} della sequenza palette non inviata: ${result.error ?? 'errore sconosciuto'}`, {
+      contact_id: row.contact_id,
+      step: row.step,
+    });
     return;
   }
 
@@ -300,6 +307,10 @@ export async function runLeadPaletteSequence(): Promise<void> {
       await processSequenceRow(row);
     } catch (err) {
       log.error({ id: row.id, contactId: row.contact_id, step: row.step, err }, 'row error');
+      reportJobProblem(JOB, `Sequenza palette, email ${row.step}: ${err instanceof Error ? err.message : String(err)}`, {
+        contact_id: row.contact_id,
+        step: row.step,
+      });
     }
   }
 }

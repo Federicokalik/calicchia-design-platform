@@ -4,7 +4,25 @@
  */
 
 import { sql, jsonb } from '../../db';
+import { reportJobProblem } from '../jobs/report';
 import { NODE_TYPES } from './nodes';
+
+/** Job (job_runs) dei workflow lanciati dallo scheduler cron (cron/workflow-scheduler.ts). */
+export const WORKFLOW_SCHEDULER_JOB = 'workflow-scheduler';
+/** Job (job_runs) dei workflow avviati da eventi e webhook (triggers.ts, app.ts). */
+export const WORKFLOW_EVENT_JOB = 'workflow-eventi';
+
+/**
+ * Job a cui attribuire il fallimento di un'esecuzione. Null per le esecuzioni
+ * manuali dall'admin: l'esito torna già nella risposta.
+ */
+function workflowJobFor(triggerData: unknown): string | null {
+  if (!triggerData || typeof triggerData !== 'object') return null;
+  const t = triggerData as Record<string, unknown>;
+  if (t.scheduled === true) return WORKFLOW_SCHEDULER_JOB;
+  if (t.webhook === true || typeof t.event_type === 'string') return WORKFLOW_EVENT_JOB;
+  return null;
+}
 
 interface WorkflowNode {
   id: string;
@@ -108,6 +126,15 @@ export async function executeWorkflow(
       UPDATE workflows SET last_error = ${errorMsg}, last_executed_at = now(), updated_at = now()
       WHERE id = ${workflowId}
     `;
+    // Prima il fallimento restava solo in workflow_executions: ora marca il
+    // run del job che ha lanciato il workflow (pannello Sistema, onJobFailure).
+    const job = workflowJobFor(triggerData);
+    if (job) {
+      reportJobProblem(job, `Workflow "${workflow.name ?? workflowId}" fallito: ${errorMsg}`, {
+        workflow_id: workflowId,
+        execution_id: executionId,
+      });
+    }
     return { executionId, status: 'failed', result: { error: errorMsg } };
   }
 }

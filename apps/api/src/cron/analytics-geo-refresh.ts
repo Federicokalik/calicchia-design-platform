@@ -8,9 +8,11 @@
 import { spawn } from 'child_process';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'analytics-geo-refresh' });
+const JOB = 'analytics-geo-refresh';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -26,9 +28,13 @@ export async function runAnalyticsGeoRefresh(): Promise<void> {
     child.on('exit', (code) => {
       if (code !== 0) {
         log.warn(`download script exited ${code}`);
+        reportJobProblem(JOB, `Download del database GeoLite2 non riuscito (uscita ${code})`);
       }
       res();
     });
-    child.on('error', () => res());
+    child.on('error', (err) => {
+      reportJobProblem(JOB, `Script di download GeoLite2 non avviato: ${err.message}`);
+      res();
+    });
   });
 }
