@@ -12,6 +12,16 @@ Decisioni già prese con te:
 - **Progetti:** eliminabili davvero.
 - **Incassi:** conteggio esatto di ogni euro, da qualunque origine (lead o no).
 
+### Stato di avanzamento
+
+| Fase | Stato | Dove |
+|---|---|---|
+| F0 Sicurezza e bug bloccanti | **completata** — upload S4, dati riservati, campi scrivibili, portale, CRM, FK fiscali (174), inbox, sidebar, brand sull'admin, KPI analytics, test del calendario indipendenti dalla data | PR #25 |
+| F1 Test e notifiche | **completata** — `notify()` + catalogo eventi (175), campanella e pagina `/notifiche`, preferenze per evento, eventi collegati (portale, preventivi, firme, pagamenti, lead, GDPR, domini, dunning, job), registro dei job e pannello Sistema (176), orari dei job in ora di Roma con recupero all'avvio, timeline delle campagne (177), sweep di tutte le GET admin in CI (233 rotte), test di flusso con S3 finto, sidebar per attività | branch `fase-1-notifiche` |
+| F1 — da decidere | cron interni per `domains/check-expiring` e la pubblicazione programmata del blog: in attesa di sapere se esiste un cron esterno su Portainer (rischio di doppi invii) | — |
+| F2 Accesso | da fare — Better Auth + passkey (Vaultwarden su PC e telefono) | — |
+| F3–F8 | da fare | — |
+
 ---
 
 ## 0. Principi (perché questo refactoring non diventi un altro v2 a metà)
