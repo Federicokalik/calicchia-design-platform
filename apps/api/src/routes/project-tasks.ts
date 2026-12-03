@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { pickAllowedFields } from '../lib/http/allowed-fields';
 
 export const projectTasks = new Hono();
 
@@ -87,8 +88,15 @@ projectTasks.get('/by-project/:projectId', async (c) => {
   return c.json({ tasks, grouped });
 });
 
+/** Colonne di project_tasks scrivibili dall'admin (source e timestamp restano al server). */
+const TASK_WRITABLE_FIELDS = [
+  'title', 'description', 'status', 'priority', 'due_date', 'estimated_hours', 'actual_hours',
+  'milestone_id', 'parent_task_id', 'assigned_to', 'checklist', 'tags', 'visible_to_client',
+  'sort_order', 'completed_at', 'request_category',
+] as const;
+
 projectTasks.post('/', async (c) => {
-  const body = await c.req.json();
+  const body = pickAllowedFields(await c.req.json(), [...TASK_WRITABLE_FIELDS, 'project_id'], { entity: 'il task' });
 
   if (!body.title || !body.project_id) {
     return c.json({ error: 'Titolo e progetto richiesti' }, 400);
@@ -97,7 +105,7 @@ projectTasks.post('/', async (c) => {
   const [maxRow] = await sql`
     SELECT COALESCE(MAX(sort_order), -1) AS max_order
     FROM project_tasks
-    WHERE project_id = ${body.project_id} AND status = ${body.status || 'todo'}
+    WHERE project_id = ${String(body.project_id)} AND status = ${String(body.status || 'todo')}
   `;
   // COALESCE(..., -1) copre già la lista vuota; con `|| -1` un max di 0 dava sempre 0.
   const sortOrder = Number(maxRow.max_order) + 1;
@@ -108,7 +116,8 @@ projectTasks.post('/', async (c) => {
 
 projectTasks.put('/:id', async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  const body = pickAllowedFields(await c.req.json(), TASK_WRITABLE_FIELDS, { entity: 'il task' });
+  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
   const [task] = await sql`
     UPDATE project_tasks SET ${sql({ ...body, updated_at: new Date().toISOString() })}
     WHERE id = ${id} RETURNING *

@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { pickAllowedFields } from '../lib/http/allowed-fields';
 import { defaultTaxRate } from '../lib/tax/default-rate';
 
 export const clientProjects = new Hono();
@@ -422,8 +423,22 @@ clientProjects.get('/:id', async (c) => {
   return c.json({ project, tasks, milestones });
 });
 
+/**
+ * Colonne di client_projects scrivibili dall'admin. Fuori: id, timestamp,
+ * deleted_at, progress_percentage e actual_hours (calcolati dai trigger).
+ */
+const PROJECT_WRITABLE_FIELDS = [
+  'customer_id', 'name', 'description', 'project_type', 'project_category', 'status', 'priority',
+  'start_date', 'target_end_date', 'actual_end_date',
+  'budget_amount', 'estimated_hours', 'hourly_rate', 'currency',
+  'staging_url', 'production_url', 'repo_url', 'figma_url',
+  'visible_to_client', 'client_notes', 'internal_notes', 'tags', 'metadata',
+  'collaborator_id', 'referred_by', 'assigned_to', 'subscription_id',
+  'pipeline_steps', 'current_step',
+] as const;
+
 clientProjects.post('/', async (c) => {
-  const body = await c.req.json();
+  const body = pickAllowedFields(await c.req.json(), PROJECT_WRITABLE_FIELDS, { entity: 'il progetto' });
 
   if (!body.name || !body.customer_id) {
     return c.json({ error: 'Nome e cliente richiesti' }, 400);
@@ -435,7 +450,8 @@ clientProjects.post('/', async (c) => {
 
 clientProjects.put('/:id', async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  const body = pickAllowedFields(await c.req.json(), PROJECT_WRITABLE_FIELDS, { entity: 'il progetto' });
+  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
 
   const [project] = await sql`
     UPDATE client_projects SET ${sql({ ...body, updated_at: new Date().toISOString() })}

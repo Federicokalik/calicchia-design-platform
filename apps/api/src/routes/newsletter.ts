@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { pickAllowedFields } from '../lib/http/allowed-fields';
 import { authMiddleware } from '../middleware/auth';
 import { captcha } from '../lib/captcha';
 import { getClientIp } from '../lib/client-ip';
@@ -176,7 +177,10 @@ newsletter.get('/', authMiddleware, async (c) => {
 
 newsletter.put('/:id', authMiddleware, async (c) => {
   const id = c.req.param('id');
-  const body = await c.req.json();
+  // Solo dati anagrafici: stato, consenso e token seguono i flussi di
+  // conferma/disiscrizione (prova del consenso), non una modifica a mano.
+  const body = pickAllowedFields(await c.req.json(), ['name', 'tags', 'metadata'], { entity: "l'iscritto" });
+  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
 
   const [subscriber] = await sql`
     UPDATE newsletter_subscribers SET ${sql(body)} WHERE id = ${id} RETURNING *
