@@ -1252,17 +1252,7 @@
           "has_consent_ip": true
         },
         "projections": [],
-        "leads": [
-          {
-            "name": "Cliente dal sito",
-            "email": "<prefix>-sito@test.invalid",
-            "phone": "+39 351 000 0000",
-            "company": "Officina Rossi",
-            "source": "booking_<prefix>-approvazione",
-            "status": "new",
-            "notes": "Vorrei parlare del nuovo sito."
-          }
-        ]
+        "leads": []
       }
     },
     "bookings/200-domande-in-presenza": {
@@ -1353,17 +1343,7 @@
             "status": "confirmed"
           }
         ],
-        "leads": [
-          {
-            "name": "Cliente dal sito",
-            "email": "<prefix>-sito@test.invalid",
-            "phone": "+39 351 000 0000",
-            "company": "Officina Rossi",
-            "source": "booking_<prefix>-sopralluogo",
-            "status": "new",
-            "notes": "Vorrei parlare del nuovo sito."
-          }
-        ]
+        "leads": []
       }
     },
     "bookings/400-corpo-non-json": {
@@ -2414,17 +2394,7 @@
             "status": "confirmed"
           }
         ],
-        "leads": [
-          {
-            "name": "Cliente dal sito",
-            "email": "<prefix>-sito@test.invalid",
-            "phone": "+39 351 000 0000",
-            "company": "Officina Rossi",
-            "source": "booking_<prefix>-buffer-asimmetrici",
-            "status": "new",
-            "notes": "Vorrei parlare del nuovo sito."
-          }
-        ]
+        "leads": []
       }
     },
     "manage/dettaglio": {
