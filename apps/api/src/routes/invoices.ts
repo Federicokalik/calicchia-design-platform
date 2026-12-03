@@ -10,6 +10,7 @@ import {
 import { loadSetting } from '../lib/settings-store';
 import { defaultTaxRate } from '../lib/tax/default-rate';
 import { effectiveFiscal } from '../lib/customers/fiscal';
+import { customerEmbedJson } from '../lib/customers/embed';
 
 export const invoices = new Hono();
 
@@ -53,7 +54,7 @@ invoices.get('/:id', async (c) => {
   const id = c.req.param('id');
 
   const rows = await sql`
-    SELECT i.*, to_jsonb(c.*) AS customers
+    SELECT i.*, ${customerEmbedJson()} AS customers
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
     WHERE i.id = ${id}
@@ -303,7 +304,7 @@ invoices.get('/:id/sdi-xml', async (c) => {
   const id = c.req.param('id');
 
   const [row] = (await sql`
-    SELECT i.*, to_jsonb(c.*) AS customer
+    SELECT i.*, ${customerEmbedJson()} AS customer
     FROM invoices i
     LEFT JOIN customers c ON c.id = i.customer_id
     WHERE i.id = ${id}

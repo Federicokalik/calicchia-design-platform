@@ -3,6 +3,7 @@ import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { sql, jsonb } from '../db';
 import { zValidator } from '../lib/z-validator';
+import { customerEmbedJson } from '../lib/customers/embed';
 import { createStripeSubscriptionCheckoutSession, cancelStripeSubscription, isStripeConfigured } from '../lib/stripe';
 import { createPaypalSubscription, cancelPaypalSubscription, isPaypalReady } from '../lib/paypal';
 
@@ -57,7 +58,7 @@ subscriptions.get('/:id', async (c) => {
   const id = c.req.param('id');
 
   const rows = await sql`
-    SELECT s.*, to_jsonb(c.*) AS customers
+    SELECT s.*, ${customerEmbedJson()} AS customers
     FROM subscriptions s
     LEFT JOIN customers c ON c.id = s.customer_id
     WHERE s.id = ${id}

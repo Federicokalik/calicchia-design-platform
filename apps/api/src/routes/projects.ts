@@ -42,7 +42,7 @@ projects.get('/', async (c) => {
     ORDER BY display_order ASC, created_at DESC
   `;
 
-  return c.json({ projects: rows });
+  return c.json({ projects: rows.map(({ search_vector: _sv, ...p }) => p) });
 });
 
 // ========== GET ONE ==========
@@ -53,7 +53,8 @@ projects.get('/:id', async (c) => {
   const [project] = await sql`SELECT * FROM projects WHERE id = ${id}`;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
-  return c.json({ project });
+  const { search_vector: _sv, ...safeProject } = project;
+  return c.json({ project: safeProject });
 });
 
 // ========== CREATE ==========
