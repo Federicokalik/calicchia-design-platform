@@ -315,6 +315,7 @@ portalAdmin.get('/projects/:projectId/messages', async (c) => {
     FROM project_comments pc
     WHERE pc.project_id = ${projectId}
       AND pc.is_internal = false
+      AND pc.task_id IS NULL
     ORDER BY pc.created_at ASC
     LIMIT ${limit}
   ` as Array<Record<string, unknown>>;

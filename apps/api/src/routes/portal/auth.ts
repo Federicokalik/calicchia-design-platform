@@ -14,6 +14,15 @@ import { sendEmail } from '../../lib/email';
 import { renderMagicLinkEmail } from '../../templates/magic-link';
 import { logger } from '../../lib/logger';
 
+/**
+ * Clienti e collaboratori che possono usare il portale. Fuori chi è stato
+ * disattivato (DELETE /api/customers imposta 'inactive'), eliminato o
+ * anonimizzato per GDPR: prima bastava avere ancora il codice o un JWT di 30
+ * giorni. Un cliente 'suspended' resta dentro: dal portale deve poter pagare.
+ */
+const portalCustomerAllowed = () => sql`status <> 'inactive' AND deleted_at IS NULL AND anonymized_at IS NULL`;
+const portalCollaboratorAllowed = () => sql`status <> 'inactive'`;
+
 const log = logger.child({ scope: 'portal-auth' });
 
 export type PortalRole = 'client' | 'collaborator';
@@ -115,6 +124,7 @@ async function findActorByCode(accessCode: string, normalizedEmail?: string): Pr
     SELECT id, email, contact_name, company_name, portal_access_code_hash, portal_logo, session_version
     FROM customers
     WHERE portal_access_code_hash IS NOT NULL
+      AND ${portalCustomerAllowed()}
       ${prefix ? sql`AND (portal_access_code_prefix = ${prefix} OR portal_access_code_prefix IS NULL)` : sql``}
       ${normalizedEmail ? sql`AND LOWER(email) = ${normalizedEmail}` : sql``}
   `) as Array<Omit<ClientActor, 'role'>>;
@@ -130,6 +140,7 @@ async function findActorByCode(accessCode: string, normalizedEmail?: string): Pr
     SELECT id, email, name, company, portal_access_code_hash, session_version
     FROM collaborators
     WHERE portal_access_code_hash IS NOT NULL
+      AND ${portalCollaboratorAllowed()}
       ${prefix ? sql`AND (portal_access_code_prefix = ${prefix} OR portal_access_code_prefix IS NULL)` : sql``}
       ${normalizedEmail ? sql`AND LOWER(email) = ${normalizedEmail}` : sql``}
   `) as Array<Omit<CollaboratorActor, 'role'>>;
@@ -169,10 +180,10 @@ export async function portalAuth(c: Context, next: Next) {
   const role = payload.role as PortalRole;
   const rows = role === 'client'
     ? (await sql`
-        SELECT session_version FROM customers WHERE id = ${actorId} LIMIT 1
+        SELECT session_version FROM customers WHERE id = ${actorId} AND ${portalCustomerAllowed()} LIMIT 1
       `) as Array<{ session_version: number }>
     : (await sql`
-        SELECT session_version FROM collaborators WHERE id = ${actorId} LIMIT 1
+        SELECT session_version FROM collaborators WHERE id = ${actorId} AND ${portalCollaboratorAllowed()} LIMIT 1
       `) as Array<{ session_version: number }>;
   const row = rows[0];
 
@@ -245,7 +256,7 @@ authRoutes.post('/request-link', magicLinkRequestLimit, async (c) => {
 
   const [customer] = (await sql`
     SELECT id, email, contact_name FROM customers
-    WHERE LOWER(email) = ${email}
+    WHERE LOWER(email) = ${email} AND ${portalCustomerAllowed()}
     LIMIT 1
   `) as Array<{ id: string; email: string; contact_name: string | null }>;
 
@@ -311,7 +322,7 @@ authRoutes.post('/exchange-token', portalLoginLimit, async (c) => {
   const [customer] = (await sql`
     SELECT id, email, contact_name, company_name, portal_logo, session_version
     FROM customers
-    WHERE id = ${result.customer_id}
+    WHERE id = ${result.customer_id} AND ${portalCustomerAllowed()}
     LIMIT 1
   `) as Array<{
     id: string;

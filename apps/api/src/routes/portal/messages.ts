@@ -50,6 +50,8 @@ messagesRoutes.get('/projects/:id/messages', portalAuth, async (c) => {
     FROM project_comments pc
     WHERE pc.project_id = ${projectId}
       AND pc.is_internal = false
+      -- I commenti ai task sono note di lavoro, non messaggi al cliente.
+      AND pc.task_id IS NULL
       ${beforeFilter}
     ORDER BY pc.created_at DESC
     LIMIT ${limit}
@@ -69,6 +71,7 @@ messagesRoutes.get('/projects/:id/messages', portalAuth, async (c) => {
       UPDATE project_comments SET is_read = true
       WHERE project_id = ${projectId}
         AND is_internal = false
+        AND task_id IS NULL
         AND is_read = false
         AND id = ANY(${justReturnedIds}::uuid[])
     `;
