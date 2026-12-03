@@ -129,7 +129,18 @@ export interface LineInput {
  * servizi, in forfettario). Una riga di bollo passata a mano è sostituita dal
  * calcolo, così non si duplica.
  */
-export async function computeLines(inputs: readonly LineInput[]): Promise<{
+/**
+ * Come si tratta il bollo (2 € sopra 77,47 € di servizi, forfettario):
+ *  - add       la rivalsa si aggiunge alle righe (fattura a mano, proforma);
+ *  - included  le righe sono già l'incassato: la rivalsa si ricava dentro,
+ *              così il totale della fattura è quanto è entrato. Se togliendo
+ *              2 € i servizi scendono sotto soglia, niente rivalsa: il bollo
+ *              resta dovuto (DatiBollo) e lo paga il fornitore (→ absorb);
+ *  - absorb    nessuna rivalsa, bollo comunque dichiarato se sopra soglia.
+ */
+export type StampDutyMode = 'add' | 'included' | 'absorb';
+
+export async function computeLines(inputs: readonly LineInput[], mode: StampDutyMode = 'add'): Promise<{
   lines: EInvoiceLine[];
   subtotal_cents: number;
   stamp_duty_cents: number;
@@ -144,10 +155,21 @@ export async function computeLines(inputs: readonly LineInput[]): Promise<{
     if (l.quantity !== undefined && (!Number.isFinite(l.quantity) || l.quantity <= 0)) throw new EInvoiceError('Quantità non valida');
   }
   const forfettario = settings.regime === 'forfettario';
-  const totals = computeProformaTotals(
-    services.map((l) => ({ description: l.description, quantity: l.quantity ?? 1, unit_price_cents: Math.round(l.unit_price_cents) })),
-    { applyStampDuty: forfettario, stampDuty: settings.stampDuty },
-  );
+  const rule = settings.stampDuty;
+  let inputsForTotals = services.map((l) => ({ description: l.description, quantity: l.quantity ?? 1, unit_price_cents: Math.round(l.unit_price_cents) }));
+  let applyStampDuty = forfettario && mode !== 'absorb';
+  if (forfettario && mode === 'included') {
+    const gross = inputsForTotals.reduce((n, l) => n + Math.round(l.quantity * l.unit_price_cents), 0);
+    // La riga più grande a quantità 1 cede l'importo del bollo.
+    const idx = inputsForTotals.reduce((best, l, i) =>
+      l.quantity === 1 && l.unit_price_cents >= rule.amount_cents && (best < 0 || l.unit_price_cents > inputsForTotals[best].unit_price_cents) ? i : best, -1);
+    if (gross - rule.amount_cents > rule.threshold_cents && idx >= 0) {
+      inputsForTotals = inputsForTotals.map((l, i) => (i === idx ? { ...l, unit_price_cents: l.unit_price_cents - rule.amount_cents } : l));
+    } else {
+      applyStampDuty = false;
+    }
+  }
+  const totals = computeProformaTotals(inputsForTotals, { applyStampDuty, stampDuty: rule });
   return {
     lines: totals.lines.map((l) => ({
       description: l.kind === 'stamp_duty' ? STAMP_DUTY_DESCRIPTION : l.description,
@@ -172,6 +194,8 @@ export interface DraftInput {
   documentType?: DocumentType;
   relatedInvoiceId?: string | null;
   lines: LineInput[];
+  /** Bollo: 'add' (default) o 'included' (righe = incassato). */
+  stampDuty?: StampDutyMode;
   /** Incassi documentati: [paymentId, quota in centesimi]. */
   payments?: Array<{ paymentId: string; amountCents: number }>;
   paymentMethod?: string | null;
@@ -183,7 +207,7 @@ export interface DraftInput {
 export async function createDraft(input: DraftInput, outerTx?: Tx): Promise<EInvoiceRow> {
   if (!input.customerId) throw new EInvoiceError('Serve il cliente');
   if (!input.lines?.length) throw new EInvoiceError('Serve almeno una riga');
-  const computed = await computeLines(input.lines);
+  const computed = await computeLines(input.lines, input.stampDuty ?? 'add');
   if (computed.total_cents <= 0) throw new EInvoiceError('Il totale deve essere maggiore di zero');
   const settings = await loadSetting('billing.einvoice') as { payment_method?: string };
   const run = async (tx: Tx) => {
@@ -241,7 +265,9 @@ export async function updateDraft(id: string, patch: {
     if (patch.causale !== undefined) set.causale = patch.causale;
     if (patch.notes !== undefined) set.notes = patch.notes;
     if (patch.lines) {
-      const computed = await computeLines(patch.lines);
+      // Bozza con bollo a carico del fornitore (incasso appena sopra soglia): resta così.
+      const absorbed = current.stamp_duty_virtual && current.stamp_duty_cents === 0;
+      const computed = await computeLines(patch.lines, absorbed ? 'absorb' : 'add');
       if (computed.total_cents <= 0) throw new EInvoiceError('Il totale deve essere maggiore di zero');
       Object.assign(set, {
         line_items: jsonb(computed.lines),
@@ -320,6 +346,8 @@ export async function draftForPayment(
     customerId: String(p.customer_id),
     projectId: (p.project_id as string) ?? null,
     lines,
+    // Il totale della fattura è l'incassato: bollo compreso, non in più.
+    stampDuty: 'included',
     payments: [{ paymentId, amountCents: remaining }],
     paymentMethod: methodCode(String(p.method)),
     createdBy: opts.createdBy ?? null,
@@ -411,6 +439,7 @@ export async function draftFromPayments(paymentIds: string[], opts: { createdBy?
     customerId: String(rows[0].customer_id),
     projectId: projects.size === 1 ? String([...projects][0]) : null,
     lines,
+    stampDuty: 'included',
     payments: payable.map((p) => ({ paymentId: p.id, amountCents: p.remaining })),
     paymentMethod: methodCode(String(rows[0].method)),
     createdBy: opts.createdBy ?? null,

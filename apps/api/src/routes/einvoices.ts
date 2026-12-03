@@ -166,7 +166,7 @@ einvoices.get('/summary', async (c) => {
       SELECT p.amount_cents - p.refunded_cents - COALESCE((
         SELECT sum(ep.amount_cents) FROM e_invoice_payments ep JOIN e_invoices e ON e.id = ep.invoice_id
         WHERE ep.payment_id = p.id AND e.document_type = 'TD01'), 0) AS rest
-      FROM payments p WHERE p.voided_at IS NULL AND p.source <> 'import' AND extract(year FROM p.received_on) = ${year}
+      FROM payments p WHERE p.voided_at IS NULL AND p.source <> 'import'
     ) t WHERE rest > 0
   `;
   const [received] = await sql`SELECT count(*) AS n FROM received_invoices WHERE status = 'to_review'`;
@@ -433,7 +433,7 @@ einvoices.post('/:id/issue', async (c) => {
     if (input.send && getProvider().transmits) {
       const outcome = await sendInvoice(row.id);
       row = outcome.invoice;
-      if (outcome.errors) return c.json({ invoice: presentInvoice(row), send_errors: outcome.errors }, 422);
+      if (outcome.errors) return c.json({ invoice: presentInvoice(row), send_errors: outcome.errors, error: 'Il provider ha rifiutato la fattura: correggila e rinviala' }, 422);
     }
     return c.json({ invoice: presentInvoice(row) });
   } catch (err) {
@@ -444,7 +444,7 @@ einvoices.post('/:id/issue', async (c) => {
 einvoices.post('/:id/send', async (c) => {
   try {
     const outcome = await sendInvoice(c.req.param('id'));
-    if (outcome.errors) return c.json({ invoice: presentInvoice(outcome.invoice), send_errors: outcome.errors }, 422);
+    if (outcome.errors) return c.json({ invoice: presentInvoice(outcome.invoice), send_errors: outcome.errors, error: 'Il provider ha rifiutato la fattura: correggila e rinviala' }, 422);
     return c.json({ invoice: presentInvoice(outcome.invoice) });
   } catch (err) {
     return fail(c, err);

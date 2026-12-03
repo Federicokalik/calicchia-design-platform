@@ -241,7 +241,19 @@ describe('bozze automatiche', () => {
     const [link] = await sql`SELECT e.id, e.status, e.total_cents, e.payment_method FROM e_invoice_payments ep JOIN e_invoices e ON e.id = ep.invoice_id WHERE ep.payment_id = ${p1.payment.id}`;
     assert.ok(link, 'bozza creata');
     assert.equal(link.status, 'draft');
-    assert.equal(Number(link.total_cents), 24_600, '244 € + bollo');
+    assert.equal(Number(link.total_cents), 24_400, 'il totale è l\'incassato: bollo compreso, non in più');
+    const [lines] = await sql`SELECT line_items, stamp_duty_cents FROM e_invoices WHERE id = ${link.id}`;
+    assert.equal(Number(lines.stamp_duty_cents), 200);
+    assert.equal((lines.line_items as Array<{ kind: string; amount_cents: number }>).find((l) => l.kind === 'service')!.amount_cents, 24_200);
+
+    // Incasso appena sopra soglia: togliendo il bollo si scenderebbe sotto
+    // 77,47 €, quindi niente rivalsa ma bollo dichiarato (a carico del fornitore).
+    const edge = await recordPayment({
+      amountCents: 7_900, receivedOn: '2026-02-12', method: 'bank_transfer', source: 'manual',
+      customerId: perPayment.id, description: `${marker} soglia`,
+    });
+    const [e] = await sql`SELECT e.total_cents, e.stamp_duty_cents, e.stamp_duty_virtual FROM e_invoice_payments ep JOIN e_invoices e ON e.id = ep.invoice_id WHERE ep.payment_id = ${edge.payment.id}`;
+    assert.deepEqual([Number(e.total_cents), Number(e.stamp_duty_cents), e.stamp_duty_virtual], [7_900, 0, true]);
     assert.equal(link.payment_method, 'MP05');
 
     // Stesso incasso registrato di nuovo (idempotente): nessuna seconda bozza.
@@ -250,7 +262,7 @@ describe('bozze automatiche', () => {
       customerId: perPayment.id, description: `${marker} acconto`, provider: 'test', providerRef: `${marker}-dup`,
     });
     const [{ n }] = await sql`SELECT count(*)::int AS n FROM e_invoices WHERE customer_id = ${perPayment.id}`;
-    assert.equal(n, 2, 'il secondo è un incasso diverso (altro provider_ref)');
+    assert.equal(n, 3, 'il secondo è un incasso diverso (altro provider_ref)');
 
     const p2 = await recordPayment({
       amountCents: 10_000, receivedOn: '2026-02-11', method: 'bank_transfer', source: 'manual',
@@ -275,7 +287,7 @@ describe('bozze automatiche', () => {
     await refundPayment({ paymentId: p.payment.id }, 5_000, { reason: 'parziale' });
     const [d2] = await sql`SELECT e.id, e.subtotal_cents FROM e_invoice_payments ep JOIN e_invoices e ON e.id = ep.invoice_id WHERE ep.payment_id = ${p.payment.id}`;
     assert.notEqual(d2.id, d1.invoice_id, 'bozza rifatta');
-    assert.equal(Number(d2.subtotal_cents), 15_000, 'sul netto del rimborso');
+    assert.equal(Number(d2.subtotal_cents), 14_800, 'sul netto del rimborso, bollo compreso');
     await voidPayment(p.payment.id, 'errore');
     const [gone] = await sql`SELECT 1 FROM e_invoices WHERE id = ${d2.id}`;
     assert.equal(gone, undefined, 'bozza tolta con l\'incasso annullato');
@@ -460,8 +472,13 @@ describe('provider SDI (Invoicetronic finto)', () => {
     const out = await sendInvoice(inv.id, provider);
     assert.ok(out.errors?.length);
     assert.equal(out.errors![0].code, '00200');
-    assert.equal(out.invoice.status, 'issued');
+    assert.equal(out.invoice.status, 'rejected', 'non arrivata allo SDI: si corregge e si rinvia');
     assert.equal((out.invoice.sdi_errors as Array<{ hint: string }>)[0].hint, 'Controlla le righe');
+    const fixed = await updateDraft(inv.id, { lines: [{ description: `${marker} riga corretta`, unit_price_cents: 5_000 }] });
+    assert.equal(fixed.number, inv.number);
+    const retry = await sendInvoice(inv.id, provider);
+    assert.equal(retry.errors, undefined);
+    assert.equal(retry.invoice.status, 'sent');
   });
 
   test('scarto: si corregge e si rinvia con stesso numero e data, file nuovo', async () => {

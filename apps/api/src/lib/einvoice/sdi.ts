@@ -236,9 +236,13 @@ export async function sendInvoice(id: string, provider: EInvoicingProvider = get
       `;
     } catch (err) {
       if (err instanceof ProviderError && err.validation) {
+        // Non è arrivata allo SDI: come uno scarto, si corregge (righe o dati
+        // del cliente) e si rinvia con lo stesso numero e un XML rigenerato.
         validationErrors = err.errors.length ? err.errors : [{ code: 'validazione', description: err.message }];
         await tx`
-          UPDATE e_invoices SET sdi_message = ${err.message}, sdi_errors = ${jsonb(validationErrors)}, updated_at = now()
+          UPDATE e_invoices SET status = 'rejected', sdi_state = NULL,
+            sdi_message = ${`Rifiutata dalla validazione del provider (non trasmessa allo SDI): ${err.message}`},
+            sdi_errors = ${jsonb(validationErrors)}, updated_at = now()
           WHERE id = ${id}
         `;
       } else {
