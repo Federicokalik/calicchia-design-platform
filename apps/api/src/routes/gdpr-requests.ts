@@ -229,7 +229,7 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
         FROM geo_audits
         WHERE LOWER(email) = ${email} OR lead_id = ANY(${leadIds as any})`,
     anyLinked
-      ? sql`SELECT id, title, total, status, created_at FROM quotes_v2
+      ? sql`SELECT id, title, total, status, created_at FROM quotes
             WHERE customer_id = ANY(${customerIds as any}) OR lead_id = ANY(${leadIds as any})
             ORDER BY created_at`
       : Promise.resolve([] as any[]),

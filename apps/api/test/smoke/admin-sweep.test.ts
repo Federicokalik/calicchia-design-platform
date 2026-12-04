@@ -54,7 +54,7 @@ const LIST_BUDGET_BYTES = 300 * 1024;
  * Nomi presi dalle colonne reali del database (\d): customers e collaborators
  * (portal_access_code_hash, search_vector anche in blog_posts, projects e
  * notes), users (password_hash, mfa_secret, mfa_backup_codes), admin_sessions
- * (refresh_token_hash, previous_refresh_token_hash), quotes_v2 e
+ * (refresh_token_hash, previous_refresh_token_hash), quotes e
  * signable_documents (otp_code, otp_hash, signature_token, sign_token),
  * mcp_tokens, caldav_app_passwords, device_tokens e portal_login_tokens
  * (token_hash), mcp_otp_codes (code_hash), api_keys (key_hash), email_accounts

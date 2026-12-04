@@ -281,13 +281,13 @@ dashboard.get('/quotes-summary', async (c) => {
 
   const [pendingQuotes, acceptedData] = await Promise.all([
     sql`
-      SELECT q.status, q.total, q.customer_id, q.title, q.quote_number, q.created_at,
+      SELECT q.status, q.total, q.customer_id, q.title, NULL::text AS quote_number, q.created_at,
         COALESCE(c.company_name, c.contact_name) AS customer_name
       FROM quotes q
       LEFT JOIN customers c ON c.id = q.customer_id
       WHERE q.status IN ('draft', 'sent', 'viewed')
     `,
-    sql`SELECT COUNT(*) AS count FROM quotes WHERE status = 'accepted' AND created_at >= ${monthStart}`,
+    sql`SELECT COUNT(*) AS count FROM quotes WHERE status = 'signed' AND signed_at >= ${monthStart}`,
   ]);
 
   const pendingTotal = pendingQuotes.reduce((acc, q) => acc + (Number(q.total) || 0), 0);

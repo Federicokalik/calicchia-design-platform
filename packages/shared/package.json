@@ -11,10 +11,11 @@
     "./validators": "./src/validators.ts",
     "./utils": "./src/utils.ts",
     "./calendar-v2": "./src/calendar-v2.ts",
-    "./palette": "./src/palette/index.ts"
+    "./palette": "./src/palette/index.ts",
+    "./linkify": "./src/linkify.ts"
   },
   "scripts": {
-    "test": "tsx --test src/palette/palette.test.ts"
+    "test": "tsx --test src/palette/palette.test.ts src/linkify.test.ts"
   },
   "dependencies": {
     "zod": "^3.25.0"

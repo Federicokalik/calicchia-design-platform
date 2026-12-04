@@ -1,5 +1,5 @@
 /**
- * Campi di quotes_v2 che non escono dall'API admin.
+ * Campi di quotes che non escono dall'API admin.
  *
  * - signature_token: è la capability del link di firma. Nell'elenco non serve;
  *   nel dettaglio si espone il link già pronto (`sign_url`), non il token.

@@ -137,7 +137,7 @@ export function createCrmFixtures(label: string): CrmFixtures {
         await sql`DELETE FROM payments_stripe_legacy WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM proformas WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM invoices WHERE customer_id = ANY(${ids}::uuid[])`;
-        await sql`DELETE FROM quotes_v2 WHERE customer_id = ANY(${ids}::uuid[])`;
+        await sql`DELETE FROM quotes WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM domains WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM subscriptions WHERE customer_id = ANY(${ids}::uuid[])`;
         await sql`DELETE FROM customers WHERE id = ANY(${ids}::uuid[])`;

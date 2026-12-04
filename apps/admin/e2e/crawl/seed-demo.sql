@@ -18,7 +18,7 @@ DELETE FROM payment_schedules WHERE project_id::text LIKE '20000000-%';
 DELETE FROM payment_tracker   WHERE id::text LIKE '60000000-%';
 DELETE FROM proformas         WHERE id::text LIKE '70000000-%';
 DELETE FROM invoices          WHERE id::text LIKE '80000000-%';
-DELETE FROM quotes_v2         WHERE id::text LIKE '30000000-%';
+DELETE FROM quotes         WHERE id::text LIKE '30000000-%';
 DELETE FROM subscriptions     WHERE id::text LIKE '90000000-%';
 DELETE FROM domains           WHERE customer_id::text LIKE '10000000-%';
 DELETE FROM client_projects   WHERE id::text LIKE '20000000-%';
@@ -111,7 +111,7 @@ INSERT INTO timeline_events (project_id, customer_id, type, title, description, 
  ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'message', 'Nuovo messaggio dal cliente', NULL, 'client');
 
 -- ─── Preventivi v2 ─────────────────────────────────────────────────
-INSERT INTO quotes_v2 (id, customer_id, lead_id, title, description, items, subtotal, tax_rate, tax_amount, total, valid_until, status, sent_at, viewed_at, signed_at, signer_name, project_id, created_at) VALUES
+INSERT INTO quotes (id, customer_id, lead_id, title, description, items, subtotal, tax_rate, tax_amount, total, valid_until, status, sent_at, viewed_at, signed_at, signer_name, project_id, created_at) VALUES
  ('30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', NULL, 'Sito web e SEO locale', NULL,
   '[{"description":"Sito vetrina","quantity":1,"unit_price":1200},{"description":"SEO locale","quantity":1,"unit_price":239}]', 1439, 0, 0, 1439,
   CURRENT_DATE + 20, 'signed', now() - interval '12 days', now() - interval '11 days', now() - interval '10 days', 'Laura Bianchi', '20000000-0000-4000-8000-000000000001', now() - interval '13 days'),

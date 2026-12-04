@@ -7,6 +7,7 @@ import matter from 'gray-matter';
 import { sql, jsonb } from '../../db';
 import { generateText } from '../agent/llm-router';
 import { parseStructuredQuoteMarkdown } from './markdown-parser';
+import { syncPlanFromTemplateNow } from './plan';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // KB_DIR (set in production) points at the files delivered by kb-bootstrap.ts;
@@ -480,7 +481,7 @@ async function insertQuoteDraft(
   const autoCreateProject = contratto ? (contratto.data as { auto?: boolean }).auto ?? true : true;
 
   const rows = await sql`
-    INSERT INTO quotes_v2 (
+    INSERT INTO quotes (
       customer_id, title, description, items,
       subtotal, tax_rate, tax_amount, total,
       valid_until, notes, internal_notes,
@@ -500,6 +501,7 @@ async function insertQuoteDraft(
     )
     RETURNING id, title
   `;
+  if (sections.length) await syncPlanFromTemplateNow(String(rows[0].id), { sections });
 
   return {
     quote_id: rows[0].id,

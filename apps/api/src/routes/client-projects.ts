@@ -410,10 +410,7 @@ clientProjects.get('/:id', async (c) => {
     `,
     sql`SELECT * FROM project_milestones WHERE project_id = ${id} ORDER BY sort_order ASC, created_at ASC`,
     sql`
-      SELECT (
-        EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id})
-        OR EXISTS (SELECT 1 FROM quotes_v2 WHERE project_id = ${id})
-      ) AS has_quote
+      SELECT EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id}) AS has_quote
     `,
   ]);
 

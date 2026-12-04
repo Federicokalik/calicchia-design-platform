@@ -15,7 +15,14 @@ import {
 } from '../lib/signing';
 import { decodeEntities, escapeHtml, quoteCustomAmountSummary, quoteDisplayTitle } from '../lib/quotes/format';
 import { quotePdfAvailable, quotePdfName } from '../lib/quotes/pdf';
-import { ensureProjectForQuote } from '../lib/quotes/project';
+import { getPaymentPlan, optionAmounts, quoteStampSettings } from '../lib/quotes/plan';
+import {
+  EXPIRED_SQL,
+  SignError,
+  commitSignature,
+  deliverSignedQuote,
+  resolvePaymentChoice,
+} from '../lib/quotes/sign';
 import { readPrivateFile } from '../lib/private-files';
 import { sendWhatsAppText, isWhatsAppConfigured } from '../lib/whatsapp';
 
@@ -112,10 +119,11 @@ quotePublic.get('/:token', async (c) => {
     SELECT q.id, q.title, q.description, q.items, q.subtotal, q.tax_rate, q.tax_amount, q.total,
            q.currency, q.valid_until, q.notes, q.status, q.signed_at, q.signer_name,
            q.project_template, q.vessatorie_approved_at, q.custom_html_path,
-           q.pdf_path, q.signed_pdf_path,
+           q.pdf_path, q.signed_pdf_path, q.chosen_payment_option_id,
+           ${EXPIRED_SQL()} AS is_expired,
            c.contact_name AS customer_name, c.company_name,
            c.email AS customer_email, c.phone AS customer_phone
-    FROM quotes_v2 q
+    FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id
     WHERE q.signature_token = ${token}
   `;
@@ -123,7 +131,7 @@ quotePublic.get('/:token', async (c) => {
 
   const quote = rows[0];
   if (quote.status === 'sent') {
-    await sql`UPDATE quotes_v2 SET status = 'viewed', viewed_at = now() WHERE id = ${quote.id} AND status = 'sent'`;
+    await sql`UPDATE quotes SET status = 'viewed', viewed_at = now() WHERE id = ${quote.id} AND status = 'sent'`;
     await sql`INSERT INTO signature_audit_log (quote_id, action, ip_address, user_agent) VALUES (${quote.id}, 'viewed', ${c.req.header('x-forwarded-for') || null}, ${c.req.header('user-agent') || null})`;
     // Prima apertura: il momento giusto per ricontattare. Una volta sola.
     const { notify } = await import('../lib/notify');
@@ -140,6 +148,30 @@ quotePublic.get('/:token', async (c) => {
   // must tick a dedicated consent before the signature is accepted.
   const vessatorie = await getVessatorieForQuote(quote.project_template);
   const pagamento = getPagamentoForQuote(quote.project_template);
+  // Piano strutturato: le modalità tra cui il cliente sceglie, con gli
+  // importi già calcolati (rata per rata, in centesimi).
+  const stamp = await quoteStampSettings();
+  const paymentOptions = (await getPaymentPlan(String(quote.id))).map((o) => {
+    const amounts = optionAmounts(quote, o, stamp);
+    return {
+      id: o.id,
+      label: o.label,
+      method: o.method,
+      note: o.note,
+      is_recommended: o.is_recommended,
+      discount_percent: o.discount_percent,
+      total_cents: amounts.base_cents,
+      installments: o.installments.map((inst, i) => ({
+        label: inst.label,
+        percent: inst.percent,
+        amount_cents: amounts.installments[i].amount_cents,
+        due_rule: inst.due_rule,
+        due_days: inst.due_days,
+        due_date: inst.due_date,
+        milestone: inst.milestone,
+      })),
+    };
+  });
   // Raw contacts stay server-side — the page only learns WHICH OTP channels
   // are available; masked hints are returned by the /otp endpoint after use.
   const {
@@ -184,6 +216,7 @@ quotePublic.get('/:token', async (c) => {
       otp_channels: otpChannels,
     },
     pagamento,
+    payment_options: paymentOptions,
     vessatorie: vessatorie.map((a) => ({ numero: a.numero, titolo: a.titolo, testo: a.testo })),
   });
 });
@@ -201,7 +234,7 @@ quotePublic.get('/:token/document', async (c) => {
   const { token } = c.req.param();
   if (!UUID_RE.test(token)) return c.json({ error: 'Documento non disponibile' }, 404);
   const rows = await sql`
-    SELECT id, title, custom_html_path, pdf_path, signed_pdf_path FROM quotes_v2 WHERE signature_token = ${token}
+    SELECT id, title, custom_html_path, pdf_path, signed_pdf_path FROM quotes WHERE signature_token = ${token}
   `;
   if (!rows.length) return c.json({ error: 'Documento non disponibile' }, 404);
   const row = rows[0];
@@ -267,14 +300,14 @@ quotePublic.post('/:token/otp', async (c) => {
 
   const rows = await sql`
     SELECT q.id, q.status,
-           (q.valid_until IS NOT NULL AND q.valid_until < CURRENT_DATE) AS is_expired,
+           ${EXPIRED_SQL()} AS is_expired,
            c.email AS customer_email, c.phone AS customer_phone, c.contact_name
-    FROM quotes_v2 q LEFT JOIN customers c ON c.id = q.customer_id
+    FROM quotes q LEFT JOIN customers c ON c.id = q.customer_id
     WHERE q.signature_token = ${token}
   `;
   if (!rows.length) return c.json({ error: 'Non trovato' }, 404);
   if (rows[0].status === 'signed') return c.json({ error: 'Già firmato' }, 400);
-  if (['expired', 'cancelled'].includes(rows[0].status) || rows[0].is_expired) {
+  if (!['sent', 'viewed'].includes(rows[0].status) || rows[0].is_expired) {
     return c.json({ error: 'Preventivo non più valido o scaduto' }, 410);
   }
   if (channel === 'email' && !rows[0].customer_email) {
@@ -291,7 +324,7 @@ quotePublic.post('/:token/otp', async (c) => {
   // otp_code (legacy plaintext column) is nulled so any in-flight verifier
   // routed to the old comparison path can't accept a stale code.
   await sql`
-    UPDATE quotes_v2
+    UPDATE quotes
     SET otp_code = NULL,
         otp_hash = ${hashOtp(otp)},
         otp_expires_at = ${expiresAt.toISOString()},
@@ -333,26 +366,35 @@ quotePublic.post('/:token/otp', async (c) => {
   return c.json({ success: true, channel, hint, email_hint: hint });
 });
 
-// POST /api/quote-sign/:token/sign — verify OTP + submit signature
+// POST /api/quote-sign/:token/sign — verify OTP + submit signature.
+// Body: { otp, signature_image, signer_name, vessatorie_approved, payment_option_id }
+// payment_option_id è obbligatorio quando il preventivo propone più modalità.
+const SIGNATURE_IMAGE_RE = /^data:image\/(png|jpeg|webp|svg\+xml);base64,[A-Za-z0-9+/=]+$/;
+const SIGNATURE_IMAGE_MAX = 1_500_000;
+
 quotePublic.post('/:token/sign', async (c) => {
   const { token } = c.req.param();
   if (!UUID_RE.test(token)) return c.json({ error: 'Non trovato' }, 404);
-  const { otp, signature_image, signer_name, vessatorie_approved } = await c.req.json();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const { otp, signature_image, signer_name, vessatorie_approved, payment_option_id } = body as Record<string, unknown>;
 
   if (!otp || !signature_image) return c.json({ error: 'OTP e firma richiesti' }, 400);
+  if (typeof signature_image !== 'string' || signature_image.length > SIGNATURE_IMAGE_MAX || !SIGNATURE_IMAGE_RE.test(signature_image)) {
+    return c.json({ error: 'Immagine della firma non valida' }, 400);
+  }
+  const signerName = typeof signer_name === 'string' && signer_name.trim() ? signer_name.trim().slice(0, 200) : null;
 
   const rows = await sql`
-    SELECT q.*,
-           (q.valid_until IS NOT NULL AND q.valid_until < CURRENT_DATE) AS is_expired,
-           c.email AS customer_email
-    FROM quotes_v2 q LEFT JOIN customers c ON c.id = q.customer_id
+    SELECT q.*, ${EXPIRED_SQL()} AS is_expired, c.email AS customer_email
+    FROM quotes q LEFT JOIN customers c ON c.id = q.customer_id
     WHERE q.signature_token = ${token}
   `;
   if (!rows.length) return c.json({ error: 'Non trovato' }, 404);
 
   const quote = rows[0];
   if (quote.status === 'signed') return c.json({ error: 'Già firmato' }, 400);
-  if (['expired', 'cancelled'].includes(quote.status) || quote.is_expired) {
+  // Bozze, annullati, rifiutati e scaduti non si firmano: solo ciò che è stato inviato.
+  if (!['sent', 'viewed'].includes(quote.status) || quote.is_expired) {
     return c.json({ error: 'Preventivo non più valido o scaduto' }, 410);
   }
 
@@ -363,13 +405,21 @@ quotePublic.post('/:token/sign', async (c) => {
     return c.json({ error: 'È richiesta l\'approvazione specifica delle clausole vessatorie (artt. 1341-1342 c.c.)' }, 400);
   }
 
+  let option;
+  try {
+    option = resolvePaymentChoice(await getPaymentPlan(String(quote.id)), payment_option_id);
+  } catch (err) {
+    if (err instanceof SignError) return c.json({ error: err.message }, err.status);
+    throw err;
+  }
+
   const { ip: clientIp, ua: clientUa } = extractIpUa({ header: (name) => c.req.header(name) });
 
-  if (!verifyOtpHash(quote.otp_hash, quote.otp_expires_at, otp)) {
+  if (!verifyOtpHash(quote.otp_hash, quote.otp_expires_at, String(otp))) {
     // Atomic increment so parallel brute-force attempts each burn a real slot
     // (read-modify-write would let a batch share one increment).
     const [bumped] = await sql`
-      UPDATE quotes_v2 SET otp_attempts = otp_attempts + 1
+      UPDATE quotes SET otp_attempts = otp_attempts + 1
       WHERE id = ${quote.id}
       RETURNING otp_attempts
     `;
@@ -377,7 +427,7 @@ quotePublic.post('/:token/sign', async (c) => {
     if (attempts >= OTP_MAX_ATTEMPTS) {
       // Burn the code so the remaining TTL can't be used; client must request a new one.
       await sql`
-        UPDATE quotes_v2
+        UPDATE quotes
         SET otp_hash = NULL, otp_code = NULL, otp_expires_at = NULL
         WHERE id = ${quote.id}
       `;
@@ -397,14 +447,33 @@ quotePublic.post('/:token/sign', async (c) => {
   const vessatorieList = vessatorie.length
     ? vessatorie.map((a) => ({ numero: a.numero, titolo: a.titolo }))
     : null;
-  // Parametro jsonb per le query; nell'hash va il valore semplice (quello che
-  // si rilegge dalla colonna vessatorie_snapshot).
-  const vessatorieSnapshot = jsonb(vessatorieList);
 
-  // Evidentiary hash bound to the ACTUAL approved content + signer + signature,
-  // not the meaningless `id-Date.now()`. Recomputable from the stored quote to
+  // Importi della modalità scelta, congelati nell'hash insieme al contenuto.
+  const stamp = await quoteStampSettings();
+  const amounts = option ? optionAmounts(quote, option, stamp) : null;
+  const paymentEvidence = option && amounts
+    ? {
+        id: option.id,
+        label: option.label,
+        discount_percent: option.discount_percent,
+        amount_cents: option.amount_cents,
+        total_cents: amounts.base_cents,
+        installments: option.installments.map((inst, i) => ({
+          label: inst.label,
+          percent: inst.percent,
+          due_rule: inst.due_rule,
+          due_days: inst.due_days,
+          due_date: inst.due_date,
+          milestone: inst.milestone,
+          amount_cents: amounts.installments[i].amount_cents,
+        })),
+      }
+    : null;
+
+  // Evidentiary hash bound to the ACTUAL approved content + signer + signature
+  // + chosen payment terms. Recomputable from the stored quote and plan to
   // prove in a dispute that the signed content is exactly what was approved.
-  const pdfHash = crypto.createHash('sha256').update(JSON.stringify({
+  const evidenceHash = crypto.createHash('sha256').update(JSON.stringify({
     id: quote.id,
     title: quote.title,
     items: quote.items,
@@ -416,63 +485,64 @@ quotePublic.post('/:token/sign', async (c) => {
     notes: quote.notes,
     project_template: quote.project_template,
     vessatorie_snapshot: vessatorieList,
-    signer_name: signer_name || null,
+    payment_option: paymentEvidence,
+    signer_name: signerName,
     signer_email: quote.customer_email,
-    signature_image_sha: crypto.createHash('sha256').update(String(signature_image)).digest('hex'),
+    signature_image_sha: crypto.createHash('sha256').update(signature_image).digest('hex'),
     signed_at: signedAtIso,
   })).digest('hex');
 
-  // Atomic transition: only one concurrent /sign can flip draft→signed. Without
-  // `AND status <> 'signed'` two parallel requests with the same valid OTP both
-  // pass the earlier guard and each runs ensureProjectForQuote on a stale row
-  // (project_id still null) → duplicate client_projects + double notifications.
-  const [claimed] = await sql`
-    UPDATE quotes_v2 SET
-      status = 'signed', signed_at = ${signedAtIso},
-      signer_name = ${signer_name || null}, signer_email = ${quote.customer_email},
-      signature_image = ${signature_image}, signature_ip = ${ip},
-      signature_user_agent = ${ua}, pdf_hash_sha256 = ${pdfHash},
-      vessatorie_approved_at = ${vessatorie.length ? sql`now()` : null},
-      vessatorie_snapshot = ${vessatorieSnapshot},
-      otp_code = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0,
-      updated_at = now()
-    WHERE id = ${quote.id} AND status <> 'signed'
-    RETURNING id
-  `;
-  if (!claimed) {
-    // Lost the race — another request already signed. Do not double-create.
-    return c.json({ error: 'Già firmato' }, 400);
+  let result;
+  try {
+    // Transazione con la riga bloccata: una sola richiesta firma (la seconda
+    // trova 'signed' o un OTP già consumato), progetto e rate una volta sola.
+    result = await commitSignature({
+      quoteId: String(quote.id),
+      otpHash: String(quote.otp_hash),
+      signedAtIso,
+      signerName,
+      signerEmail: quote.customer_email ?? null,
+      signatureImage: signature_image,
+      ip,
+      ua,
+      evidenceHash,
+      vessatorieList,
+      option,
+    });
+  } catch (err) {
+    if (err instanceof SignError) return c.json({ error: err.message }, err.status);
+    throw err;
   }
 
-  if (vessatorie.length) {
-    await sql`INSERT INTO signature_audit_log (quote_id, action, ip_address, user_agent, metadata) VALUES (${quote.id}, 'vessatorie_approved', ${ip}, ${ua}, ${vessatorieSnapshot})`;
-  }
-  await sql`INSERT INTO signature_audit_log (quote_id, action, ip_address, user_agent, metadata) VALUES (${quote.id}, 'signature_submitted', ${ip}, ${ua}, ${jsonb({ signer_name, pdf_hash: pdfHash })})`;
-
-  // Signed → the quote becomes a "lavoro": auto-create the linked project
-  // (budget = quote total) so it shows up in admin outside the leads pipeline.
-  // Never blocks the signature: failures are logged inside and return null.
-  const project = await ensureProjectForQuote(quote);
+  // Copia firmata (PDF) e conferma al cliente: dopo il commit, mai bloccanti.
+  void deliverSignedQuote(String(quote.id));
 
   const displayTitle = quoteDisplayTitle(quote.title);
   const totalFmt = parseFloat(quote.total || '0').toLocaleString('it-IT');
+  const { project, schedules, warnings } = result;
+  const paymentLine = option
+    ? `\nPagamento: ${option.label}${schedules.length ? ` · ${schedules.length} rat${schedules.length === 1 ? 'a' : 'e'} creat${schedules.length === 1 ? 'a' : 'e'}` : ''}`
+    : '';
 
   // Notifica all'admin: campanella + Telegram + email (catalogo quote.signed).
-  // Prima email (con un indirizzo di riserva diverso da quello degli altri
-  // moduli) e Telegram scritti qui a mano.
   const { notify } = await import('../lib/notify');
   await notify('quote.signed', {
     title: `Preventivo firmato: ${displayTitle}`,
-    body: `Firmato da ${signer_name || quote.customer_email || 'cliente'} · €${totalFmt}${project ? `\nProgetto creato: ${project.name}` : ''}\nIP ${ip} · ${new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
+    body: `Firmato da ${signerName || quote.customer_email || 'cliente'} · €${totalFmt}${paymentLine}${project?.created ? `\nProgetto creato: ${project.name}` : ''}${warnings.length ? `\n⚠️ ${warnings.join(' · ')}` : ''}\nIP ${ip} · ${new Date().toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
     entity: { type: 'quote', id: String(quote.id) },
     url: project ? `/progetti/${project.id}` : `/preventivi/${quote.id}`,
     dedupeKey: `quote:${quote.id}:signed`,
-    metadata: { project_id: project?.id ?? null },
+    metadata: { project_id: project?.id ?? null, payment_option_id: option?.id ?? null, schedules: schedules.length },
   });
   // Fire workflow event
   import('../lib/workflow/triggers').then(({ fireEvent }) => {
-    fireEvent('preventivo_firmato', { quote_id: quote.id, title: quote.title, total: quote.total, signer_name, customer_email: quote.customer_email });
+    fireEvent('preventivo_firmato', { quote_id: quote.id, title: quote.title, total: quote.total, signer_name: signerName, customer_email: quote.customer_email });
   }).catch((err) => log.error({ err }, 'Workflow trigger failed'));
 
-  return c.json({ success: true, signed_at: new Date().toISOString() });
+  return c.json({
+    success: true,
+    signed_at: signedAtIso,
+    payment_option_id: option?.id ?? null,
+    installments: schedules.map((s) => ({ title: s.title, amount_cents: s.amount_cents, due_date: s.due_date })),
+  });
 });

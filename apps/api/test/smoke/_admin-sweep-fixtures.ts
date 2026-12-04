@@ -231,7 +231,7 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
 
   // ─── Preventivi ───
   const signatureToken = randomUUID();
-  const quoteV2 = await insert('quotes_v2', {
+  const quoteV2 = await insert('quotes', {
     customer_id: customer.id,
     project_id: project.id,
     title: p('preventivo'),
@@ -647,8 +647,8 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM payment_tracker WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM project_comments WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM proformas WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
-    del(await tx`DELETE FROM signature_audit_log WHERE quote_id IN (SELECT id FROM quotes_v2 WHERE customer_id = ANY(${customerIds}::uuid[])) RETURNING id`);
-    del(await tx`DELETE FROM quotes_v2 WHERE customer_id = ANY(${customerIds}::uuid[]) OR title LIKE ${like} RETURNING id`);
+    del(await tx`DELETE FROM signature_audit_log WHERE quote_id IN (SELECT id FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[])) RETURNING id`);
+    del(await tx`DELETE FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[]) OR title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM expenses WHERE description LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM time_entries WHERE project_id = ANY(${projectIds}::uuid[]) RETURNING id`);

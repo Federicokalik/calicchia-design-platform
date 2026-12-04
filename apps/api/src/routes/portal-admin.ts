@@ -72,7 +72,7 @@ portalAdmin.get('/preview/:customer_id', async (c) => {
       ps.id, ps.title, ps.schedule_type, ps.amount, ps.currency,
       ps.due_date, ps.status, ps.paid_amount, ps.paid_at,
       jsonb_build_object('id', cp.id, 'name', cp.name) AS project,
-      jsonb_build_object('id', q.id, 'quote_number', q.quote_number, 'title', q.title) AS quote,
+      jsonb_build_object('id', q.id, 'quote_number', NULL::text, 'title', q.title) AS quote,
       COALESCE(
         jsonb_agg(
           jsonb_build_object(

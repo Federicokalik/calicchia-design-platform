@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { sql } from '../db';
+import { sql, jsonb } from '../db';
 import { findOrCreateCustomerForLead } from '../lib/customers/resolve-for-lead';
 import { withoutCustomerInternals } from '../lib/customers/embed';
 
@@ -173,40 +173,51 @@ leads.post('/:id/convert', async (c) => {
 
 leads.post('/:id/convert-to-quote', async (c) => {
   const { id } = c.req.param();
-  const body = await c.req.json().catch(() => ({}));
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const items = Array.isArray(body.items) ? body.items : [];
+  const validUntil = typeof body.valid_until === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(body.valid_until) ? body.valid_until : null;
 
+  // Lead bloccato: un doppio clic non crea due preventivi. Se la trattativa
+  // ha già una bozza aperta si riapre quella.
   const result = await sql.begin(async (txSql: any) => {
-    const [lead] = await txSql`SELECT * FROM leads WHERE id = ${id}`;
+    const [lead] = await txSql`SELECT * FROM leads WHERE id = ${id} FOR UPDATE`;
     if (!lead) return { __error: 'Lead non trovato', __status: 404 };
 
     const { customer } = await findOrCreateCustomerForLead(txSql, lead);
 
-    const [quote] = await txSql`
-      INSERT INTO quotes_v2 (customer_id, lead_id, title, items, valid_until, status)
+    const [existing] = await txSql`
+      SELECT * FROM quotes WHERE lead_id = ${lead.id} AND status = 'draft'
+      ORDER BY created_at DESC LIMIT 1
+    `;
+    const [quote] = existing ? [existing] : await txSql`
+      INSERT INTO quotes (customer_id, lead_id, title, items, valid_until, status)
       VALUES (
         ${customer.id},
         ${lead.id},
-        ${body.title ?? 'Preventivo per ' + lead.name},
-        ${body.items ?? []},
-        ${body.valid_until ?? null},
+        ${typeof body.title === 'string' && body.title.trim() ? body.title.trim() : 'Preventivo per ' + lead.name},
+        ${jsonb(items)},
+        ${validUntil},
         'draft'
       )
       RETURNING *
     `;
 
-    // 'proposal' è lo stato della pipeline per "preventivo in corso"; 'quoted'
-    // non esiste in LeadStatus e il lead spariva dalla board.
+    // 'proposal' è lo stato della pipeline per "preventivo in corso" (mai
+    // all'indietro: una trattativa già vinta o persa resta com'è).
     await txSql`
       UPDATE leads
-      SET status = 'proposal',
+      SET status = CASE WHEN status IN ('new', 'contacted') THEN 'proposal' ELSE status END,
           converted_customer_id = ${customer.id},
           updated_at = now()
       WHERE id = ${lead.id}
     `;
 
-    return { customer, quote };
+    return { customer, quote, existing: Boolean(existing) };
   });
 
   if (result.__error) return c.json({ error: result.__error }, 404);
-  return c.json({ ...result, customer: result.customer ? withoutCustomerInternals(result.customer) : null }, 201);
+  return c.json(
+    { ...result, customer: result.customer ? withoutCustomerInternals(result.customer) : null },
+    result.existing ? 200 : 201,
+  );
 });

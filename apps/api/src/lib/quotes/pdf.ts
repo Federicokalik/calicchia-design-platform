@@ -8,10 +8,10 @@
  *     the document the customer reads before signing.
  */
 
-import { sql } from '../../db';
+import { sql, jsonb } from '../../db';
 import { generateQuotePdf } from '../quote-pdf';
 import { renderQuoteHtml, injectSignatureIntoCustomHtml } from '../quote-renderer';
-import { privateFileExists, readPrivateFile } from '../private-files';
+import { privateFileExists, readPrivateFile, signFileUrl } from '../private-files';
 
 export interface StoredQuotePdf {
   pdfPath: string;
@@ -40,19 +40,31 @@ export function quotePdfAvailable(pdfPath: unknown): boolean {
 }
 
 /**
- * Render the quote (custom HTML document or the shared template), store the
- * PDF and update pdf_path/pdf_hash_sha256. Once signed the hash is never
- * overwritten: for a signed quote it is the evidentiary signature hash.
+ * Render the quote (custom HTML document or the shared template) and store
+ * the PDF: pdf_path/pdf_hash_sha256 before signature, signed_pdf_path/
+ * signed_pdf_sha256 after (the signature hash is never overwritten).
+ *
+ * Firmato: la copia firmata si genera una volta (alla firma) e poi si
+ * restituisce quella, perché il suo SHA-256 è quello consegnato al cliente.
+ * `regenerate` (azione esplicita "Rigenera e reinvia") ne produce una nuova;
+ * ogni copia resta nello storage e il suo hash nel registro della firma.
  */
-export async function renderAndStoreQuotePdf(quoteId: string): Promise<StoredQuotePdf> {
+export async function renderAndStoreQuotePdf(quoteId: string, opts: { regenerate?: boolean } = {}): Promise<StoredQuotePdf> {
   const rows = await sql`
-    SELECT q.*, c.contact_name AS customer_name, c.company_name
-    FROM quotes_v2 q
+    SELECT q.*, c.contact_name AS customer_name, c.company_name, o.label AS chosen_payment_label
+    FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id
+    LEFT JOIN quote_payment_options o ON o.id = q.chosen_payment_option_id
     WHERE q.id = ${quoteId}
   `;
   if (!rows.length) throw new QuotePdfError('Non trovato', 404);
   const quote = rows[0];
+
+  const existingSigned = quotePdfName(quote.signed_pdf_path);
+  if (quote.status === 'signed' && !opts.regenerate && existingSigned && quote.signed_pdf_sha256
+      && privateFileExists('quotes', existingSigned)) {
+    return { pdfPath: String(quote.signed_pdf_path), pdfUrl: signFileUrl('quotes', existingSigned), pdfHash: String(quote.signed_pdf_sha256) };
+  }
 
   // Custom HTML quotes render the hand-crafted document as-is (signature
   // injected into its data-sign placeholders once signed); everything else
@@ -72,15 +84,25 @@ export async function renderAndStoreQuotePdf(quoteId: string): Promise<StoredQuo
     html = renderQuoteHtml(quote as Parameters<typeof renderQuoteHtml>[0], settings);
   }
 
-  const result = await generateQuotePdf(html, `Preventivo_${quote.title}`);
+  const signed = quote.status === 'signed';
+  const result = await generateQuotePdf(html, `${signed ? 'Preventivo_firmato' : 'Preventivo'}_${quote.title}`);
 
-  await sql`
-    UPDATE quotes_v2 SET
-      pdf_path = ${result.pdfPath},
-      pdf_hash_sha256 = CASE WHEN status = 'signed' THEN pdf_hash_sha256 ELSE ${result.pdfHash} END,
-      updated_at = now()
-    WHERE id = ${quoteId}
-  `;
+  // Firmato: la copia firmata va in signed_pdf_path (pdf_path resta il
+  // documento letto prima della firma) e pdf_hash_sha256 resta l'hash
+  // probatorio del contenuto approvato.
+  if (signed) {
+    await sql`
+      UPDATE quotes SET signed_pdf_path = ${result.pdfPath}, signed_pdf_sha256 = ${result.pdfHash}, updated_at = now()
+      WHERE id = ${quoteId}
+    `;
+    await sql`INSERT INTO signature_audit_log (quote_id, action, metadata)
+              VALUES (${quoteId}, 'signed_pdf_generated', ${jsonb({ sha256: result.pdfHash, file: quotePdfName(result.pdfPath), regenerated: Boolean(existingSigned) })})`;
+  } else {
+    await sql`
+      UPDATE quotes SET pdf_path = ${result.pdfPath}, pdf_hash_sha256 = ${result.pdfHash}, updated_at = now()
+      WHERE id = ${quoteId} AND status <> 'signed'
+    `;
+  }
 
   return result;
 }

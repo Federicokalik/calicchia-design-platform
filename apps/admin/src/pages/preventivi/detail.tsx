@@ -16,6 +16,7 @@ import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
+import { SignedCopyCard } from '@/components/preventivi/signed-copy-card';
 
 export default function PreventivoDetailPage() {
   const { id } = useParams();
@@ -40,6 +41,7 @@ export default function PreventivoDetailPage() {
 
   const quote = data?.quote;
   const audit = data?.audit || [];
+  const chosenPayment = (data?.payment_plan || []).find((o: any) => o.id === quote?.chosen_payment_option_id);
 
   useTopbar({ title: quote?.title || 'Dettaglio Preventivo', subtitle: quote ? '€' + parseFloat(quote.total || '0').toLocaleString('it-IT') : '' });
   useSetAiEntityContext(
@@ -195,18 +197,15 @@ export default function PreventivoDetailPage() {
 
           {/* Signature info */}
           {quote.signed_at && (
-            <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950 p-4">
-              <div className="flex items-center gap-2 mb-2">
-                <CheckCircle2 className="h-5 w-5 text-emerald-600" />
-                <span className="font-semibold text-emerald-800 dark:text-emerald-200">Firmato</span>
-              </div>
-              <div className="text-sm text-emerald-700 dark:text-emerald-300 space-y-0.5">
-                <p>Firmato da: {quote.signer_name || quote.signer_email}</p>
-                <p>Data: {new Date(quote.signed_at).toLocaleString('it-IT')}</p>
-                <p>IP: {quote.signature_ip}</p>
-                <p className="text-xs font-mono">Hash PDF: {quote.pdf_hash_sha256?.slice(0, 16)}...</p>
-              </div>
-            </div>
+            <SignedCopyCard
+              quoteId={String(id)}
+              signerName={quote.signer_name}
+              signerEmail={quote.signer_email}
+              signedAt={quote.signed_at}
+              signatureIp={quote.signature_ip}
+              chosenPaymentLabel={chosenPayment?.label ?? null}
+              signedCopy={data?.signed_copy ?? null}
+            />
           )}
 
           {/* Notes */}

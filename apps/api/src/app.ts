@@ -70,7 +70,6 @@ import { calendarAdminV2 } from './routes/calendar/admin-v2';
 import { domainCron } from './routes/domain-cron';
 import { notifications } from './routes/notifications';
 import { dashboard } from './routes/dashboard';
-import { quotes } from './routes/quotes';
 import { auditLogs } from './routes/audit-logs';
 import { publicRoutes } from './routes/public';
 import { publicCapacity } from './routes/public-capacity';
@@ -596,7 +595,8 @@ app.route('/api/admin/calendar/v2', calendarAdminV2);
 app.route('/api/admin/calendar', calendarAdmin);
 app.route('/api/notifications', notifications);
 app.route('/api/dashboard', dashboard);
-app.route('/api/quotes', quotes);
+app.all('/api/quotes', (c) => c.json({ error: 'API dismessa: usa /api/quotes-v2' }, 410));
+app.all('/api/quotes/*', (c) => c.json({ error: 'API dismessa: usa /api/quotes-v2' }, 410));
 app.route('/api/audit-logs', auditLogs);
 // Collaboratori v1 (codici del portale deboli, Stripe): sostituiti dalla v2 (fase 5).
 app.all('/api/collaborators', (c) => c.json({ error: 'API dismessa: usa /api/collaborators-v2' }, 410));

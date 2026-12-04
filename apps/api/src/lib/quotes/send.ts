@@ -15,6 +15,8 @@ import { logger } from '../logger';
 import { readPrivateFile } from '../private-files';
 import { escapeHtml, quoteAmountSummary, quoteDisplayTitle, quoteSignUrl } from './format';
 import { quotePdfName, renderAndStoreQuotePdf } from './pdf';
+import { getPaymentPlan } from './plan';
+import { EXPIRED_SQL } from './sign';
 
 const log = logger.child({ scope: 'quote-send' });
 
@@ -31,8 +33,9 @@ export interface QuoteSendResult {
 
 export async function sendQuote(quoteId: string, channels: string[]): Promise<QuoteSendResult> {
   const rows = await sql`
-    SELECT q.*, c.contact_name, c.email AS customer_email, c.phone AS customer_phone, c.company_name
-    FROM quotes_v2 q
+    SELECT q.*, ${EXPIRED_SQL()} AS is_expired,
+           c.contact_name, c.email AS customer_email, c.phone AS customer_phone, c.company_name
+    FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id
     WHERE q.id = ${quoteId}
   `;
@@ -41,6 +44,20 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
   const quote = rows[0];
   if (quote.status === 'signed') {
     return { ok: false, sentVia: [], failed: {}, error: 'Preventivo già firmato' };
+  }
+  if (['cancelled', 'rejected'].includes(quote.status)) {
+    return { ok: false, sentVia: [], failed: {}, error: 'Preventivo annullato: non si invia' };
+  }
+  if (quote.status === 'expired' || quote.is_expired) {
+    return { ok: false, sentVia: [], failed: {}, error: 'Preventivo scaduto: riattivalo con una nuova validità prima di inviarlo' };
+  }
+  // Una modalità senza rate valide farebbe firmare un piano che non crea crediti.
+  const broken = (await getPaymentPlan(quoteId)).filter((o) => !o.installments.length);
+  if (broken.length) {
+    return {
+      ok: false, sentVia: [], failed: {},
+      error: `Piano dei pagamenti da sistemare: ${broken.map((o) => `"${o.label}"`).join(', ')} senza rate che sommano al 100%`,
+    };
   }
 
   const signUrl = quoteSignUrl(quote.signature_token);
@@ -160,7 +177,7 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
   }
 
   await sql`
-    UPDATE quotes_v2 SET
+    UPDATE quotes SET
       status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END,
       sent_via = ${sentVia},
       sent_at = now(),

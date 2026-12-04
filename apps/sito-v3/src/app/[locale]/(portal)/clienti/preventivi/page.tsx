@@ -50,7 +50,8 @@ export default async function PreventiviPage({ params }: PageProps) {
       getLocale(),
     ]);
 
-    const toSign = quotes.filter((q) => q.status !== 'signed');
+    // Firmabili solo gli inviati ancora validi (l'API riporta già 'expired' a validità passata).
+    const toSign = quotes.filter((q) => q.status === 'sent' || q.status === 'viewed');
     const signed = quotes.filter((q) => q.status === 'signed');
 
     return (

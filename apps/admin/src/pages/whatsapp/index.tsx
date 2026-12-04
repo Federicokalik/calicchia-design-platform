@@ -34,6 +34,7 @@ import { useWhatsAppStream } from '@/hooks/use-whatsapp-stream';
 import { useBrowserNotifications } from '@/hooks/use-browser-notifications';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { CustomerPanel } from './customer-panel';
+import { MessageText } from '@/components/shared/message-text';
 
 // ---------- types ----------
 
@@ -1854,13 +1855,13 @@ function summarizeReactions(reactions: Array<{ emoji: string; from: string | nul
 
 function MediaContent({ m }: { m: WaMessage }) {
   if (m.type === 'text' || (m.type === 'reaction' && !m.media_url)) {
-    return <p className="whitespace-pre-wrap break-words">{m.body || (m.type === 'reaction' ? '👍' : '')}</p>;
+    return <MessageText text={m.body || (m.type === 'reaction' ? '👍' : '')} />;
   }
   if (m.type === 'image' && m.media_url) {
     return (
       <div className="space-y-1">
         <img src={m.media_url} alt={m.body || 'immagine'} className="rounded-lg max-w-full max-h-80 object-contain" />
-        {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+        {m.body && <MessageText text={m.body} />}
       </div>
     );
   }
@@ -1868,7 +1869,7 @@ function MediaContent({ m }: { m: WaMessage }) {
     return (
       <div className="space-y-1">
         <video src={m.media_url} controls className="rounded-lg max-w-full max-h-80" />
-        {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+        {m.body && <MessageText text={m.body} />}
       </div>
     );
   }
@@ -1876,7 +1877,7 @@ function MediaContent({ m }: { m: WaMessage }) {
     return (
       <div className="space-y-1">
         <audio src={m.media_url} controls className="w-full min-w-[200px]" />
-        {m.body && <p className="whitespace-pre-wrap break-words">{m.body}</p>}
+        {m.body && <MessageText text={m.body} />}
       </div>
     );
   }

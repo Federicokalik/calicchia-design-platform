@@ -15,7 +15,7 @@ export async function runBrainAnalysis() {
   if (risky?.c > 0) lines.push(`⚠️ ${risky.c} progetti a rischio`);
 
   // 3. Unseen quotes
-  const [unseen] = await sql`SELECT COUNT(*)::int AS c FROM quotes_v2 WHERE status = 'sent' AND sent_at < NOW() - INTERVAL '3 days'`;
+  const [unseen] = await sql`SELECT COUNT(*)::int AS c FROM quotes WHERE status = 'sent' AND sent_at < NOW() - INTERVAL '3 days'`;
   if (unseen?.c > 0) lines.push(`📄 ${unseen.c} preventivi non aperti`);
 
   // 4. Revenue
