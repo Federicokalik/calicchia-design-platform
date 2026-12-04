@@ -178,6 +178,8 @@ clientProjects.get('/', async (c) => {
   const stats = {
     total: allProjects.length,
     in_progress: allProjects.filter((p) => p.status === 'in_progress').length,
+    // Attivi: contratto firmato e lavoro non chiuso (approvato, in corso, in revisione).
+    active: allProjects.filter((p) => ['approved', 'in_progress', 'review'].includes(String(p.status))).length,
     completed: allProjects.filter((p) => p.status === 'completed').length,
     overdue: allProjects.filter((p) => p.is_overdue).length,
   };
@@ -410,10 +412,7 @@ clientProjects.get('/:id', async (c) => {
     `,
     sql`SELECT * FROM project_milestones WHERE project_id = ${id} ORDER BY sort_order ASC, created_at ASC`,
     sql`
-      SELECT (
-        EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id})
-        OR EXISTS (SELECT 1 FROM quotes_v2 WHERE project_id = ${id})
-      ) AS has_quote
+      SELECT EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id}) AS has_quote
     `,
   ]);
 

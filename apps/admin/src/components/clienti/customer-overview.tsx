@@ -22,6 +22,7 @@ import {
   type OverviewNote,
 } from '@/lib/people';
 import { LEAD_STATUS_CONFIG, getLeadSourceConfig } from '@/types/lead';
+import { QUOTE_STATUS_META, effectiveQuoteStatus } from '@/lib/quote-status';
 
 /** Tab della scheda cliente raggiungibili dal riepilogo. */
 export type CustomerTab = 'persone' | 'trattative' | 'comunicazioni' | 'notes';
@@ -33,14 +34,6 @@ function count(n: number, limit: number): string {
   return n >= limit ? `${limit}+` : String(n);
 }
 
-const QUOTE_STATUS: Record<string, { label: string; variant: 'success' | 'warning' | 'danger' | 'info' | 'neutral' }> = {
-  draft: { label: 'Bozza', variant: 'neutral' },
-  sent: { label: 'Inviato', variant: 'info' },
-  viewed: { label: 'Visualizzato', variant: 'info' },
-  signed: { label: 'Firmato', variant: 'success' },
-  rejected: { label: 'Rifiutato', variant: 'danger' },
-  expired: { label: 'Scaduto', variant: 'warning' },
-};
 
 const PROFORMA_STATUS: Record<string, { label: string; variant: 'success' | 'warning' | 'danger' | 'info' | 'neutral' }> = {
   draft: { label: 'Bozza', variant: 'neutral' },
@@ -131,7 +124,7 @@ export function CustomerSummary({
   const activePortal = o ? o.people.filter(hasActivePortal).length : 0;
 
   const signedQuotes = o ? o.quotes.filter((q) => q.status === 'signed').length : 0;
-  const pendingQuotes = o ? o.quotes.filter((q) => q.status === 'sent' || q.status === 'viewed').length : 0;
+  const pendingQuotes = o ? o.quotes.filter((q) => ['sent', 'viewed'].includes(effectiveQuoteStatus(q, today))).length : 0;
 
   const unpaidProformas = o ? o.proformas.filter((p) => p.status === 'issued' || p.status === 'sent') : [];
   const unpaidCents = unpaidProformas.reduce((s, p) => s + p.total_cents, 0);
@@ -208,7 +201,7 @@ export function CustomerSummary({
           ) : (
             <ul className="divide-y">
               {o.quotes.slice(0, 5).map((q) => {
-                const s = QUOTE_STATUS[q.status] ?? { label: q.status, variant: 'neutral' as const };
+                const s = QUOTE_STATUS_META[effectiveQuoteStatus(q, today)];
                 return (
                   <RowLink
                     key={q.id}

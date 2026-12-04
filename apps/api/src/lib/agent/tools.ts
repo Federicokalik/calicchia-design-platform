@@ -15,6 +15,7 @@
 import { fromZonedTime } from 'date-fns-tz';
 import { z, type ZodTypeAny } from 'zod';
 import { sql, jsonb } from '../../db';
+import { ensureProjectForQuoteNow } from '../quotes/project';
 import { logger } from '../logger';
 import { billingEmailsSchema, billingRecipients } from '../customer-recipients';
 import { mergePatch } from '../json-merge-patch';
@@ -691,7 +692,7 @@ export const tools: ToolDefinition[] = [
     },
     execute: async (args) => {
       const statusFilter = args.status ? sql`AND status = ${args.status as string}` : sql``;
-      const rows = await sql`SELECT title, status, total, valid_until, created_at FROM quotes_v2 WHERE 1=1 ${statusFilter} ORDER BY created_at DESC LIMIT 10`;
+      const rows = await sql`SELECT title, status, total, valid_until, created_at FROM quotes WHERE 1=1 ${statusFilter} ORDER BY created_at DESC LIMIT 10`;
       return JSON.stringify({ quotes: rows, count: rows.length });
     },
   },
@@ -710,7 +711,7 @@ export const tools: ToolDefinition[] = [
         sql`SELECT 'cliente' as type, id, contact_name as name, email FROM customers WHERE contact_name ILIKE ${like} OR company_name ILIKE ${like} OR email ILIKE ${like} LIMIT 5`,
         sql`SELECT 'lead' as type, id, name, email FROM leads WHERE name ILIKE ${like} OR email ILIKE ${like} OR company ILIKE ${like} LIMIT 5`,
         sql`SELECT 'progetto' as type, id, name, status FROM client_projects WHERE name ILIKE ${like} LIMIT 5`,
-        sql`SELECT 'preventivo' as type, id, title as name, status FROM quotes_v2 WHERE title ILIKE ${like} LIMIT 5`,
+        sql`SELECT 'preventivo' as type, id, title as name, status FROM quotes WHERE title ILIKE ${like} LIMIT 5`,
       ]);
       return JSON.stringify({ results: [...customers, ...leads, ...projects, ...quotes] });
     },
@@ -1260,13 +1261,19 @@ export const tools: ToolDefinition[] = [
       // Get quote data
       const quotes = await sql`
         SELECT q.*, c.contact_name, c.company_name, c.id as cust_id
-        FROM quotes_v2 q LEFT JOIN customers c ON c.id = q.customer_id
+        FROM quotes q LEFT JOIN customers c ON c.id = q.customer_id
         WHERE q.id = ${args.quote_id as string}
       `;
       if (!quotes.length) return JSON.stringify({ error: 'Preventivo non trovato' });
 
       const quote = quotes[0];
       const items = typeof quote.items === 'string' ? JSON.parse(quote.items) : (quote.items || []);
+      if (quote.project_id) {
+        const [{ n }] = await sql`SELECT count(*)::int AS n FROM project_tasks WHERE project_id = ${quote.project_id}`;
+        if (n > 0) {
+          return JSON.stringify({ created: false, project_id: quote.project_id, message: `Il preventivo ha già un progetto con ${n} task: nessun duplicato creato.` });
+        }
+      }
 
       // AI generates tasks from quote items
       const prompt = `Analizza questo preventivo e genera una lista di task dettagliati per completare il progetto.
@@ -1300,20 +1307,17 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
       const startDate = new Date();
       const endDate = new Date(startDate.getTime() + workDays * 24 * 60 * 60 * 1000);
 
-      // Create project
+      // Progetto unico per preventivo (stessa creazione della firma): se c'è
+      // già si aggiungono i task a quello, mai un secondo progetto.
+      const ensured = await ensureProjectForQuoteNow(String(args.quote_id), { force: true });
+      if (!ensured) return JSON.stringify({ error: 'Preventivo senza cliente: collega un cliente prima di creare il progetto' });
       const [project] = await sql`
-        INSERT INTO client_projects (customer_id, name, project_type, status, priority, start_date, target_end_date, estimated_hours, budget_amount)
-        VALUES (
-          ${quote.cust_id || null},
-          ${quote.title},
-          'website',
-          'draft',
-          5,
-          ${startDate.toISOString().split('T')[0]},
-          ${endDate.toISOString().split('T')[0]},
-          ${totalHours},
-          ${quote.total || null}
-        )
+        UPDATE client_projects SET
+          start_date = COALESCE(start_date, ${startDate.toISOString().split('T')[0]}),
+          target_end_date = COALESCE(target_end_date, ${endDate.toISOString().split('T')[0]}),
+          estimated_hours = COALESCE(estimated_hours, ${totalHours}),
+          updated_at = now()
+        WHERE id = ${ensured.id}
         RETURNING id, name
       `;
 
@@ -1325,11 +1329,8 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
         `;
       }
 
-      // Link quote to project
-      await sql`UPDATE quotes_v2 SET project_id = ${project.id} WHERE id = ${args.quote_id as string}`;
-
       return JSON.stringify({
-        created: true,
+        created: ensured.created,
         project_id: project.id,
         project_name: project.name,
         tasks_count: tasks.length,
@@ -1398,7 +1399,7 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
 
       const [newLeads, signedQuotes, completedTasks, revenue] = await Promise.all([
         sql`SELECT COUNT(*)::int as count FROM leads WHERE created_at >= ${ws}`,
-        sql`SELECT COUNT(*)::int as count FROM quotes_v2 WHERE signed_at >= ${ws}`,
+        sql`SELECT COUNT(*)::int as count FROM quotes WHERE signed_at >= ${ws}`,
         sql`SELECT COUNT(*)::int as count FROM project_tasks WHERE completed_at >= ${ws}`,
         sql`SELECT COALESCE(SUM(amount_cents - refunded_cents), 0)::bigint / 100.0 as total FROM payments WHERE voided_at IS NULL AND received_on >= ${ws}`,
       ]);

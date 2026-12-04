@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { sql } from '../../db';
 import { portalClientAuth, type PortalEnv } from './auth';
 import { quoteDisplayTitle, quoteSignUrl } from '../../lib/quotes/format';
+import { EXPIRED_SQL } from '../../lib/quotes/sign';
 
 export const quotesRoutes = new Hono<PortalEnv>();
 
-// quotes_v2 has NO quote_number column (that lives on the legacy `quotes`
+// quotes has NO quote_number column (that lives on the legacy `quotes`
 // table): per convention the number sits at the end of the title —
 // "Preventivo <cliente> — 2026-TFN-001". Split it out for display.
 function splitTitleNumber(rawTitle: unknown): { title: string; quote_number: string | null } {
@@ -24,10 +25,13 @@ quotesRoutes.get('/', portalClientAuth, async (c) => {
   const customerId = c.get('customer_id') as string;
 
   const rows = await sql`
-    SELECT id, title, status, total, currency, valid_until,
+    SELECT id, title,
+           -- Validità passata ma cron non ancora girato: per il cliente è già scaduto.
+           CASE WHEN status IN ('sent', 'viewed') AND ${EXPIRED_SQL('quotes')} THEN 'expired' ELSE status END AS status,
+           total, currency, valid_until,
            sent_at, viewed_at, signed_at, signer_name, created_at, signature_token
-    FROM quotes_v2
-    WHERE customer_id = ${customerId} AND status <> 'draft'
+    FROM quotes
+    WHERE customer_id = ${customerId} AND status NOT IN ('draft', 'cancelled')
     ORDER BY created_at DESC
   ` as Array<Record<string, unknown>>;
 

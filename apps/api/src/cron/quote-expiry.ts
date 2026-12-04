@@ -11,7 +11,7 @@ const log = logger.child({ scope: 'quote-expiry' });
  */
 export async function runQuoteExpiry() {
   const result = await sql`
-    UPDATE quotes_v2
+    UPDATE quotes
     SET status = 'expired', updated_at = NOW()
     WHERE status IN ('draft', 'sent', 'viewed')
       AND valid_until < (NOW() AT TIME ZONE 'Europe/Rome')::date

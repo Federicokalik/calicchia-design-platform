@@ -28,6 +28,7 @@ import {
   logoutWhatsAppDevice,
   reconnectWhatsAppDevice,
   markChatRead,
+  downloadMedia,
   formatPhone,
   isWhatsAppConfigured,
   fetchGowaChats,
@@ -1085,6 +1086,49 @@ whatsappAdmin.post('/conversations/:id/ai-mode', async (c) => {
   await sql`UPDATE whatsapp_conversations SET ai_mode = ${ai_mode}, updated_at = now() WHERE id = ${id}`;
   publishWaEvent({ type: 'conversation:updated', conversationId: id, reason: 'ai-mode' });
   return c.json({ ok: true });
+});
+
+// Download automatico dei media della conversazione (default no, migrazione 183).
+whatsappAdmin.post('/conversations/:id/media-download', async (c) => {
+  const id = c.req.param('id');
+  const { enabled } = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  if (typeof enabled !== 'boolean') return c.json({ error: 'enabled deve essere true o false' }, 400);
+  const rows = await sql`
+    UPDATE whatsapp_conversations SET media_download = ${enabled}, updated_at = now()
+    WHERE id = ${id} RETURNING id
+  ` as Array<{ id: string }>;
+  if (!rows.length) return c.json({ error: 'Not Found' }, 404);
+  publishWaEvent({ type: 'conversation:updated', conversationId: id, reason: 'media-download' });
+  return c.json({ ok: true, media_download: enabled });
+});
+
+// Un solo media, chiesto esplicitamente dall'admin (le chat senza download
+// automatico non vengono mai lette da sole).
+whatsappAdmin.post('/messages/:id/media', async (c) => {
+  const id = c.req.param('id');
+  const [msg] = await sql`
+    SELECT id, conversation_id, external_id, type, media_path FROM whatsapp_messages WHERE id = ${id} LIMIT 1
+  ` as Array<{ id: string; conversation_id: string; external_id: string | null; type: string; media_path: string | null }>;
+  if (!msg) return c.json({ error: 'Messaggio non trovato' }, 404);
+  if (!['image', 'document', 'audio', 'video', 'sticker'].includes(msg.type)) return c.json({ error: 'Il messaggio non ha un media' }, 400);
+  if (!msg.media_path) {
+    if (!msg.external_id) return c.json({ error: 'Media non scaricabile (manca l\'id WhatsApp)' }, 409);
+    try {
+      const result = await downloadMedia(msg.external_id);
+      await sql`
+        UPDATE whatsapp_messages SET
+          media_path = ${result.path}, media_mime = ${result.mime}, media_size = ${result.size},
+          meta = (COALESCE(meta, '{}'::jsonb) - 'media_pending' - 'media_skipped') || ${sql.json({ media_requested_at: new Date().toISOString() })}
+        WHERE id = ${id}
+      `;
+      msg.media_path = result.path;
+    } catch (err) {
+      log.warn({ err, messageId: id }, 'whatsapp media: download su richiesta non riuscito');
+      return c.json({ error: 'Download non riuscito: il media potrebbe non essere più disponibile su WhatsApp' }, 502);
+    }
+  }
+  publishWaEvent({ type: 'conversation:updated', conversationId: msg.conversation_id, reason: 'media' });
+  return c.json({ ok: true, media_url: signFileUrl('whatsapp', msg.media_path!) });
 });
 
 whatsappAdmin.post('/conversations/:id/read', async (c) => {

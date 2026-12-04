@@ -1,10 +1,12 @@
 import { useState, useRef, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Download, FileText, Loader2, Send, PenTool } from 'lucide-react';
+import { Ban, CalendarX2, CheckCircle2, Download, FileText, Loader2, Mail, Send, PenTool } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Logo } from '@/components/brand/logo';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { API_BASE } from '@/lib/api';
+import { dueHint, formatPercent, formatPlanDate, type DueRule } from '@/lib/payment-plan';
 
 interface VessatoriaClause {
   numero: number;
@@ -12,11 +14,49 @@ interface VessatoriaClause {
   testo: string;
 }
 
+/** Formato legacy (API senza piano strutturato): solo per compatibilità. */
 interface PagamentoOption {
   nome: string;
   importo: number | null;
   sconto_percentuale: number | null;
   rate: Array<{ percentuale: number; momento: string }>;
+}
+
+/** Modalità del piano strutturato, con gli importi già calcolati dall'API. */
+interface PaymentOption {
+  id: string;
+  label: string;
+  method: string | null;
+  note: string | null;
+  is_recommended: boolean;
+  discount_percent: number;
+  total_cents: number;
+  installments: Array<{
+    label: string;
+    percent: number;
+    amount_cents: number;
+    due_rule: DueRule;
+    due_days: number | null;
+    due_date: string | null;
+    milestone: string | null;
+  }>;
+}
+
+/** Risposta della firma: le rate della modalità scelta, con importi e scadenze reali. */
+interface SignResult {
+  signed_at: string;
+  payment_option_id: string | null;
+  total_cents: number | null;
+  installments: Array<{
+    label: string;
+    percent: number;
+    amount_cents: number;
+    due_rule: DueRule;
+    due_days: number | null;
+    milestone: string | null;
+    due_date: string | null;
+    schedule_id: string | null;
+  }>;
 }
 
 /**
@@ -31,10 +71,35 @@ function formatEuro(value: unknown, decimals = 2): string {
   return `${n < 0 ? '-' : ''}€${grouped}${dec ? `,${dec}` : ''}`;
 }
 
+function formatEuroCents(cents: number): string {
+  return formatEuro((Number(cents) || 0) / 100);
+}
+
+function capitalize(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+/** Perché il preventivo non si può firmare (null = firmabile). */
+function unavailableReason(quote: any, goneMessage: string): 'expired' | 'cancelled' | 'rejected' | 'draft' | 'gone' | null {
+  if (!quote || quote.status === 'signed') return null;
+  if (quote.status === 'cancelled') return 'cancelled';
+  if (quote.status === 'rejected') return 'rejected';
+  if (quote.status === 'expired' || quote.is_expired === true) return 'expired';
+  if (quote.status === 'draft') return 'draft';
+  if (goneMessage) return 'gone';
+  return null;
+}
+
 export default function QuoteSignPage() {
   const { token } = useParams();
   const [quote, setQuote] = useState<any>(null);
   const [pagamento, setPagamento] = useState<PagamentoOption[]>([]);
+  // null: l'API non manda il piano strutturato (resta il riquadro legacy).
+  const [paymentOptions, setPaymentOptions] = useState<PaymentOption[] | null>(null);
+  const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
+  const [signResult, setSignResult] = useState<SignResult | null>(null);
+  // 410 durante il flusso: scaduto o ritirato mentre il cliente era sulla pagina.
+  const [goneMessage, setGoneMessage] = useState('');
   const [vessatorie, setVessatorie] = useState<VessatoriaClause[]>([]);
   const [vessatorieApproved, setVessatorieApproved] = useState(false);
   const [expandedClause, setExpandedClause] = useState<number | null>(null);
@@ -62,6 +127,17 @@ export default function QuoteSignPage() {
           setQuote(data.quote);
           setPagamento(Array.isArray(data.pagamento) ? data.pagamento : []);
           setVessatorie(Array.isArray(data.vessatorie) ? data.vessatorie : []);
+          if (Array.isArray(data.payment_options)) {
+            const options = data.payment_options as PaymentOption[];
+            setPaymentOptions(options);
+            // Una sola modalità: è quella. Più modalità: nessuna preselezione,
+            // salvo quella consigliata.
+            setChosenOptionId(
+              options.length === 1
+                ? options[0].id
+                : options.find((o) => o.is_recommended)?.id ?? null,
+            );
+          }
         }
       })
       .catch(() => setError('Errore nel caricamento'))
@@ -134,6 +210,7 @@ export default function QuoteSignPage() {
         body: JSON.stringify({ channel }),
       });
       const data = await res.json();
+      if (res.status === 410) { setGoneMessage(data.error || 'Preventivo non più valido'); return; }
       if (data.error) { setError(data.error); return; }
       setEmailHint(data.hint || data.email_hint);
       setOtpChannel(channel);
@@ -150,11 +227,23 @@ export default function QuoteSignPage() {
     setStep('sign');
   };
 
+  const options = paymentOptions ?? [];
+  const needsChoice = options.length > 1;
+  const chosenOption = options.find((o) => o.id === chosenOptionId) ?? null;
+  const scrollToOptions = () => {
+    document.getElementById('modalita-pagamento')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   // Submit signature
   const submitSignature = async () => {
     if (!hasSignature || !otpInput) return;
     if (vessatorie.length && !vessatorieApproved) return;
+    if (needsChoice && !chosenOption) {
+      setError('Scegli la modalità di pagamento');
+      return;
+    }
     setIsSubmitting(true);
+    setError('');
     const signatureImage = canvasRef.current?.toDataURL('image/png') || '';
 
     try {
@@ -167,10 +256,18 @@ export default function QuoteSignPage() {
           signature_image: signatureImage,
           signer_name: signerName,
           vessatorie_approved: vessatorie.length ? vessatorieApproved : undefined,
+          payment_option_id: chosenOption?.id ?? undefined,
         }),
       });
       const data = await res.json();
+      if (res.status === 410) { setGoneMessage(data.error || 'Preventivo non più valido'); setIsSubmitting(false); return; }
       if (data.error) { setError(data.error); setIsSubmitting(false); return; }
+      setSignResult({
+        signed_at: data.signed_at,
+        payment_option_id: data.payment_option_id ?? chosenOption?.id ?? null,
+        total_cents: typeof data.total_cents === 'number' ? data.total_cents : null,
+        installments: Array.isArray(data.installments) ? data.installments : [],
+      });
       setStep('done');
     } catch { setError('Errore durante la firma'); }
     finally { setIsSubmitting(false); }
@@ -178,34 +275,91 @@ export default function QuoteSignPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <Loader2 className="h-8 w-8 animate-spin text-orange-500" />
+      <div className="min-h-screen flex items-center justify-center bg-background">
+        <Loader2 className="h-8 w-8 animate-spin text-foreground" />
       </div>
     );
   }
 
   if (error && !quote) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
+      <div className="min-h-screen flex items-center justify-center bg-background">
         <div className="text-center">
-          <p className="text-lg font-medium text-gray-900">Preventivo non trovato</p>
-          <p className="text-sm text-gray-500 mt-1">{error}</p>
+          <p className="text-lg font-medium text-foreground">Preventivo non trovato</p>
+          <p className="text-sm text-muted-foreground mt-1">{error}</p>
         </div>
       </div>
     );
   }
 
   if (step === 'done') {
+    const doneOption = options.find((o) => o.id === signResult?.payment_option_id) ?? chosenOption;
+    const created = signResult?.installments ?? [];
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center max-w-md mx-auto px-4">
-          <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Preventivo firmato!</h1>
-          <p className="text-gray-600">Grazie per aver firmato il preventivo. Riceverai una conferma via email.</p>
+      <div className="min-h-screen bg-background text-foreground px-4 py-12">
+        <div className="w-full max-w-md mx-auto">
+          <div className="text-center">
+            <CheckCircle2 className="h-16 w-16 text-status-success mx-auto mb-4" />
+            <h1 className="text-2xl font-medium text-foreground mb-2">Preventivo firmato!</h1>
+            <p className="text-muted-foreground">Grazie, la tua firma è registrata.</p>
+          </div>
+
+          {doneOption && (
+            <div className="mt-6 bg-card rounded-sm border p-5">
+              <p className="font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">Pagamento scelto</p>
+              <div className="mt-1 flex items-baseline justify-between gap-3">
+                <span className="font-semibold">{doneOption.label}</span>
+                <span className="font-semibold text-foreground tabular-nums">{formatEuroCents(signResult?.total_cents ?? doneOption.total_cents)}</span>
+              </div>
+              {doneOption.method && <p className="text-xs text-muted-foreground mt-0.5">Via {doneOption.method}</p>}
+              <ul className="mt-3 divide-y text-sm">
+                {created.length > 0
+                  ? created.map((r, i) => {
+                      const due = r.due_date
+                        ? `Scadenza ${formatPlanDate(r.due_date)}`
+                        : r.milestone || 'Alla fase del lavoro indicata';
+                      return (
+                        <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                          <span className="min-w-0">
+                            <span className="block text-foreground">{r.label} · {formatPercent(r.percent)}%</span>
+                            <span className="block text-xs text-muted-foreground">{due}</span>
+                          </span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                        </li>
+                      );
+                    })
+                  : doneOption.installments.map((r, i) => {
+                      const hint = dueHint(r.label, r);
+                      return (
+                        <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                          <span className="min-w-0">
+                            <span className="block text-foreground">{r.label}</span>
+                            {hint && <span className="block text-xs text-muted-foreground">{capitalize(hint)}</span>}
+                          </span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                        </li>
+                      );
+                    })}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-4 flex items-start gap-2 rounded-sm bg-muted px-4 py-3 text-sm text-foreground">
+            <Mail className="h-4 w-4 mt-0.5 shrink-0 text-foreground" />
+            <span>
+              Ti arriva via email la copia firmata del preventivo in PDF
+              {doneOption ? ', con le rate e le coordinate per il pagamento' : ''}.
+              Se non la trovi, controlla anche nello spam.
+            </span>
+          </div>
         </div>
       </div>
     );
   }
+
+  // Scaduto, annullato, bozza: niente OTP né firma. Più modalità: si sceglie.
+  const unavailable = unavailableReason(quote, goneMessage);
+  const choosable = !unavailable && quote?.status !== 'signed' && needsChoice;
 
   // items can arrive double-encoded from legacy rows (jsonb holding a JSON
   // string) — never call .map on a non-array or the whole page error-boundaries.
@@ -215,31 +369,28 @@ export default function QuoteSignPage() {
   const items = Array.isArray(rawItems) ? rawItems : [];
 
   return (
-    <div className="min-h-screen bg-gray-50 text-gray-900">
+    <div className="min-h-screen bg-background text-foreground">
       {/* Header */}
-      <div className="bg-white border-b">
-        <div className="max-w-3xl mx-auto px-4 py-4 flex items-center gap-3">
-          <div className="h-8 w-8 rounded-lg bg-orange-500 flex items-center justify-center text-white font-bold text-sm">C</div>
-          <div>
-            <p className="text-sm font-semibold text-gray-900">Calicchia Design</p>
-            <p className="text-xs text-gray-500">Preventivo</p>
-          </div>
+      <div className="bg-card border-b border-border">
+        <div className="max-w-3xl mx-auto px-4 py-5 flex items-center justify-between gap-3">
+          <Logo className="h-7 w-auto text-foreground" />
+          <span className="font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">Preventivo</span>
         </div>
       </div>
 
       <div className="max-w-3xl mx-auto px-4 py-8">
         {/* Quote details */}
-        <div className="bg-white rounded-xl border p-6 mb-6">
-          <h1 className="text-xl font-bold text-gray-900">{quote.title}</h1>
-          <p className="text-sm text-gray-500 mt-1">
+        <div className="bg-card rounded-sm border p-6 mb-6">
+          <h1 className="text-xl font-medium text-foreground">{quote.title}</h1>
+          <p className="text-sm text-muted-foreground mt-1">
             Per: {quote.customer_name || '—'}{quote.company_name ? ` · ${quote.company_name}` : ''}
           </p>
 
           {/* Items */}
           {items.length > 0 && (
-            <div className="mt-6 border rounded-lg overflow-hidden">
+            <div className="mt-6 border rounded-sm overflow-hidden">
               <table className="w-full text-sm">
-                <thead><tr className="bg-gray-50 text-left text-xs text-gray-500 uppercase">
+                <thead><tr className="bg-background text-left font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">
                   <th className="px-4 py-2">Descrizione</th>
                   <th className="px-4 py-2 text-right">Importo</th>
                 </tr></thead>
@@ -252,9 +403,9 @@ export default function QuoteSignPage() {
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="border-t bg-gray-50 font-semibold">
+                  <tr className="border-t bg-background font-semibold">
                     <td className="px-4 py-3">Totale</td>
-                    <td className="px-4 py-3 text-right text-orange-600">{formatEuro(quote.total)}</td>
+                    <td className="px-4 py-3 text-right text-foreground">{formatEuro(quote.total)}</td>
                   </tr>
                 </tfoot>
               </table>
@@ -262,9 +413,9 @@ export default function QuoteSignPage() {
           )}
 
           {quote.amount_summary && (
-            <div className="mt-3 flex items-baseline justify-between gap-3 rounded-lg bg-orange-50 px-4 py-3 text-sm">
-              <span className="text-gray-700">Importo per te</span>
-              <span className="font-semibold text-orange-700 text-right">{quote.amount_summary}</span>
+            <div className="mt-3 flex items-baseline justify-between gap-3 rounded-sm bg-muted px-4 py-3 text-sm">
+              <span className="text-foreground">Importo per te</span>
+              <span className="font-semibold text-foreground text-right">{quote.amount_summary}</span>
             </div>
           )}
 
@@ -275,13 +426,13 @@ export default function QuoteSignPage() {
           {quote.has_document && (
             <div className="mt-6">
               <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-                <p className="text-xs text-gray-500 uppercase font-medium">Documento completo · da leggere prima della firma</p>
+                <p className="font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">Documento completo · da leggere prima della firma</p>
                 <div className="flex items-center gap-4">
                   <a
                     href={`${API_BASE}/api/quote-sign/${token}/document`}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-600 hover:text-orange-700"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:text-foreground"
                   >
                     <FileText className="h-3.5 w-3.5" />
                     Apri a schermo intero
@@ -289,7 +440,7 @@ export default function QuoteSignPage() {
                   {quote.document_type === 'pdf' && (
                     <a
                       href={`${API_BASE}/api/quote-sign/${token}/document?download=1`}
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-600 hover:text-orange-700"
+                      className="inline-flex items-center gap-1.5 text-xs font-medium text-foreground hover:text-foreground"
                     >
                       <Download className="h-3.5 w-3.5" />
                       Scarica PDF
@@ -300,34 +451,119 @@ export default function QuoteSignPage() {
               <iframe
                 src={`${API_BASE}/api/quote-sign/${token}/document`}
                 title="Documento preventivo completo"
-                className="w-full rounded-lg border bg-white"
+                className="w-full rounded-sm border bg-card"
                 style={{ height: '75vh' }}
               />
             </div>
           )}
 
-          {/* Payment options — the customer must see "anticipato €549" etc.
-              BEFORE signing, not only inside the document/PDF. */}
-          {pagamento.length > 0 && (
-            <div className="mt-4 border rounded-lg p-4">
-              <p className="text-xs text-gray-500 uppercase font-medium mb-2">Modalità di pagamento</p>
+          {/* Modalità di pagamento: il cliente le vede (e ne sceglie una) PRIMA
+              di firmare, non solo dentro il documento. */}
+          {paymentOptions !== null ? (
+            options.length > 0 && (
+              <fieldset id="modalita-pagamento" className="mt-4 border rounded-sm p-4 scroll-mt-4">
+                <legend className="px-1 font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">
+                  {choosable ? 'Scegli come pagare' : 'Modalità di pagamento'}
+                </legend>
+                {choosable && (
+                  <p className="text-sm text-muted-foreground mb-3">
+                    Scegli la modalità che preferisci: vale insieme alla firma.
+                  </p>
+                )}
+                <div className="space-y-3" role={choosable ? 'radiogroup' : undefined} aria-required={choosable || undefined}>
+                  {options.map((o) => {
+                    const selected = quote.status === 'signed'
+                      ? o.id === quote.chosen_payment_option_id
+                      : o.id === chosenOptionId;
+                    const single = o.installments.length === 1;
+                    const body = (
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <span className="font-semibold text-foreground">
+                            {o.label}
+                            {o.is_recommended && (
+                              <span className="ml-2 inline-block rounded-sm bg-transparent border border-foreground px-1.5 py-0.5 align-middle text-[11px] font-medium text-foreground">Consigliata</span>
+                            )}
+                            {o.discount_percent > 0 && (
+                              <span className="ml-2 inline-block rounded-sm bg-status-success-soft px-1.5 py-0.5 align-middle text-[11px] font-medium text-status-success-foreground">-{formatPercent(o.discount_percent)}%</span>
+                            )}
+                            {quote.status === 'signed' && selected && (
+                              <span className="ml-2 inline-block rounded-sm bg-status-success-soft px-1.5 py-0.5 align-middle text-[11px] font-medium text-status-success-foreground">Scelta</span>
+                            )}
+                          </span>
+                          <span className="font-semibold text-foreground tabular-nums">{formatEuroCents(o.total_cents)}</span>
+                        </div>
+                        {(o.method || o.note) && (
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {[o.method ? `Via ${o.method}` : '', o.note ?? ''].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        {o.installments.length > 0 && (
+                          <ul className="mt-2 space-y-1 text-sm">
+                            {o.installments.map((r, i) => {
+                              const hint = dueHint(r.label, r);
+                              return (
+                                <li key={i} className="flex items-baseline justify-between gap-3">
+                                  <span className="min-w-0 text-foreground">
+                                    {r.label}
+                                    {!single && <span className="text-muted-foreground/70"> · {formatPercent(r.percent)}%</span>}
+                                    {hint && <span className="block text-xs text-muted-foreground">{capitalize(hint)}</span>}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums text-foreground">{formatEuroCents(r.amount_cents)}</span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                    return choosable ? (
+                      <label
+                        key={o.id}
+                        className={`flex items-start gap-3 rounded-sm border p-3 cursor-pointer transition-colors ${selected ? 'border-foreground bg-muted/60 ring-1 ring-foreground' : 'hover:border-border-strong'}`}
+                      >
+                        <input
+                          type="radio"
+                          name="payment_option"
+                          value={o.id}
+                          checked={selected}
+                          onChange={() => { setChosenOptionId(o.id); setError(''); }}
+                          className="mt-1 h-4 w-4 shrink-0 accent-foreground"
+                        />
+                        {body}
+                      </label>
+                    ) : (
+                      <div
+                        key={o.id}
+                        className={`flex items-start gap-3 rounded-sm border p-3 ${quote.status === 'signed' && quote.chosen_payment_option_id && !selected ? 'opacity-50' : ''} ${quote.status === 'signed' && selected ? 'border-status-success/30 bg-status-success-soft/50' : ''}`}
+                      >
+                        {body}
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )
+          ) : pagamento.length > 0 && (
+            <div className="mt-4 border rounded-sm p-4">
+              <p className="font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground mb-2">Modalità di pagamento</p>
               <ul className="space-y-2">
                 {pagamento.map((p, i) => (
                   <li key={i} className="flex items-baseline justify-between gap-3 text-sm">
-                    <span className="text-gray-700">
+                    <span className="text-foreground">
                       {p.nome}
                       {p.rate.length > 0 && (
-                        <span className="text-gray-400 text-xs block">
+                        <span className="text-muted-foreground/70 text-xs block">
                           {p.rate.map((r) => `${r.percentuale}% ${r.momento}`).join(' · ')}
                         </span>
                       )}
                     </span>
                     <span className="shrink-0 text-right">
                       {p.importo != null && (
-                        <span className="font-semibold text-gray-900">{formatEuro(p.importo, Number.isInteger(p.importo) ? 0 : 2)}</span>
+                        <span className="font-semibold text-foreground">{formatEuro(p.importo, Number.isInteger(p.importo) ? 0 : 2)}</span>
                       )}
                       {p.sconto_percentuale != null && (
-                        <span className="ml-2 text-xs text-green-600 font-medium">-{p.sconto_percentuale}%</span>
+                        <span className="ml-2 text-xs text-status-success font-medium">-{p.sconto_percentuale}%</span>
                       )}
                     </span>
                   </li>
@@ -337,54 +573,78 @@ export default function QuoteSignPage() {
           )}
 
           {quote.notes && (
-            <div className="mt-4 p-3 bg-gray-50 rounded-lg text-sm text-gray-600">{quote.notes}</div>
+            <div className="mt-4 p-3 bg-background rounded-sm text-sm text-muted-foreground">{quote.notes}</div>
           )}
 
           {quote.valid_until && (
-            <p className="mt-3 text-xs text-gray-400">Valido fino al {new Date(quote.valid_until).toLocaleDateString('it-IT')}</p>
+            <p className="mt-3 text-xs text-muted-foreground/70">Valido fino al {new Date(quote.valid_until).toLocaleDateString('it-IT')}</p>
           )}
         </div>
 
-        {/* Already signed */}
-        {quote.status === 'signed' ? (
-          <div className="bg-green-50 border border-green-200 rounded-xl p-6 text-center">
-            <CheckCircle2 className="h-10 w-10 text-green-500 mx-auto mb-2" />
-            <p className="font-semibold text-green-800">Questo preventivo è già stato firmato</p>
-            <p className="text-sm text-green-600 mt-1">Firmato da {quote.signer_name} il {new Date(quote.signed_at).toLocaleDateString('it-IT')}</p>
+        {/* Not signable (expired, cancelled, draft) / already signed / sign flow */}
+        {unavailable ? (
+          <div className="bg-card rounded-sm border p-6 text-center">
+            {unavailable === 'cancelled' || unavailable === 'rejected'
+              ? <Ban className="h-10 w-10 text-muted-foreground/70 mx-auto mb-3" />
+              : <CalendarX2 className="h-10 w-10 text-status-warning mx-auto mb-3" />}
+            <h2 className="text-lg font-medium text-foreground">
+              {unavailable === 'expired'
+                ? 'Preventivo scaduto'
+                : unavailable === 'draft'
+                  ? 'Preventivo non ancora disponibile'
+                  : unavailable === 'gone'
+                    ? 'Preventivo non più firmabile'
+                    : 'Preventivo non più disponibile'}
+            </h2>
+            <p className="text-sm text-muted-foreground mt-1 max-w-md mx-auto">
+              {unavailable === 'expired'
+                ? `${quote.valid_until ? `La validità è terminata il ${formatPlanDate(String(quote.valid_until).slice(0, 10))}` : 'La validità è terminata'}: non si può più firmare. Contattaci per ricevere una versione aggiornata.`
+                : unavailable === 'cancelled' || unavailable === 'rejected'
+                  ? 'Questo preventivo è stato ritirato e non si può più firmare. Contattaci se hai domande.'
+                  : unavailable === 'draft'
+                    ? 'Il preventivo è ancora in preparazione: riceverai il link per firmarlo appena sarà pronto.'
+                    : `${goneMessage.replace(/[.\s]+$/, '')}. Contattaci per ricevere una versione aggiornata.`}
+            </p>
+          </div>
+        ) : quote.status === 'signed' ? (
+          <div className="bg-status-success-soft border border-status-success/30 rounded-sm p-6 text-center">
+            <CheckCircle2 className="h-10 w-10 text-status-success mx-auto mb-2" />
+            <p className="font-semibold text-status-success-foreground">Questo preventivo è già stato firmato</p>
+            <p className="text-sm text-status-success mt-1">Firmato da {quote.signer_name || 'il cliente'} il {new Date(quote.signed_at).toLocaleDateString('it-IT')}</p>
           </div>
         ) : (
           <>
             {/* Step: View → Request OTP */}
             {step === 'view' && (
-              <div className="bg-white rounded-xl border p-6 text-center">
-                <PenTool className="h-8 w-8 text-orange-500 mx-auto mb-3" />
-                <h2 className="text-lg font-semibold mb-1">Firma questo preventivo</h2>
-                <p className="text-sm text-gray-500 mb-4">
+              <div className="bg-card rounded-sm border p-6 text-center">
+                <PenTool className="h-8 w-8 text-foreground mx-auto mb-3" />
+                <h2 className="text-lg font-medium mb-1">Firma questo preventivo</h2>
+                <p className="text-sm text-muted-foreground mb-4">
                   Ti invieremo un codice di verifica per confermare la tua identità.
                 </p>
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-3">
                   {otpChannels.includes('email') && (
-                    <Button onClick={() => requestOTP('email')} disabled={isSubmitting} className="bg-orange-500 hover:bg-orange-600">
+                    <Button onClick={() => requestOTP('email')} disabled={isSubmitting}>
                       {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
                       Codice via Email
                     </Button>
                   )}
                   {otpChannels.includes('whatsapp') && (
-                    <Button onClick={() => requestOTP('whatsapp')} disabled={isSubmitting} className="bg-green-600 hover:bg-green-700">
+                    <Button onClick={() => requestOTP('whatsapp')} disabled={isSubmitting} variant="outline">
                       {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <Send className="h-4 w-4 mr-2" />}
                       Codice via WhatsApp
                     </Button>
                   )}
                 </div>
-                {error && <p className="text-sm text-red-500 mt-3">{error}</p>}
+                {error && <p className="text-sm text-status-danger mt-3">{error}</p>}
               </div>
             )}
 
             {/* Step: OTP sent → Enter code */}
             {step === 'otp_sent' && (
-              <div className="bg-white rounded-xl border p-6">
-                <h2 className="text-lg font-semibold mb-1">Inserisci il codice</h2>
-                <p className="text-sm text-gray-500 mb-4">
+              <div className="bg-card rounded-sm border p-6">
+                <h2 className="text-lg font-medium mb-1">Inserisci il codice</h2>
+                <p className="text-sm text-muted-foreground mb-4">
                   Abbiamo inviato un codice a 6 cifre {otpChannel === 'whatsapp' ? 'su WhatsApp al numero' : 'a'} <strong>{emailHint}</strong>
                 </p>
                 <div className="max-w-xs mx-auto space-y-3">
@@ -396,25 +656,25 @@ export default function QuoteSignPage() {
                     maxLength={6}
                     autoFocus
                   />
-                  <Button onClick={verifyAndSign} disabled={otpInput.length !== 6} className="w-full bg-orange-500 hover:bg-orange-600">
+                  <Button onClick={verifyAndSign} disabled={otpInput.length !== 6} className="w-full">
                     Verifica e procedi alla firma
                   </Button>
-                  {error && <p className="text-sm text-red-500">{error}</p>}
+                  {error && <p className="text-sm text-status-danger">{error}</p>}
                 </div>
               </div>
             )}
 
             {/* Step: Sign → Canvas */}
             {step === 'sign' && (
-              <div className="bg-white rounded-xl border p-6 space-y-4">
-                <h2 className="text-lg font-semibold">Firma qui sotto</h2>
+              <div className="bg-card rounded-sm border p-6 space-y-4">
+                <h2 className="text-lg font-medium">Firma qui sotto</h2>
                 <div className="space-y-2">
                   <Label className="text-sm">Il tuo nome</Label>
                   <Input value={signerName} onChange={(e) => setSignerName(e.target.value)} placeholder="Nome e cognome" />
                 </div>
                 <div>
                   <Label className="text-sm">Firma</Label>
-                  <div className="mt-1 border-2 border-dashed border-gray-300 rounded-lg bg-white relative" style={{ height: '160px' }}>
+                  <div className="mt-1 border-2 border-dashed border-border-strong rounded-sm bg-card relative" style={{ height: '160px' }}>
                     <canvas
                       ref={canvasRef}
                       className="w-full h-full cursor-crosshair touch-none"
@@ -427,19 +687,44 @@ export default function QuoteSignPage() {
                       onTouchEnd={stopDraw}
                     />
                     {!hasSignature && (
-                      <p className="absolute inset-0 flex items-center justify-center text-sm text-gray-300 pointer-events-none">
+                      <p className="absolute inset-0 flex items-center justify-center text-sm text-muted-foreground/70 pointer-events-none">
                         Firma qui con il mouse o il dito
                       </p>
                     )}
                   </div>
-                  <button onClick={clearCanvas} className="text-xs text-gray-400 hover:text-gray-600 mt-1">Cancella firma</button>
+                  <button onClick={clearCanvas} className="text-xs text-muted-foreground/70 hover:text-muted-foreground mt-1">Cancella firma</button>
                 </div>
 
                 {/* Artt. 1341-1342 c.c. — specific approval of vessatorie clauses */}
+                {/* Modalità di pagamento: scelta sopra, riepilogata qui. */}
+                {options.length > 0 && (
+                  <div className={`rounded-sm border p-3 text-sm ${needsChoice && !chosenOption ? 'border-status-danger/30 bg-status-danger-soft' : 'bg-background'}`}>
+                    {chosenOption ? (
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span>
+                          <span className="text-muted-foreground">Pagamento: </span>
+                          <b>{chosenOption.label}</b> · <span className="tabular-nums">{formatEuroCents(chosenOption.total_cents)}</span>
+                        </span>
+                        {needsChoice && (
+                          <button type="button" onClick={scrollToOptions} className="text-xs font-medium text-foreground hover:text-foreground">
+                            Cambia
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-status-danger">
+                        Scegli la modalità di pagamento{' '}
+                        <button type="button" onClick={scrollToOptions} className="font-medium underline">qui sopra</button>{' '}
+                        prima di firmare.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {vessatorie.length > 0 && (
-                  <div className="border border-orange-200 bg-orange-50/50 rounded-lg p-4 space-y-3">
-                    <p className="text-sm font-semibold text-gray-900">Clausole che richiedono approvazione specifica</p>
-                    <p className="text-xs text-gray-500">
+                  <div className="border border-border bg-muted/50 rounded-sm p-4 space-y-3">
+                    <p className="text-sm font-semibold text-foreground">Clausole che richiedono approvazione specifica</p>
+                    <p className="text-xs text-muted-foreground">
                       Ai sensi degli artt. 1341 e 1342 del Codice Civile, le seguenti clausole richiedono
                       la tua approvazione esplicita e distinta dalla firma del preventivo.
                     </p>
@@ -448,14 +733,14 @@ export default function QuoteSignPage() {
                         <li key={clause.numero} className="text-sm">
                           <button
                             type="button"
-                            className="text-left w-full hover:bg-orange-100/60 rounded px-2 py-1 transition-colors"
+                            className="text-left w-full hover:bg-muted rounded-sm px-2 py-1 transition-colors"
                             onClick={() => setExpandedClause(expandedClause === clause.numero ? null : clause.numero)}
                           >
-                            <span className="font-medium text-gray-800">Art. {clause.numero} — {clause.titolo}</span>
-                            <span className="text-gray-400 text-xs ml-1">{expandedClause === clause.numero ? '▲' : '▼'}</span>
+                            <span className="font-medium text-foreground">Art. {clause.numero} — {clause.titolo}</span>
+                            <span className="text-muted-foreground/70 text-xs ml-1">{expandedClause === clause.numero ? '▲' : '▼'}</span>
                           </button>
                           {expandedClause === clause.numero && (
-                            <p className="text-xs text-gray-600 px-2 pb-1 pt-0.5">{clause.testo}</p>
+                            <p className="text-xs text-muted-foreground px-2 pb-1 pt-0.5">{clause.testo}</p>
                           )}
                         </li>
                       ))}
@@ -463,11 +748,11 @@ export default function QuoteSignPage() {
                     <label className="flex items-start gap-2 cursor-pointer pt-1">
                       <input
                         type="checkbox"
-                        className="mt-0.5 h-4 w-4 accent-orange-500"
+                        className="mt-0.5 h-4 w-4 accent-foreground"
                         checked={vessatorieApproved}
                         onChange={(e) => setVessatorieApproved(e.target.checked)}
                       />
-                      <span className="text-sm text-gray-700">
+                      <span className="text-sm text-foreground">
                         Dichiaro di aver letto e compreso le clausole sopra elencate e le
                         <strong> approvo specificamente</strong> ai sensi degli artt. 1341-1342 c.c.
                       </span>
@@ -477,13 +762,13 @@ export default function QuoteSignPage() {
 
                 <Button
                   onClick={submitSignature}
-                  disabled={!hasSignature || isSubmitting || (vessatorie.length > 0 && !vessatorieApproved)}
-                  className="w-full bg-orange-500 hover:bg-orange-600"
+                  disabled={!hasSignature || isSubmitting || (vessatorie.length > 0 && !vessatorieApproved) || (needsChoice && !chosenOption)}
+                  className="w-full"
                 >
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <PenTool className="h-4 w-4 mr-2" />}
                   Conferma e firma
                 </Button>
-                {error && <p className="text-sm text-red-500">{error}</p>}
+                {error && <p className="text-sm text-status-danger">{error}</p>}
               </div>
             )}
           </>

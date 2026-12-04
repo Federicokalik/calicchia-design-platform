@@ -271,14 +271,9 @@
     "skip": "servizio esterno: cattura headful con Chrome (CAPTURE_HEADFUL_ENABLED, profili su disco); spenta risponde 503"
   },
   "GET /api/projects/:id/translations": "tested",
-  "GET /api/quotes": "tested",
   "GET /api/quotes-v2": "tested",
   "GET /api/quotes-v2/:id": "tested",
-  "GET /api/quotes/:id": "tested",
-  "GET /api/quotes/:id/pdf": {
-    "skip": "binario: PDF del preventivo legacy generato con Python e weasyprint (processo esterno)"
-  },
-  "GET /api/quotes/templates": "tested",
+  "GET /api/quotes-v2/:id/payment-plan": "tested",
   "GET /api/search": "tested",
   "GET /api/search/fulltext": "tested",
   "GET /api/services": "tested",

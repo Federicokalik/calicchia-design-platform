@@ -231,7 +231,7 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
 
   // ─── Preventivi ───
   const signatureToken = randomUUID();
-  const quoteV2 = await insert('quotes_v2', {
+  const quoteV2 = await insert('quotes', {
     customer_id: customer.id,
     project_id: project.id,
     title: p('preventivo'),
@@ -251,20 +251,22 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   });
   ids.quoteV2 = quoteV2.id;
 
-  const legacyQuote = await insert('quotes', {
+  // Bozza con il piano dei pagamenti (sweep di /payment-plan e di /api/quotes v1, ora 410).
+  const draftQuote = await insert('quotes', {
     customer_id: customer.id,
-    project_id: project.id,
-    title: p('preventivo legacy'),
+    title: p('preventivo bozza'),
     status: 'draft',
+    items: jsonb([{ description: 'Logo', quantity: 1, unit_price: 500, total: 500 }]),
     subtotal: 500,
     total: 500,
-    line_items: jsonb([{ description: 'Logo', quantity: 1, unit_price: 500 }]),
-    public_token: randomBytes(16).toString('hex'),
   });
-  ids.quote = legacyQuote.id;
+  ids.quote = draftQuote.id;
+  const option = await insert('quote_payment_options', { quote_id: draftQuote.id, position: 0, label: '30/70' });
+  await insert('quote_installments', { option_id: option.id, position: 0, label: 'Alla firma', percent: 30, due_rule: 'on_sign' });
+  await insert('quote_installments', { option_id: option.id, position: 1, label: 'Alla consegna', percent: 70, due_rule: 'milestone', milestone: 'Consegna' });
 
   ids.paymentSchedule = (await insert('payment_schedules', {
-    quote_id: legacyQuote.id,
+    quote_id: quoteV2.id,
     project_id: project.id,
     schedule_type: 'deposit',
     title: p('acconto'),
@@ -647,9 +649,8 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM payment_tracker WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM project_comments WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM proformas WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
-    del(await tx`DELETE FROM signature_audit_log WHERE quote_id IN (SELECT id FROM quotes_v2 WHERE customer_id = ANY(${customerIds}::uuid[])) RETURNING id`);
-    del(await tx`DELETE FROM quotes_v2 WHERE customer_id = ANY(${customerIds}::uuid[]) OR title LIKE ${like} RETURNING id`);
-    del(await tx`DELETE FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
+    del(await tx`DELETE FROM signature_audit_log WHERE quote_id IN (SELECT id FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[])) RETURNING id`);
+    del(await tx`DELETE FROM quotes WHERE customer_id = ANY(${customerIds}::uuid[]) OR title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM expenses WHERE description LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM time_entries WHERE project_id = ANY(${projectIds}::uuid[]) RETURNING id`);
     del(await tx`DELETE FROM invoices WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);

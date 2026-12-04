@@ -21,7 +21,7 @@ const BATCH = 10;
 export async function runQuoteScheduledSend(): Promise<void> {
   const due = await sql`
     SELECT id, title, scheduled_send_channels, scheduled_send_attempts
-    FROM quotes_v2
+    FROM quotes
     WHERE scheduled_send_at IS NOT NULL
       AND scheduled_send_at <= now()
       AND status <> 'signed'
@@ -40,13 +40,23 @@ export async function runQuoteScheduledSend(): Promise<void> {
           .catch((err) => log.error({ err }, 'telegram notify failed'));
         continue;
       }
+      if (result.refused) {
+        // Scaduto, annullato, firmato o piano da sistemare: ritentare non serve.
+        await sql`
+          UPDATE quotes SET scheduled_send_at = NULL, scheduled_send_channels = NULL, updated_at = now()
+          WHERE id = ${quote.id}
+        `;
+        notifyTelegram('⚠️ Invio programmato annullato', `Preventivo "${quote.title}": ${result.error ?? 'non inviabile'}.`)
+          .catch((e) => log.error({ err: e }, 'telegram notify failed'));
+        continue;
+      }
       throw new Error(result.error || 'invio fallito');
     } catch (err) {
       const attempts = Number(quote.scheduled_send_attempts || 0) + 1;
       log.error({ quoteId: quote.id, attempts, err }, 'scheduled quote send failed');
       if (attempts >= MAX_ATTEMPTS) {
         await sql`
-          UPDATE quotes_v2 SET
+          UPDATE quotes SET
             scheduled_send_at = NULL,
             scheduled_send_channels = NULL,
             scheduled_send_attempts = ${attempts},
@@ -57,7 +67,7 @@ export async function runQuoteScheduledSend(): Promise<void> {
           .catch((e) => log.error({ err: e }, 'telegram notify failed'));
       } else {
         await sql`
-          UPDATE quotes_v2 SET scheduled_send_attempts = ${attempts}, updated_at = now()
+          UPDATE quotes SET scheduled_send_attempts = ${attempts}, updated_at = now()
           WHERE id = ${quote.id}
         `;
       }

@@ -58,7 +58,7 @@ const ALLOWED_QUERY_TABLES = new Set<string>([
   'leads', 'contacts', 'customers', 'people', 'customer_people', 'communication_preferences',
   'client_projects', 'project_tasks', 'project_milestones', 'project_deliverables',
   'project_comments', 'project_files', 'project_revisions',
-  'quotes', 'quotes_v2',
+  'quotes', 'quotes',
   'invoices', 'invoice_settings', 'invoice_numbering',
   'payments', 'payment_schedules', 'payment_records', 'payment_links',
   'payment_tracker', 'payment_receipts',

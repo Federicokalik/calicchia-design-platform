@@ -13,5 +13,5 @@
     "noUnusedParameters": true
   },
   "include": ["./**/*.ts", "../playwright.config.ts"],
-  "exclude": ["./stack/**"]
+  "exclude": ["./stack/**", "./readme/seed.ts"]
 }

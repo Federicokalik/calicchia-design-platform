@@ -21,7 +21,7 @@ const crm = useCrmFixtures('crm-lead-convert');
 const leadIds: string[] = [];
 onBeforeDatabaseClose(async () => {
   if (!leadIds.length) return;
-  await sql`DELETE FROM quotes_v2 WHERE lead_id = ANY(${leadIds}::uuid[])`;
+  await sql`DELETE FROM quotes WHERE lead_id = ANY(${leadIds}::uuid[])`;
   await sql`UPDATE customers SET lead_id = NULL WHERE lead_id = ANY(${leadIds}::uuid[])`;
   const projects = await sql<Array<{ id: string }>>`
     SELECT converted_project_id AS id FROM leads WHERE id = ANY(${leadIds}::uuid[]) AND converted_project_id IS NOT NULL

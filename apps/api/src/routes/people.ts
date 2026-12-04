@@ -184,7 +184,7 @@ customerPeople.get('/:id/overview', async (c) => {
     `,
     sql`
       SELECT id, title, status, total, currency, sent_at, signed_at, valid_until, project_id, created_at
-      FROM quotes_v2 WHERE customer_id = ${id} ORDER BY created_at DESC LIMIT 20
+      FROM quotes WHERE customer_id = ${id} ORDER BY created_at DESC LIMIT 20
     `,
     sql`
       SELECT id, number, status, total_cents, issue_date::text AS issue_date, due_date::text AS due_date, paid_at

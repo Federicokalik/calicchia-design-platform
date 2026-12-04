@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Send, Lock, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ProjectComment } from '@/types/projects';
+import { MessageText } from '@/components/shared/message-text';
 
 interface CommentsThreadProps {
   comments: ProjectComment[];
@@ -65,7 +66,7 @@ export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: Com
                   )}
                 </div>
               </div>
-              <p className="text-sm mt-2 whitespace-pre-wrap">{comment.content}</p>
+              <MessageText text={comment.content} className="text-sm mt-2" />
             </div>
           ))}
         </div>

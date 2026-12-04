@@ -11,7 +11,7 @@
  *    con `version = LEGAL_MAJOR_VERSIONS[slug]`.
  *  - Quote bypass: SE siamo ancora sulla BOOTSTRAP_VERSION (entrambi i doc
  *    a versione '1') E il customer ha almeno un preventivo accettato/firmato
- *    in `quotes` o `quotes_v2`, NIENTE gate (presunto consenso dato col
+ *    in `quotes` o `quotes`, NIENTE gate (presunto consenso dato col
  *    preventivo, che richiama i T&C che includono il DPA come parte
  *    integrante — sez. 11 dei T&C, commit 37292d2).
  *  - Major version bump: chi non ha riga per la nuova versione viene
@@ -47,14 +47,7 @@ const DOCUMENT_META: Record<LegalDocumentSlug, { title: string; url: string }> =
 async function hasAcceptedQuoteOrSigned(customerId: string): Promise<boolean> {
   const [row] = (await sql`
     SELECT EXISTS (
-      SELECT 1 FROM quotes
-      WHERE customer_id = ${customerId}
-        AND status IN ('accepted', 'converted')
-    )
-    OR EXISTS (
-      SELECT 1 FROM quotes_v2
-      WHERE customer_id = ${customerId}
-        AND status = 'signed'
+      SELECT 1 FROM quotes WHERE customer_id = ${customerId} AND status = 'signed'
     ) AS has_any
   `) as Array<{ has_any: boolean }>;
   return Boolean(row?.has_any);

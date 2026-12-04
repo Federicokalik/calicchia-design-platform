@@ -30,12 +30,42 @@ import {
   GenerateFromMarkdownInputSchema,
 } from '../lib/quotes/generate';
 import { sendQuote } from '../lib/quotes/send';
+import {
+  PlanError,
+  getPaymentPlan,
+  optionAmounts,
+  paymentPlanSchema,
+  quoteStampSettings,
+  replacePaymentPlan,
+  syncPlanFromTemplate,
+  syncPlanFromTemplateNow,
+  writePlanIntoTemplate,
+  type PaymentOption,
+} from '../lib/quotes/plan';
+import { ensureProjectForQuote } from '../lib/quotes/project';
+import { EXPIRED_SQL, deliverSignedQuote, markLeadWon, signedCopyStatus, todayRome } from '../lib/quotes/sign';
 import { redactQuoteForDetail, redactQuoteForList } from '../lib/quotes/redact';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'quotes-v2' });
 
 export const quotesV2 = new Hono();
+
+/** Piano con gli importi calcolati (in centesimi) per l'editor e la scheda. */
+async function planWithAmounts(quote: { id: string; total?: unknown }, plan?: PaymentOption[]) {
+  const options = plan ?? await getPaymentPlan(quote.id);
+  const stamp = await quoteStampSettings();
+  return options.map((o) => {
+    const amounts = optionAmounts(quote, o, stamp);
+    const sum = o.installments.reduce((acc, i) => acc + i.percent, 0);
+    return {
+      ...o,
+      total_cents: amounts.base_cents,
+      valid: o.installments.length > 0 && Math.abs(sum - 100) < 0.001,
+      installments: o.installments.map((inst, i) => ({ ...inst, amount_cents: amounts.installments[i].amount_cents })),
+    };
+  });
+}
 
 // GET /api/quotes-v2 — list all quotes
 quotesV2.get('/', async (c) => {
@@ -47,11 +77,12 @@ quotesV2.get('/', async (c) => {
 
   const rows = await sql`
     SELECT q.*,
+      ${EXPIRED_SQL()} AS is_expired,
       c.contact_name AS customer_name,
       c.company_name,
       c.email AS customer_email,
       c.phone AS customer_phone
-    FROM quotes_v2 q
+    FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id
     WHERE 1=1 ${statusFilter} ${customerFilter}
     ORDER BY q.created_at DESC
@@ -73,22 +104,33 @@ quotesV2.get('/:id', async (c) => {
   const { id } = c.req.param();
   const rows = await sql`
     SELECT q.*,
+      ${EXPIRED_SQL()} AS is_expired,
       c.contact_name AS customer_name,
       c.company_name,
       c.email AS customer_email,
       c.phone AS customer_phone
-    FROM quotes_v2 q
+    FROM quotes q
     LEFT JOIN customers c ON c.id = q.customer_id
     WHERE q.id = ${id}
   `;
   if (!rows.length) return c.json({ error: 'Preventivo non trovato' }, 404);
+  const [paymentPlan, signedCopy] = await Promise.all([
+    planWithAmounts({ id, total: rows[0].total }),
+    signedCopyStatus(id),
+  ]);
 
   // Fetch audit log
   const audit = await sql`
     SELECT * FROM signature_audit_log WHERE quote_id = ${id} ORDER BY created_at ASC
   `;
 
-  return c.json({ quote: redactQuoteForDetail(rows[0]), audit });
+  return c.json({
+    quote: redactQuoteForDetail(rows[0]),
+    audit,
+    payment_plan: paymentPlan,
+    // Copia firmata: link (URL firmato), SHA-256 del file, hash probatorio, ultimo invio.
+    signed_copy: rows[0].status === 'signed' ? signedCopy : null,
+  });
 });
 
 // POST /api/quotes-v2/generate — AI-assisted quote generation
@@ -219,10 +261,35 @@ quotesV2.post('/import-html', async (c) => {
     || /<title>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim()
     || 'Preventivo su misura';
 
+  // Stessa forma della sezione "pagamento" (vedi lib/quotes/plan.ts): le rate
+  // e le loro regole restano, così il piano strutturato nasce completo.
+  const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
   const pagamento = Array.isArray(body.pagamento)
     ? body.pagamento
         .filter((p: unknown) => p && typeof p === 'object')
-        .map((p: Record<string, unknown>) => ({ nome: String(p.nome ?? '').slice(0, 200), importo: Number(p.importo) || 0 }))
+        .map((p: Record<string, unknown>) => {
+          const rate = Array.isArray(p.rate)
+            ? (p.rate as Array<Record<string, unknown>>)
+                .filter((r) => r && typeof r === 'object' && Number(r.percentuale) > 0)
+                .slice(0, 12)
+                .map((r) => ({
+                  percentuale: Number(r.percentuale),
+                  momento: text(r.momento, 200) ?? '',
+                  ...(['on_sign', 'days_after_sign', 'date', 'milestone'].includes(String(r.scadenza)) ? { scadenza: r.scadenza } : {}),
+                  ...(Number.isInteger(Number(r.giorni)) && Number(r.giorni) >= 0 ? { giorni: Number(r.giorni) } : {}),
+                  ...(typeof r.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.data) ? { data: r.data } : {}),
+                  ...(text(r.fase, 200) ? { fase: text(r.fase, 200) } : {}),
+                }))
+            : [];
+          return {
+            nome: String(p.nome ?? '').slice(0, 200),
+            importo: Number(p.importo) || 0,
+            ...(Number(p.sconto_percentuale) > 0 ? { sconto_percentuale: Math.min(Number(p.sconto_percentuale), 99.99) } : {}),
+            ...(text(p.metodo, 100) ? { metodo: text(p.metodo, 100) } : {}),
+            ...(text(p.nota, 1000) ? { nota: text(p.nota, 1000) } : {}),
+            ...(rate.length ? { rate } : {}),
+          };
+        })
         .filter((p: { nome: string }) => p.nome)
     : [];
 
@@ -239,7 +306,7 @@ quotesV2.post('/import-html', async (c) => {
   const items = [{ description: title, quantity: 1, unit_price: totale, total: totale }];
 
   const rows = await sql`
-    INSERT INTO quotes_v2 (
+    INSERT INTO quotes (
       customer_id, title, description, items,
       subtotal, tax_rate, tax_amount, total,
       valid_until, internal_notes,
@@ -255,8 +322,9 @@ quotesV2.post('/import-html', async (c) => {
       ${`quotes/${htmlName}`},
       ${jsonb({ custom_html: true, pagamento_custom: pagamento, vessatorie_custom: vessatorie })}
     )
-    RETURNING id, title
+    RETURNING id, title, project_template
   `;
+  await syncPlanFromTemplateNow(String(rows[0].id), rows[0].project_template);
 
   return c.json({ quote_id: rows[0].id, title: rows[0].title, cleaned: cleaned.report }, 201);
 });
@@ -275,102 +343,61 @@ quotesV2.post('/', async (c) => {
   const taxAmount = subtotal * (rate / 100);
   const total = subtotal + taxAmount;
 
-  const rows = await sql`
-    INSERT INTO quotes_v2 (
-      customer_id, lead_id, title, description, items,
-      subtotal, tax_rate, tax_amount, total,
-      valid_until, notes, internal_notes,
-      materials_checklist, project_template, auto_create_project
-    )
-    VALUES (
-      ${customer_id || null}, ${lead_id || null}, ${title}, ${description || null}, ${jsonb(parsedItems)},
-      ${subtotal}, ${rate}, ${taxAmount}, ${total},
-      ${valid_until || null}, ${notes || null}, ${internal_notes || null},
-      ${jsonb(materials_checklist || [])}, ${jsonb(project_template || null)}, ${auto_create_project ?? true}
-    )
-    RETURNING *
-  `;
-
-  return c.json({ quote: rows[0] }, 201);
-});
-
-// POST /api/quotes-v2/:id/convert-to-project — convert quote to project
-quotesV2.post('/:id/convert-to-project', async (c) => {
-  const { id } = c.req.param();
-  const body = await c.req.json().catch(() => ({}));
-
-  const result = await sql.begin(async (txSql: any) => {
-    const [quote] = await txSql`SELECT * FROM quotes_v2 WHERE id = ${id}`;
-    if (!quote) return { __error: 'Preventivo non trovato', __status: 404 };
-
-    if (!['signed', 'accepted', 'sent'].includes(quote.status)) {
-      return {
-        __error: 'Preventivo non in stato convertibile',
-        __status: 409,
-        current_status: quote.status,
-      };
-    }
-
-    if (!quote.customer_id) {
-      return { __error: 'Preventivo senza cliente associato', __status: 422 };
-    }
-
-    if (quote.project_id) {
-      return {
-        __error: 'Preventivo già convertito',
-        __status: 409,
-        project_id: quote.project_id,
-      };
-    }
-
-    const [project] = await txSql`
-      INSERT INTO client_projects (
-        customer_id, name, description, project_type,
-        status, budget_amount, currency
+  const quote = await sql.begin(async (tx: any) => {
+    const [row] = await tx`
+      INSERT INTO quotes (
+        customer_id, lead_id, title, description, items,
+        subtotal, tax_rate, tax_amount, total,
+        valid_until, notes, internal_notes,
+        materials_checklist, project_template, auto_create_project
       )
       VALUES (
-        ${quote.customer_id},
-        ${body.name ?? quote.title},
-        ${quote.description},
-        ${body.project_type ?? 'website'},
-        'approved',
-        ${quote.total},
-        ${quote.currency}
+        ${customer_id || null}, ${lead_id || null}, ${title}, ${description || null}, ${jsonb(parsedItems)},
+        ${subtotal}, ${rate}, ${taxAmount}, ${total},
+        ${valid_until || null}, ${notes || null}, ${internal_notes || null},
+        ${jsonb(materials_checklist || [])}, ${jsonb(project_template || null)}, ${auto_create_project ?? true}
       )
       RETURNING *
     `;
-
-    await txSql`
-      UPDATE quotes_v2
-      SET project_id = ${project.id}, updated_at = now()
-      WHERE id = ${quote.id}
-    `;
-
-    if (quote.lead_id) {
-      await txSql`
-        UPDATE leads
-        SET status = 'won',
-            converted_project_id = ${project.id},
-            updated_at = now()
-        WHERE id = ${quote.lead_id}
-      `;
-    }
-
-    return { project, quote: { ...quote, project_id: project.id } };
+    await syncPlanFromTemplate(tx, String(row.id), row.project_template);
+    return row;
   });
 
-  if (result.__error) {
-    if (result.current_status) {
-      return c.json({ error: result.__error, current_status: result.current_status }, 409);
-    }
-    if (result.project_id) {
-      return c.json({ error: result.__error, project_id: result.project_id }, 409);
-    }
-    if (result.__status === 422) return c.json({ error: result.__error }, 422);
-    return c.json({ error: result.__error }, 404);
-  }
+  return c.json({ quote }, 201);
+});
 
-  return c.json(result, 201);
+// POST /api/quotes-v2/:id/convert-to-project — progetto dal preventivo (manuale).
+// Firmato o almeno inviato (il cliente ha confermato a voce); la trattativa
+// d'origine passa a vinta. Stessa creazione della firma: idempotente.
+quotesV2.post('/:id/convert-to-project', async (c) => {
+  const { id } = c.req.param();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+
+  const result = await sql.begin(async (tx: any) => {
+    const [quote] = await tx`SELECT id, status, customer_id, project_id, lead_id FROM quotes WHERE id = ${id} FOR UPDATE`;
+    if (!quote) return { error: 'Preventivo non trovato', status: 404 as const };
+    if (!['signed', 'sent', 'viewed'].includes(quote.status)) {
+      return { error: 'Preventivo non in stato convertibile', status: 409 as const, current_status: quote.status };
+    }
+    if (!quote.customer_id) return { error: 'Preventivo senza cliente associato', status: 422 as const };
+    if (quote.project_id) return { error: 'Preventivo già convertito', status: 409 as const, project_id: quote.project_id };
+
+    const project = await ensureProjectForQuote(tx, id, {
+      force: true,
+      name: typeof body.name === 'string' ? body.name : null,
+      projectType: typeof body.project_type === 'string' ? body.project_type : null,
+    });
+    if (!project) return { error: 'Preventivo senza cliente associato', status: 422 as const };
+    await markLeadWon(tx, quote.lead_id, quote.customer_id, project.id);
+    const [full] = await tx`SELECT * FROM client_projects WHERE id = ${project.id}`;
+    return { project: full, quote_id: id };
+  });
+
+  if ('error' in result) {
+    const { error, status, ...extra } = result;
+    return c.json({ error, ...extra }, status);
+  }
+  return c.json({ project: result.project, quote: { id, project_id: result.project.id } }, 201);
 });
 
 // PUT /api/quotes-v2/:id — update quote
@@ -381,7 +408,7 @@ quotesV2.put('/:id', async (c) => {
   // A signed quote is a binding contract — its content must not change after
   // signature (would desync the "✓ Firmato digitalmente" PDF from what was
   // approved). The editor is reachable by URL even for signed quotes.
-  const [existing] = await sql`SELECT status, tax_rate FROM quotes_v2 WHERE id = ${id}`;
+  const [existing] = await sql`SELECT status, tax_rate FROM quotes WHERE id = ${id}`;
   if (!existing) return c.json({ error: 'Preventivo non trovato' }, 404);
   if (existing.status === 'signed') {
     return c.json({ error: 'Preventivo già firmato: non modificabile' }, 409);
@@ -407,8 +434,9 @@ quotesV2.put('/:id', async (c) => {
   const contentChanged = ['customer_id', 'title', 'description', 'items', 'tax_rate', 'valid_until', 'notes', 'project_template']
     .some((k) => body[k] !== undefined);
 
-  const rows = await sql`
-    UPDATE quotes_v2 SET
+  const rows = await sql.begin(async (tx: any) => {
+   const updated = await tx`
+    UPDATE quotes SET
       customer_id = COALESCE(${body.customer_id || null}, customer_id),
       title = COALESCE(${body.title || null}, title),
       description = ${body.description !== undefined ? body.description : sql`description`},
@@ -432,6 +460,12 @@ quotesV2.put('/:id', async (c) => {
     WHERE id = ${id}
     RETURNING *
   `;
+    // La sezione "pagamento" dell'editor è la fonte del piano strutturato.
+    if (updated.length && body.project_template !== undefined) {
+      await syncPlanFromTemplate(tx, id, updated[0].project_template);
+    }
+    return updated;
+  });
 
   if (!rows.length) return c.json({ error: 'Preventivo non trovato' }, 404);
   return c.json({ quote: rows[0] });
@@ -440,12 +474,12 @@ quotesV2.put('/:id', async (c) => {
 // DELETE /api/quotes-v2/:id
 quotesV2.delete('/:id', async (c) => {
   const { id } = c.req.param();
-  const rows = await sql`SELECT status FROM quotes_v2 WHERE id = ${id}`;
+  const rows = await sql`SELECT status FROM quotes WHERE id = ${id}`;
   if (!rows.length) return c.json({ error: 'Non trovato' }, 404);
   if (rows[0].status === 'signed') return c.json({ error: 'Non puoi eliminare un preventivo firmato' }, 400);
 
   await sql`DELETE FROM signature_audit_log WHERE quote_id = ${id}`;
-  await sql`DELETE FROM quotes_v2 WHERE id = ${id}`;
+  await sql`DELETE FROM quotes WHERE id = ${id}`;
   return c.json({ success: true });
 });
 
@@ -456,7 +490,7 @@ quotesV2.post('/:id/send', async (c) => {
 
   const result = await sendQuote(id, Array.isArray(channels) ? channels : []);
   if (!result.ok) {
-    const status = result.error === 'Preventivo non trovato' ? 404 : 502;
+    const status = result.error === 'Preventivo non trovato' ? 404 : result.refused ? 409 : 502;
     return c.json({ error: result.error, failed: result.failed }, status);
   }
   return c.json({
@@ -482,8 +516,14 @@ quotesV2.post('/:id/schedule-send', async (c) => {
     : [];
   if (!channels.length) return c.json({ error: 'Seleziona almeno un canale' }, 400);
 
+  const [current] = await sql`SELECT status, ${EXPIRED_SQL('quotes')} AS is_expired FROM quotes WHERE id = ${id}`;
+  if (!current) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (['signed', 'cancelled', 'rejected', 'expired'].includes(current.status) || current.is_expired) {
+    return c.json({ error: current.status === 'signed' ? 'Preventivo già firmato' : 'Preventivo scaduto o annullato: riattivalo prima di programmare l\'invio' }, 409);
+  }
+
   const rows = await sql`
-    UPDATE quotes_v2 SET
+    UPDATE quotes SET
       scheduled_send_at = ${sendAt.toISOString()},
       scheduled_send_channels = ${channels},
       scheduled_send_attempts = 0,
@@ -500,7 +540,7 @@ quotesV2.post('/:id/schedule-send', async (c) => {
 quotesV2.delete('/:id/schedule-send', async (c) => {
   const { id } = c.req.param();
   const rows = await sql`
-    UPDATE quotes_v2 SET
+    UPDATE quotes SET
       scheduled_send_at = NULL,
       scheduled_send_channels = NULL,
       scheduled_send_attempts = 0,
@@ -512,42 +552,164 @@ quotesV2.delete('/:id/schedule-send', async (c) => {
   return c.json({ success: true });
 });
 
-// POST /api/quotes-v2/:id/materials — update materials checklist
+// POST /api/quotes-v2/:id/materials — update materials checklist.
+// Materiali tutti arrivati su un preventivo FIRMATO senza progetto (firma
+// avvenuta senza cliente, o creazione fallita): nasce il progetto. Mai da un
+// preventivo non firmato o da una checklist vuota.
 quotesV2.post('/:id/materials', async (c) => {
   const { id } = c.req.param();
-  const { materials_checklist } = await c.req.json();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const checklist = Array.isArray(body.materials_checklist) ? body.materials_checklist as Array<Record<string, unknown>> : null;
+  if (!checklist) return c.json({ error: 'materials_checklist deve essere un elenco' }, 400);
 
-  const allComplete = materials_checklist.every((m: any) => m.received);
+  const allComplete = checklist.length > 0 && checklist.every((m) => m && m.received === true);
 
-  const rows = await sql`
-    UPDATE quotes_v2 SET
-      materials_checklist = ${jsonb(materials_checklist)},
-      materials_complete = ${allComplete},
-      updated_at = now()
-    WHERE id = ${id}
-    RETURNING *
-  `;
-
-  // If all materials received and auto_create_project, create project
-  if (allComplete && rows[0]?.auto_create_project && !rows[0]?.project_id && rows[0]?.customer_id) {
-    const template = rows[0].project_template || {};
-    const projectRows = await sql`
-      INSERT INTO client_projects (customer_id, name, project_type, status, priority)
-      VALUES (
-        ${rows[0].customer_id},
-        ${template.name || rows[0].title},
-        ${template.type || 'website'},
-        'in_progress',
-        5
-      )
+  const result = await sql.begin(async (tx: any) => {
+    const [quote] = await tx`
+      UPDATE quotes SET
+        materials_checklist = ${jsonb(checklist)},
+        materials_complete = ${allComplete},
+        updated_at = now()
+      WHERE id = ${id}
       RETURNING *
     `;
-    if (projectRows.length) {
-      await sql`UPDATE quotes_v2 SET project_id = ${projectRows[0].id} WHERE id = ${id}`;
+    if (!quote) return null;
+    let project = null;
+    if (allComplete && quote.status === 'signed' && !quote.project_id) {
+      project = await ensureProjectForQuote(tx, id);
     }
-  }
+    return { quote: project ? { ...quote, project_id: project.id } : quote };
+  });
 
-  return c.json({ quote: rows[0], materials_complete: allComplete });
+  if (!result) return c.json({ error: 'Non trovato' }, 404);
+  return c.json({ quote: result.quote, materials_complete: allComplete });
+});
+
+// GET /api/quotes-v2/:id/payment-plan — modalità e rate con gli importi.
+quotesV2.get('/:id/payment-plan', async (c) => {
+  const { id } = c.req.param();
+  const [quote] = await sql`SELECT id, total, status, chosen_payment_option_id FROM quotes WHERE id = ${id}`;
+  if (!quote) return c.json({ error: 'Preventivo non trovato' }, 404);
+  return c.json({
+    payment_plan: await planWithAmounts({ id, total: quote.total }),
+    chosen_payment_option_id: quote.chosen_payment_option_id,
+    editable: quote.status !== 'signed',
+  });
+});
+
+// PUT /api/quotes-v2/:id/payment-plan — piano strutturato. Riscrive anche la
+// sezione "pagamento" del documento (il PDF mostra lo stesso piano).
+quotesV2.put('/:id/payment-plan', async (c) => {
+  const { id } = c.req.param();
+  const raw = await c.req.json().catch(() => null);
+  const parsed = paymentPlanSchema.safeParse(Array.isArray(raw) ? raw : raw?.payment_plan);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0]?.message ?? 'Piano non valido', details: parsed.error.issues }, 400);
+
+  try {
+    const result = await sql.begin(async (tx: any) => {
+      const [quote] = await tx`SELECT id, status, total, project_template FROM quotes WHERE id = ${id} FOR UPDATE`;
+      if (!quote) throw new PlanError('Preventivo non trovato', 404);
+      if (quote.status === 'signed') throw new PlanError('Preventivo firmato: il piano dei pagamenti non è modificabile', 409);
+      const template = writePlanIntoTemplate(quote.project_template, parsed.data);
+      await tx`
+        UPDATE quotes SET project_template = ${jsonb(template)}, pdf_path = NULL, updated_at = now()
+        WHERE id = ${id}
+      `;
+      const plan = await replacePaymentPlan(tx, id, parsed.data);
+      return { plan, total: quote.total };
+    });
+    return c.json({ payment_plan: await planWithAmounts({ id, total: result.total }, result.plan) });
+  } catch (err) {
+    if (err instanceof PlanError) return c.json({ error: err.message }, err.status);
+    throw err;
+  }
+});
+
+// POST /api/quotes-v2/:id/reactivate — preventivo scaduto di nuovo firmabile.
+// Body: { valid_until: 'AAAA-MM-GG' (futura), channels?: ['email','whatsapp'] }.
+// Stesso link di firma; con channels lo reinvia subito.
+quotesV2.post('/:id/reactivate', async (c) => {
+  const { id } = c.req.param();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const validUntil = typeof body.valid_until === 'string' ? body.valid_until : '';
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(validUntil) || Number.isNaN(Date.parse(validUntil))) {
+    return c.json({ error: 'Nuova validità richiesta (AAAA-MM-GG)' }, 400);
+  }
+  if (validUntil <= todayRome()) return c.json({ error: 'La nuova validità deve essere futura' }, 400);
+
+  const [quote] = await sql`SELECT id, status, sent_at, viewed_at, ${EXPIRED_SQL('quotes')} AS is_expired FROM quotes WHERE id = ${id}`;
+  if (!quote) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (!['draft', 'sent', 'viewed', 'expired'].includes(quote.status)) {
+    return c.json({ error: quote.status === 'signed' ? 'Preventivo già firmato' : 'Preventivo annullato o rifiutato: non si riattiva' }, 409);
+  }
+  if (quote.status !== 'expired' && !quote.is_expired) {
+    return c.json({ error: 'Il preventivo non è scaduto' }, 409);
+  }
+  const nextStatus = quote.status !== 'expired'
+    ? quote.status
+    : quote.viewed_at ? 'viewed' : quote.sent_at ? 'sent' : 'draft';
+
+  const [row] = await sql`
+    UPDATE quotes SET
+      status = ${nextStatus}, valid_until = ${validUntil}, reactivated_at = now(),
+      otp_code = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0,
+      updated_at = now()
+    WHERE id = ${id} AND status IN ('draft', 'sent', 'viewed', 'expired')
+      AND (status = 'expired' OR ${EXPIRED_SQL('quotes')})
+    RETURNING *
+  `;
+  if (!row) return c.json({ error: 'Il preventivo non è scaduto' }, 409);
+  await sql`INSERT INTO signature_audit_log (quote_id, action, metadata)
+            VALUES (${id}, 'reactivated', ${jsonb({ from_status: quote.status, valid_until: validUntil })})`;
+
+  const channels = Array.isArray(body.channels) ? (body.channels as unknown[]).filter((ch): ch is string => typeof ch === 'string') : [];
+  let send = null;
+  if (channels.length) {
+    const result = await sendQuote(id, channels);
+    send = result.ok
+      ? { ok: true, sent_via: result.sentVia, sign_url: result.signUrl }
+      : { ok: false, error: result.error, failed: result.failed };
+  }
+  const [fresh] = await sql`SELECT * FROM quotes WHERE id = ${id}`;
+  return c.json({ quote: redactQuoteForDetail(fresh ?? row), send });
+});
+
+// POST /api/quotes-v2/:id/cancel — ritira un preventivo non firmato (il link
+// di firma smette di funzionare). Body: { reason? }.
+quotesV2.post('/:id/cancel', async (c) => {
+  const { id } = c.req.param();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const reason = typeof body.reason === 'string' ? body.reason.trim().slice(0, 500) || null : null;
+  const [current] = await sql`SELECT status FROM quotes WHERE id = ${id}`;
+  if (!current) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (current.status === 'signed') return c.json({ error: 'Un preventivo firmato non si annulla' }, 409);
+  if (current.status === 'cancelled') return c.json({ error: 'Preventivo già annullato' }, 409);
+  const [row] = await sql`
+    UPDATE quotes SET status = 'cancelled', cancelled_at = now(), cancel_reason = ${reason},
+      scheduled_send_at = NULL, scheduled_send_channels = NULL, scheduled_send_attempts = 0,
+      otp_code = NULL, otp_hash = NULL, otp_expires_at = NULL, updated_at = now()
+    WHERE id = ${id} AND status NOT IN ('signed', 'cancelled')
+    RETURNING *
+  `;
+  if (!row) return c.json({ error: 'Preventivo non annullabile' }, 409);
+  await sql`INSERT INTO signature_audit_log (quote_id, action, metadata)
+            VALUES (${id}, 'cancelled', ${jsonb({ from_status: current.status, reason })})`;
+  return c.json({ quote: redactQuoteForDetail(row) });
+});
+
+// POST /api/quotes-v2/:id/signed-copy — rigenera il PDF firmato (nuovo file,
+// nuovo hash nel registro) e lo reinvia al firmatario. Body: { regenerate?: true }
+// (false: reinvia la copia esistente).
+quotesV2.post('/:id/signed-copy', async (c) => {
+  const { id } = c.req.param();
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const [quote] = await sql`SELECT status FROM quotes WHERE id = ${id}`;
+  if (!quote) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (quote.status !== 'signed') return c.json({ error: 'Il preventivo non è firmato' }, 409);
+  const result = await deliverSignedQuote(id, { regenerate: body.regenerate !== false, trigger: 'admin' });
+  const signedCopy = await signedCopyStatus(id);
+  if (!result.emailed) return c.json({ error: result.error ?? 'Invio non riuscito', signed_copy: signedCopy }, 502);
+  return c.json({ success: true, signed_copy: signedCopy });
 });
 
 // POST /api/quotes-v2/:id/generate-pdf — generate PDF

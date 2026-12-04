@@ -9,6 +9,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { MessageText } from '@/components/shared/message-text';
 
 interface PortalMessage {
   id: string;
@@ -133,7 +134,7 @@ export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
                     })}
                   </span>
                 </div>
-                <p className="text-sm whitespace-pre-wrap break-words">{m.content}</p>
+                <MessageText text={m.content} className="text-sm" />
               </div>
             );
           })

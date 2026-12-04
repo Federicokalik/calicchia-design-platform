@@ -94,9 +94,9 @@ publicPay.get('/:id', zValidator('param', linkIdSchema), async (c) => {
     description = row?.invoice_number ? `Fattura ${row.invoice_number}` : null;
   } else if (link.quote_id) {
     const [row] = await sql`
-      SELECT quote_number, title FROM quotes WHERE id = ${link.quote_id} LIMIT 1
-    ` as Array<{ quote_number: string | null; title: string | null }>;
-    description = row?.title ?? (row?.quote_number ? `Preventivo ${row.quote_number}` : null);
+      SELECT title FROM quotes WHERE id = ${link.quote_id} LIMIT 1
+    ` as Array<{ title: string | null }>;
+    description = row?.title ? `Preventivo ${row.title}` : null;
   }
 
   return c.json({

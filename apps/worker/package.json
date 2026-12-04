@@ -4,7 +4,7 @@
   "description": "Headful capture worker (Fase 3): puppeteer + xvfb + noVNC per siti dietro login",
   "type": "module",
   "scripts": {
-    "dev": "tsx --env-file=../../.env src/index.ts",
+    "dev": "tsx --env-file-if-exists=../../.env src/index.ts",
     "start": "tsx src/index.ts",
     "typecheck": "tsc --noEmit"
   },

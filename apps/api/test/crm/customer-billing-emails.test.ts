@@ -130,4 +130,44 @@ describe('invii automatici al cliente', () => {
     assert.ok(reminder, 'promemoria dunning agli indirizzi amministrativi');
     assert.ok(!reminder.rcpt.includes(c.email!));
   });
+
+  test('dunning: promemoria e sospensione finiscono nel registro di audit', async () => {
+    // Prima action era 'REMINDER'/'SUSPEND', fuori da audit_logs_action_check:
+    // ogni insert falliva in silenzio. Ora UPDATE con il verbo nei metadata.
+    const c = await crm.customer({});
+    const subs = await sql<Array<{ id: string; name: string }>>`
+      INSERT INTO subscriptions ${sql([
+        {
+          customer_id: c.id, name: crm.name('Promemoria'), amount: 120, start_date: isoDate(-400),
+          next_billing_date: isoDate(-7), status: 'active', provider: 'stripe', auto_renew: true,
+          dunning_grace_days: 1, dunning_reminder_days: [7], dunning_suspend_days: 30,
+        },
+        {
+          customer_id: c.id, name: crm.name('Sospensione'), amount: 120, start_date: isoDate(-400),
+          next_billing_date: isoDate(-30), status: 'active', provider: 'stripe', auto_renew: true,
+          dunning_grace_days: 1, dunning_reminder_days: [7], dunning_suspend_days: 30,
+        },
+      ])}
+      RETURNING id, name
+    `;
+    const ids = subs.map((r) => r.id);
+    try {
+      await runDunningEngine();
+      const rows = await sql<Array<{ record_id: string; action: string; metadata: Record<string, unknown> }>>`
+        SELECT record_id::text AS record_id, action, metadata FROM audit_logs
+        WHERE table_name = 'subscriptions' AND user_email = 'system@dunning' AND record_id::text = ANY(${ids})
+      `;
+      const byId = new Map(rows.map((r) => [r.record_id, r]));
+      const [reminded, suspended] = ids.map((id) => byId.get(id));
+      assert.equal(reminded?.action, 'UPDATE');
+      assert.equal(reminded?.metadata.dunning_action, 'REMINDER');
+      assert.equal(Number(reminded?.metadata.days_late), 7);
+      assert.equal(suspended?.action, 'UPDATE');
+      assert.equal(suspended?.metadata.dunning_action, 'SUSPEND');
+      const [s] = await sql<Array<{ status: string; dunning_state: string }>>`SELECT status, dunning_state FROM subscriptions WHERE id = ${ids[1]}`;
+      assert.deepEqual({ ...s }, { status: 'past_due', dunning_state: 'suspended' });
+    } finally {
+      await sql`DELETE FROM audit_logs WHERE table_name = 'subscriptions' AND record_id::text = ANY(${ids})`;
+    }
+  });
 });

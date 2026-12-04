@@ -87,7 +87,7 @@ describe('evento reale: preventivo aperto dal cliente', () => {
     const customer = await crm.customer({ company_name: `Notifiche ${marker}` });
     const token = randomUUID();
     const [quote] = await sql<Array<{ id: string }>>`
-      INSERT INTO quotes_v2 ${sql({
+      INSERT INTO quotes ${sql({
         customer_id: customer.id,
         title: 'Sito web',
         items: jsonb([{ description: 'Sito', quantity: 1, unit_price: 1000, total: 1000 }]),
@@ -115,7 +115,7 @@ describe('evento reale: preventivo aperto dal cliente', () => {
     } finally {
       await sql`DELETE FROM notifications WHERE dedupe_key = ${`quote:${quote.id}:viewed`}`;
       await sql`DELETE FROM signature_audit_log WHERE quote_id = ${quote.id}`;
-      await sql`DELETE FROM quotes_v2 WHERE id = ${quote.id}`;
+      await sql`DELETE FROM quotes WHERE id = ${quote.id}`;
     }
   });
 });

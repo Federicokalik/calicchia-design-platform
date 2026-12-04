@@ -35,7 +35,7 @@ type PaymentLinkReceiptRow = {
   billing_address: Record<string, unknown> | null;
   invoice_number: string | null;
   invoice_line_items: unknown;
-  quote_line_items: unknown;
+  schedule_title: string | null;
 };
 
 function lineItemsFrom(value: unknown): ReceiptLineItem[] {
@@ -113,9 +113,9 @@ export async function generateReceiptForPaymentLink(
       COALESCE(c.company_name, c.contact_name) AS customer_name,
       c.email AS customer_email,
       c.billing_address,
-      COALESCE(i.invoice_number, si.invoice_number, q.quote_number, sq.quote_number) AS invoice_number,
+      COALESCE(i.invoice_number, si.invoice_number) AS invoice_number,
       COALESCE(i.line_items, si.line_items) AS invoice_line_items,
-      COALESCE(q.line_items, sq.line_items) AS quote_line_items
+      COALESCE(ps.title, q.title) AS schedule_title
     FROM payment_links pl
     LEFT JOIN invoices i ON i.id = pl.invoice_id
     LEFT JOIN quotes q ON q.id = pl.quote_id
@@ -144,7 +144,13 @@ export async function generateReceiptForPaymentLink(
 
   const receiptNumber = `R-${year}-${String(counter.last_value).padStart(4, '0')}`;
   const lineItems = lineItemsFrom(link.invoice_line_items);
-  const fallbackLineItems = lineItems.length > 0 ? lineItems : lineItemsFrom(link.quote_line_items);
+  // Senza fattura: una riga con la rata (le voci del preventivo sommano il
+  // totale del contratto, non l'importo di questo incasso).
+  const fallbackLineItems = lineItems.length > 0
+    ? lineItems
+    : link.schedule_title
+      ? [{ description: link.schedule_title, quantity: 1, amount: Number(link.amount) }]
+      : [];
   const html = renderReceiptHtml({
     receipt_number: receiptNumber,
     issued_at: issuedAt.toISOString(),

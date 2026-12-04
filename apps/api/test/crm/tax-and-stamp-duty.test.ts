@@ -80,7 +80,7 @@ describe('aliquota di default', () => {
       assert.equal(Number(updated.json.quote.tax_amount), 0, 'prima veniva ricalcolata al 22%');
       assert.equal(Number(updated.json.quote.total), 2000);
     } finally {
-      await sql`DELETE FROM quotes_v2 WHERE id = ${id}`;
+      await sql`DELETE FROM quotes WHERE id = ${id}`;
     }
   });
 });

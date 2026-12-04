@@ -1,7 +1,7 @@
 /**
  * Quote template — Swiss editorial, single source of truth.
  *
- * Renders a quotes_v2 row (+ quote.settings) into a fixed-page A4 HTML
+ * Renders a quotes row (+ quote.settings) into a fixed-page A4 HTML
  * document: cover, computed table of contents, one page-group per populated
  * section, and a closing acceptance/signature page (with the artt. 1341-1342
  * c.c. "clausole vessatorie" recap when a contract section is present).
@@ -30,7 +30,7 @@ export interface QuoteSectionInput {
   data: unknown;
 }
 
-/** Shape of the quotes_v2 row (post customer JOIN) the template consumes. */
+/** Shape of the quotes row (post customer JOIN) the template consumes. */
 export interface QuoteTemplateInput {
   title: string;
   description?: string;
@@ -47,6 +47,8 @@ export interface QuoteTemplateInput {
   signer_name?: string | null;
   signature_image?: string | null;
   vessatorie_approved_at?: string | Date | null;
+  /** Modalità di pagamento scelta dal cliente alla firma (nome). */
+  chosen_payment_label?: string | null;
   // jsonb scritto con JSON.stringify: la riga può contenerlo come stringa JSON.
   project_template?: { sections?: QuoteSectionInput[] | string } | string | null;
 }
@@ -448,6 +450,7 @@ interface NormalizedQuote {
   signerName: string;
   signatureImage: string;
   vessatorieApprovedAt: string;
+  chosenPayment: string;
   sections: QuoteSectionInput[];
 }
 
@@ -507,6 +510,7 @@ function normalizeQuote(input: QuoteTemplateInput, settings: QuoteTemplateSettin
     signerName: str(input.signer_name),
     signatureImage: safeDataImage(input.signature_image),
     vessatorieApprovedAt: dateStr(input.vessatorie_approved_at),
+    chosenPayment: str(input.chosen_payment_label),
     sections,
   };
 }
@@ -689,12 +693,13 @@ function renderPagamento(d: Record<string, unknown>, n: number, q: NormalizedQuo
     const base = explicit > 0 ? explicit : (sconto ? q.total * (1 - sconto / 100) + q.bollo : totale);
     const metodo = str(m.metodo);
     const nota = str(m.nota);
+    const scelta = q.chosenPayment && str(m.nome) === q.chosenPayment ? ' · scelta del cliente' : '';
     const detail = [metodo ? `Via ${metodo}.` : '', nota]
       .filter(Boolean).join(' ');
     if (!rate.length) {
       const fallbackLbl = sconto ? `Sconto ${sconto}% sul totale.` : 'Saldo in un’unica soluzione.';
       return [`<div class="ms">
-  <span class="k">${esc(m.nome)}</span>
+  <span class="k">${esc(m.nome)}${esc(scelta)}</span>
   <div class="amt"><span class="cur">€</span>${formatCurrency(base).replace('€ ', '')}</div>
   <span class="lbl">${esc(detail || fallbackLbl)}</span>
 </div>`];
@@ -702,7 +707,7 @@ function renderPagamento(d: Record<string, unknown>, n: number, q: NormalizedQuo
     return rate.map((r) => {
       const pct = num(r.percentuale);
       return `<div class="ms">
-  <span class="k">${esc(m.nome)} · ${pct}%</span>
+  <span class="k">${esc(m.nome)} · ${pct}%${esc(scelta)}</span>
   <div class="amt"><span class="cur">€</span>${formatCurrency(base * pct / 100).replace('€ ', '')}</div>
   <span class="lbl">${esc([str(r.momento), detail].filter(Boolean).join(' — '))}</span>
 </div>`;

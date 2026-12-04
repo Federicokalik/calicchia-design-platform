@@ -81,7 +81,7 @@ describe('cliente incorporato in fatture e abbonamenti', () => {
 describe('preventivi', () => {
   async function signedQuote(customerId: string) {
     const [quote] = await sql<Array<{ id: string; signature_token: string }>>`
-      INSERT INTO quotes_v2 ${sql({
+      INSERT INTO quotes ${sql({
         customer_id: customerId,
         title: 'Preventivo esposizione',
         items: jsonb([{ description: 'Sito', quantity: 1, unit_price: 1000, total: 1000 }]),
@@ -111,7 +111,7 @@ describe('preventivi', () => {
       assertNoKeys(row!, [...FORBIDDEN_QUOTE_KEYS, 'signature_ip', 'signature_user_agent'], 'quotes-v2 elenco');
       assert.ok(!res.text.includes(quote.signature_token), 'il token di firma non compare');
     } finally {
-      await sql`DELETE FROM quotes_v2 WHERE id = ${quote.id}`;
+      await sql`DELETE FROM quotes WHERE id = ${quote.id}`;
     }
   });
 
@@ -127,7 +127,7 @@ describe('preventivi', () => {
       assert.equal(typeof detail.sign_url, 'string');
       assert.ok(String(detail.sign_url).includes(quote.signature_token), 'il link contiene il token, che resta la capability');
     } finally {
-      await sql`DELETE FROM quotes_v2 WHERE id = ${quote.id}`;
+      await sql`DELETE FROM quotes WHERE id = ${quote.id}`;
     }
   });
 });

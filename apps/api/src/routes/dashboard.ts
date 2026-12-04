@@ -66,7 +66,7 @@ dashboard.get('/counts', async (c) => {
     sql`SELECT COUNT(*) AS count FROM customers WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM invoices WHERE status NOT IN ('paid', 'void')`,
     sql`SELECT COUNT(*) AS count FROM quotes WHERE status IN ('draft', 'sent', 'viewed')`,
-    sql`SELECT COUNT(*) AS count FROM client_projects WHERE status = 'in_progress'`,
+    sql`SELECT COUNT(*) AS count FROM client_projects WHERE status IN ('approved', 'in_progress', 'review') AND deleted_at IS NULL`,
     sql`SELECT COUNT(*) AS count FROM domains WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM subscriptions WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM blog_posts`,
@@ -281,13 +281,13 @@ dashboard.get('/quotes-summary', async (c) => {
 
   const [pendingQuotes, acceptedData] = await Promise.all([
     sql`
-      SELECT q.status, q.total, q.customer_id, q.title, q.quote_number, q.created_at,
+      SELECT q.status, q.total, q.customer_id, q.title, NULL::text AS quote_number, q.created_at,
         COALESCE(c.company_name, c.contact_name) AS customer_name
       FROM quotes q
       LEFT JOIN customers c ON c.id = q.customer_id
       WHERE q.status IN ('draft', 'sent', 'viewed')
     `,
-    sql`SELECT COUNT(*) AS count FROM quotes WHERE status = 'accepted' AND created_at >= ${monthStart}`,
+    sql`SELECT COUNT(*) AS count FROM quotes WHERE status = 'signed' AND signed_at >= ${monthStart}`,
   ]);
 
   const pendingTotal = pendingQuotes.reduce((acc, q) => acc + (Number(q.total) || 0), 0);

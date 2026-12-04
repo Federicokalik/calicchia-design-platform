@@ -30,10 +30,10 @@ const crm = useCrmFixtures('crm-quote-sign-doc');
 // useCrmFixtures) parte per primo.
 async function cleanupQuotes(): Promise<void> {
   const like = `${crm.prefix}%`;
-  const ids = (await sql<Array<{ id: string }>>`SELECT id FROM quotes_v2 WHERE title LIKE ${like}`).map((r) => r.id);
+  const ids = (await sql<Array<{ id: string }>>`SELECT id FROM quotes WHERE title LIKE ${like}`).map((r) => r.id);
   if (!ids.length) return;
   await sql`DELETE FROM signature_audit_log WHERE quote_id = ANY(${ids}::uuid[])`;
-  await sql`DELETE FROM quotes_v2 WHERE id = ANY(${ids}::uuid[])`;
+  await sql`DELETE FROM quotes WHERE id = ANY(${ids}::uuid[])`;
 }
 onBeforeDatabaseClose(cleanupQuotes);
 
@@ -70,7 +70,7 @@ const SECTIONS = [
 async function createQuote(extra: Record<string, unknown> = {}) {
   const customer = await crm.customer({ phone: null });
   const [q] = await sql<Array<{ id: string; signature_token: string }>>`
-    INSERT INTO quotes_v2 (customer_id, title, items, subtotal, tax_rate, total, status, project_template)
+    INSERT INTO quotes (customer_id, title, items, subtotal, tax_rate, total, status, project_template)
     VALUES (
       ${customer.id}, ${crm.name('preventivo')},
       ${jsonb([{ description: 'Sito di test', quantity: 1, unit_price: 1490, total: 1490 }])},
@@ -85,7 +85,7 @@ async function createQuote(extra: Record<string, unknown> = {}) {
 async function attachFakePdf(quoteId: string): Promise<string> {
   const name = `test_${quoteId}_${Date.now()}.pdf`;
   await savePrivateFile('quotes', name, fakePdf(4096));
-  await sql`UPDATE quotes_v2 SET pdf_path = ${`quotes/${name}`} WHERE id = ${quoteId}`;
+  await sql`UPDATE quotes SET pdf_path = ${`quotes/${name}`} WHERE id = ${quoteId}`;
   return name;
 }
 
@@ -136,7 +136,7 @@ describe('documento nella pagina di firma (preventivo a template)', () => {
 
   test('PDF indicato ma assente dallo storage: nessun documento', async () => {
     const q = await createQuote();
-    await sql`UPDATE quotes_v2 SET pdf_path = 'quotes/non_esiste.pdf' WHERE id = ${q.id}`;
+    await sql`UPDATE quotes SET pdf_path = 'quotes/non_esiste.pdf' WHERE id = ${q.id}`;
     const res = await api.get(`/api/quote-sign/${q.signature_token}`);
     assert.equal(res.json.quote.has_document, false);
     assert.equal((await api.get(`/api/quote-sign/${q.signature_token}/document`)).status, 404);
@@ -167,7 +167,7 @@ describe('invio del preventivo', () => {
     assert.equal(sent.status, 200, sent.text);
     assert.deepEqual(sent.json.sent_via, ['email']);
 
-    const [row] = await sql<Array<{ pdf_path: string | null; status: string }>>`SELECT pdf_path, status FROM quotes_v2 WHERE id = ${q.id}`;
+    const [row] = await sql<Array<{ pdf_path: string | null; status: string }>>`SELECT pdf_path, status FROM quotes WHERE id = ${q.id}`;
     assert.ok(row.pdf_path, 'PDF generato prima dell\'invio');
     assert.equal(row.status, 'sent');
 

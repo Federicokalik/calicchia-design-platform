@@ -81,7 +81,7 @@ INSERT INTO workflows (name, description, status, trigger_type, trigger_config, 
   '{"event_type": "preventivo_firmato"}',
   '[
     {"id":"t1","type":"trigger_event","position":{"x":50,"y":200},"data":{"label":"Preventivo firmato","event_type":"preventivo_firmato"}},
-    {"id":"q1","type":"tool_db_query","position":{"x":300,"y":200},"data":{"label":"Dettagli preventivo","query":"SELECT q.*, c.contact_name, c.phone FROM quotes_v2 q LEFT JOIN customers c ON c.id = q.customer_id WHERE q.id = ''{{quote_id}}''"}},
+    {"id":"q1","type":"tool_db_query","position":{"x":300,"y":200},"data":{"label":"Dettagli preventivo","query":"SELECT q.*, c.contact_name, c.phone FROM quotes q LEFT JOIN customers c ON c.id = q.customer_id WHERE q.id = ''{{quote_id}}''"}},
     {"id":"a1","type":"llm_chat","position":{"x":550,"y":200},"data":{"label":"Genera task breakdown","prompt":"Dato questo preventivo per {{contact_name}}: {{title}} — genera una lista di 5-8 task specifici per completare il progetto. Formato: un task per riga, conciso.","provider":"auto","task":"task_breakdown"}},
     {"id":"n1","type":"tool_send_telegram","position":{"x":800,"y":150},"data":{"label":"Notifica Telegram","message":"✅ Preventivo firmato!\n{{title}} — {{contact_name}}\n\nTask suggeriti:\n{{text}}"}},
     {"id":"w1","type":"tool_send_whatsapp","position":{"x":800,"y":300},"data":{"label":"Ringrazia cliente","phone":"{{phone}}","message":"Ciao {{contact_name}}! 👋 Grazie per aver firmato il preventivo. Inizieremo a lavorare al progetto nei prossimi giorni. Per qualsiasi domanda sono a disposizione! — Federico"}}

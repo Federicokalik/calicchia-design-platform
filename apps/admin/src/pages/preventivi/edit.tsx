@@ -27,16 +27,19 @@ import {
 import { DEFAULT_CONTRACT_ARTICLES, parseContractArticle } from '@calicchia/shared';
 import { SectionWrapper } from '@/components/preventivi/section-wrapper';
 import { PdfPreview } from '@/components/preventivi/pdf-preview';
+import { PaymentModalitaEditor } from '@/components/preventivi/payment-modalita-editor';
 import { useTopbar } from '@/hooks/use-topbar';
 import { apiFetch } from '@/lib/api';
+import { formatCents } from '@/lib/money';
+import {
+  optionProblems, stampCents, stampFromSettings, type TemplateModalita,
+} from '@/lib/payment-plan';
 
 // === Types ===
 interface Statistica { valore: string; label: string; }
 interface RigaComparativa { caratteristica: string; colonna_a: string; colonna_b: string; }
 interface Offerta { id: string; nome: string; descrizione: string; prezzo: number; consigliata: boolean; include: string[]; esclude: string[]; }
 interface ProblemaRisolto { problema: string; soluzione: string; }
-interface Rata { percentuale: number; momento: string; }
-interface ModalitaPagamento { id: string; nome: string; sconto_percentuale: number; rate: Rata[]; importo?: number; metodo?: string; }
 interface FaseGantt { label: string; start_pct: number; width_pct: number; }
 
 interface Section {
@@ -67,7 +70,24 @@ const DEFAULT_SECTIONS: Section[] = [
   { id: uid(), type: 'offerte', data: { offerte: [{ id: uid(), nome: '', descrizione: '', prezzo: 0, consigliata: true, include: [''], esclude: [''] }] } },
   { id: uid(), type: 'materiali', data: { lista: DEFAULT_MATERIALI } },
   { id: uid(), type: 'tempistiche', data: { prima_bozza: '10-15 giorni lavorativi', nota: 'dalla ricezione dei materiali' } },
-  { id: uid(), type: 'pagamento', data: { modalita: [{ id: uid(), nome: 'Saldo Unico (10% sconto)', sconto_percentuale: 10, rate: [] }, { id: uid(), nome: '2 Rate', sconto_percentuale: 0, rate: [{ percentuale: 50, momento: 'alla firma' }, { percentuale: 50, momento: 'al completamento' }] }] } },
+  {
+    id: uid(),
+    type: 'pagamento',
+    data: {
+      modalita: [
+        { id: uid(), nome: 'Saldo Unico (10% sconto)', sconto_percentuale: 10, rate: [] },
+        {
+          id: uid(),
+          nome: '2 Rate',
+          sconto_percentuale: 0,
+          rate: [
+            { percentuale: 50, momento: 'Alla firma', scadenza: 'on_sign' },
+            { percentuale: 50, momento: 'Alla consegna', scadenza: 'milestone', fase: 'Alla consegna' },
+          ],
+        },
+      ] satisfies TemplateModalita[],
+    },
+  },
   { id: uid(), type: 'contratto', data: { auto: true, servizi: [''], clausole: [''] } },
 ];
 
@@ -145,6 +165,9 @@ export default function PreventivoEditorPage() {
   // loaded template extras + items and send them back verbatim.
   const [isCustomDoc, setIsCustomDoc] = useState(false);
   const customTemplateExtrasRef = useRef<Record<string, any>>({});
+  // Documento su misura: le modalità di pagamento vivono in
+  // project_template.pagamento_custom (stessa forma della sezione "pagamento").
+  const [customPagamento, setCustomPagamento] = useState<TemplateModalita[]>([]);
   const originalItemsRef = useRef<any[] | null>(null);
   // Checklist salvata: le spunte "ricevuto" (tab Materiali del dettaglio) non
   // devono azzerarsi a ogni salvataggio dell'editor.
@@ -175,6 +198,8 @@ export default function PreventivoEditorPage() {
   const globalArticles: string[] = Array.isArray(quoteSettings.contratto_articoli) && quoteSettings.contratto_articoli.length
     ? quoteSettings.contratto_articoli
     : DEFAULT_CONTRACT_ARTICLES;
+  // Bollo (soglia e importo) per gli importi delle rate: come il PDF e l'API.
+  const stamp = stampFromSettings(quoteSettings);
   const [openOverrideIdx, setOpenOverrideIdx] = useState<number | null>(null);
 
   // New quote: swap the hardcoded materials fallback for the configured
@@ -210,6 +235,26 @@ export default function PreventivoEditorPage() {
         const items: any[] = Array.isArray(rawItems) ? rawItems : [];
         const rawMaterials = typeof q.materials_checklist === 'string' ? JSON.parse(q.materials_checklist) : q.materials_checklist;
         loadedMaterialsRef.current = Array.isArray(rawMaterials) ? rawMaterials : [];
+        // Voci senza sezione "offerte" (generatore AI con sole voci, API/MCP,
+        // righe legacy, oppure un template che ha solo la sezione "pagamento"
+        // scritta dal piano strutturato): il salvataggio ricostruisce items
+        // dalle offerte, quindi senza questa sezione azzererebbe voci e totale.
+        // Stessa regola del template PDF (offerte sintetizzate dalle voci).
+        const offerteFromItems = (): Section => ({
+          id: uid(),
+          type: 'offerte',
+          data: {
+            offerte: items.map((i) => ({
+              id: uid(),
+              nome: i.description || '',
+              descrizione: '',
+              prezzo: Number(i.total) || Number(i.quantity) * Number(i.unit_price) || 0,
+              consigliata: false,
+              include: [],
+              esclude: [],
+            })),
+          },
+        });
         if (pt?.custom_html) {
           // Documento su misura: il contenuto è il file importato (l'import non
           // scrive sezioni). Le sezioni di default (pagamento, contratto…)
@@ -217,26 +262,11 @@ export default function PreventivoEditorPage() {
           // pagamenti e vessatorie del documento.
           setSections([]);
         } else if (Array.isArray(pt?.sections) && pt.sections.length) {
-          setSections(pt.sections);
+          const loaded = pt.sections as Section[];
+          setSections(items.length && !loaded.some((s) => s?.type === 'offerte') ? [offerteFromItems(), ...loaded] : loaded);
         } else if (items.length) {
-          // Preventivo senza sezioni (generatore AI con sole voci, API/MCP, righe
-          // legacy): le DEFAULT_SECTIONS hanno un'offerta vuota e il salvataggio
-          // ricostruirebbe items da lì, azzerando voci e totale.
-          setSections([{
-            id: uid(),
-            type: 'offerte',
-            data: {
-              offerte: items.map((i) => ({
-                id: uid(),
-                nome: i.description || '',
-                descrizione: '',
-                prezzo: Number(i.total) || Number(i.quantity) * Number(i.unit_price) || 0,
-                consigliata: false,
-                include: [],
-                esclude: [],
-              })),
-            },
-          }]);
+          // Preventivo senza sezioni: le DEFAULT_SECTIONS hanno un'offerta vuota.
+          setSections([offerteFromItems()]);
         }
         if (pt && typeof pt === 'object') {
           setAmountSummary(typeof pt.riepilogo_importo === 'string' ? pt.riepilogo_importo : '');
@@ -245,6 +275,7 @@ export default function PreventivoEditorPage() {
           if (extras.custom_html) {
             setIsCustomDoc(true);
             originalItemsRef.current = items;
+            setCustomPagamento(Array.isArray(extras.pagamento_custom) ? extras.pagamento_custom : []);
           }
         }
       } catch { /* malformed template → keep defaults */ }
@@ -260,6 +291,11 @@ export default function PreventivoEditorPage() {
     .filter((s) => s.type === 'offerte')
     .flatMap((s) => s.data.offerte || []);
   const subtotal = allOfferte.reduce((sum: number, o: Offerta) => sum + (o.prezzo || 0), 0);
+  // Totale su cui si calcolano le rate: per i documenti su misura è quello
+  // dell'import (le voci non si modificano qui), altrimenti le offerte (IVA 0).
+  const planTotal = isCustomDoc ? Number(data?.quote?.total) || 0 : subtotal;
+  const isSigned = data?.quote?.status === 'signed';
+  const bolloCents = stampCents(planTotal, stamp);
 
   // Section helpers
   const updateSection = (sectionId: string, newData: any) => {
@@ -296,6 +332,11 @@ export default function PreventivoEditorPage() {
     }
   };
 
+  // Modalità di pagamento del documento (sezione "pagamento" o pagamento_custom).
+  const paymentModalita: TemplateModalita[] = isCustomDoc
+    ? customPagamento
+    : sections.filter((s) => s.type === 'pagamento').flatMap((s) => (Array.isArray(s.data?.modalita) ? s.data.modalita : []));
+
   // Save
   const saveMutation = useMutation({
     mutationFn: async () => {
@@ -323,7 +364,7 @@ export default function PreventivoEditorPage() {
         auto_create_project: isCustomDoc ? undefined : sections.find((s) => s.type === 'contratto')?.data.auto ?? true,
         project_template: {
           ...customTemplateExtrasRef.current,
-          ...(isCustomDoc ? {} : { sections }),
+          ...(isCustomDoc ? { pagamento_custom: customPagamento } : { sections }),
           ...(amountSummary.trim() ? { riepilogo_importo: amountSummary.trim() } : {}),
         },
       };
@@ -332,10 +373,23 @@ export default function PreventivoEditorPage() {
     },
     onSuccess: (res: any) => {
       queryClient.invalidateQueries({ queryKey: ['quotes-v2'] });
-      toast.success(isNew ? 'Preventivo creato' : 'Salvato');
+      // Il salvataggio passa anche con il piano da sistemare (è una bozza),
+      // ma l'invio lo rifiuta: meglio dirlo subito.
+      const broken = paymentModalita
+        .filter((m) => String(m?.nome ?? '').trim())
+        .map((m) => ({ nome: String(m.nome).trim(), problems: optionProblems(planTotal, m, stamp) }))
+        .filter((m) => m.problems.length);
+      if (broken.length) {
+        toast.warning(
+          `${isNew ? 'Preventivo creato' : 'Salvato'}, ma il piano dei pagamenti va sistemato prima dell'invio: ${broken.map((m) => `"${m.nome}" (${m.problems.join(', ')})`).join('; ')}`,
+          { duration: 10000 },
+        );
+      } else {
+        toast.success(isNew ? 'Preventivo creato' : 'Salvato');
+      }
       if (isNew && res?.quote?.id) navigate(`/preventivi/${res.quote.id}`, { replace: true });
     },
-    onError: () => toast.error('Errore nel salvataggio'),
+    onError: (err: Error) => toast.error(err?.message || 'Errore nel salvataggio'),
   });
 
   // === RENDER SECTION CONTENT ===
@@ -473,31 +527,12 @@ export default function PreventivoEditorPage() {
 
       case 'pagamento':
         return (
-          <>
-            {(d.modalita || []).map((m: ModalitaPagamento, mi: number) => (
-              <div key={m.id} className="rounded border p-3 space-y-2 bg-muted/20">
-                <div className="flex gap-2">
-                  <Input className="flex-1 h-7 text-xs" value={m.nome} placeholder="Nome opzione (es. Saldo anticipato)" onChange={(e) => { const next = [...d.modalita]; next[mi] = { ...m, nome: e.target.value }; updateSection(section.id, { ...d, modalita: next }); }} />
-                  <Input className="w-20 h-7 text-xs" type="number" value={m.sconto_percentuale} placeholder="Sconto %" title="Sconto % (alternativo all'importo)" onChange={(e) => { const next = [...d.modalita]; next[mi] = { ...m, sconto_percentuale: parseFloat(e.target.value) || 0 }; updateSection(section.id, { ...d, modalita: next }); }} />
-                </div>
-                <div className="flex gap-2">
-                  <Input className="w-28 h-7 text-xs" type="number" value={m.importo ?? ''} placeholder="Importo € (opz.)" title="Totale specifico di questa opzione — ha priorità sullo sconto % (es. rate BNPL a costo maggiorato)" onChange={(e) => { const next = [...d.modalita]; next[mi] = { ...m, importo: e.target.value === '' ? undefined : parseFloat(e.target.value) || 0 }; updateSection(section.id, { ...d, modalita: next }); }} />
-                  <Input className="flex-1 h-7 text-xs" value={m.metodo ?? ''} placeholder="Metodo (es. bonifico · carta · PayPal · Klarna)" onChange={(e) => { const next = [...d.modalita]; next[mi] = { ...m, metodo: e.target.value }; updateSection(section.id, { ...d, modalita: next }); }} />
-                </div>
-                <Label className="text-[10px]">Rate</Label>
-                {m.rate.map((r: Rata, ri: number) => (
-                  <div key={ri} className="flex gap-2">
-                    <Input className="w-16 h-6 text-[11px]" type="number" value={r.percentuale} placeholder="%" onChange={(e) => { const next = [...d.modalita]; const rate = [...m.rate]; rate[ri] = { ...r, percentuale: parseFloat(e.target.value) || 0 }; next[mi] = { ...m, rate }; updateSection(section.id, { ...d, modalita: next }); }} />
-                    <Input className="flex-1 h-6 text-[11px]" value={r.momento} placeholder="alla firma" onChange={(e) => { const next = [...d.modalita]; const rate = [...m.rate]; rate[ri] = { ...r, momento: e.target.value }; next[mi] = { ...m, rate }; updateSection(section.id, { ...d, modalita: next }); }} />
-                  </div>
-                ))}
-                <Button variant="ghost" size="sm" className="h-5 text-[10px]" onClick={() => { const next = [...d.modalita]; next[mi] = { ...m, rate: [...m.rate, { percentuale: 0, momento: '' }] }; updateSection(section.id, { ...d, modalita: next }); }}>+ rata</Button>
-              </div>
-            ))}
-            <Button variant="ghost" size="sm" className="h-6 text-xs" onClick={() => updateSection(section.id, { ...d, modalita: [...d.modalita, { id: uid(), nome: '', sconto_percentuale: 0, rate: [] }] })}>
-              <Plus className="h-3 w-3 mr-1" /> Aggiungi opzione
-            </Button>
-          </>
+          <PaymentModalitaEditor
+            modalita={Array.isArray(d.modalita) ? d.modalita : []}
+            onChange={(next) => updateSection(section.id, { ...d, modalita: next })}
+            totalEuro={subtotal}
+            stamp={stamp}
+          />
         );
 
       case 'comparativa':
@@ -649,18 +684,25 @@ export default function PreventivoEditorPage() {
         <h1 className="text-2xl font-bold tracking-tight flex-1 truncate">
           {isNew ? 'Nuovo Preventivo' : title || 'Modifica Preventivo'}
         </h1>
-        <Button onClick={() => saveMutation.mutate()} disabled={!title.trim() || saveMutation.isPending} size="sm">
+        <Button onClick={() => saveMutation.mutate()} disabled={!title.trim() || saveMutation.isPending || isSigned} size="sm">
           <Save className="h-4 w-4 mr-1.5" />
           {saveMutation.isPending ? 'Salvataggio...' : 'Salva'}
         </Button>
       </div>
 
+      {/* Signed: binding contract, the API refuses any change */}
+      {isSigned && (
+        <div className="rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-3 text-xs">
+          <b>Preventivo firmato</b>: contenuto e piano dei pagamenti non sono più modificabili.
+        </div>
+      )}
+
       {/* Custom-HTML doc notice */}
       {isCustomDoc && (
         <div className="rounded-lg border border-amber-500/40 bg-amber-500/5 p-3 text-xs">
-          <b>Documento HTML su misura</b> — il PDF usa il file caricato all'import, non le sezioni
-          qui sotto. Da questa pagina gestisci intestazione, cliente e note; totale e pagamento
-          sono quelli indicati all'import.
+          <b>Documento HTML su misura</b>: il PDF usa il file caricato all'import, non le sezioni.
+          Da questa pagina gestisci intestazione, cliente, note e modalità di pagamento; il totale
+          è quello indicato all'import.
         </div>
       )}
 
@@ -761,7 +803,7 @@ export default function PreventivoEditorPage() {
                 value={amountSummary}
                 onChange={(e) => setAmountSummary(e.target.value)}
                 maxLength={120}
-                placeholder={`Vuoto = totale (€${subtotal.toLocaleString('it-IT')}). Es. €540 al mese per 12 mesi`}
+                placeholder={`Vuoto = totale (€${planTotal.toLocaleString('it-IT')}). Es. €540 al mese per 12 mesi`}
               />
               <p className="text-[11px] text-muted-foreground">Usato nel messaggio di invio (email e WhatsApp) e nella pagina di firma, al posto del totale. Utile per canoni mensili o quote fatturate da un partner.</p>
             </div>
@@ -782,6 +824,24 @@ export default function PreventivoEditorPage() {
               </div>
             </div>
           </div>
+
+          {/* Custom-HTML doc: payment options (pagamento_custom) */}
+          {isCustomDoc && (
+            <div className="rounded-lg border bg-card p-4 space-y-3">
+              <div className="flex items-center gap-2">
+                <CreditCard className="h-4 w-4 text-muted-foreground" />
+                <h2 className="text-sm font-semibold">Modalità di pagamento</h2>
+                <span className="ml-auto text-xs text-muted-foreground">Totale {formatCents(Math.round(planTotal * 100))}</span>
+              </div>
+              <PaymentModalitaEditor
+                modalita={customPagamento}
+                onChange={setCustomPagamento}
+                totalEuro={planTotal}
+                stamp={stamp}
+                disabled={isSigned}
+              />
+            </div>
+          )}
 
           {/* Sortable sections */}
           <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
@@ -928,12 +988,12 @@ export default function PreventivoEditorPage() {
               <Separator />
               <div className="flex justify-between font-semibold text-base">
                 <span>Totale</span>
-                <span>€{subtotal.toLocaleString('it-IT', { minimumFractionDigits: 2 })}</span>
+                <span>€{planTotal.toLocaleString('it-IT', { minimumFractionDigits: 2 })}</span>
               </div>
-              {subtotal > 77.47 && (
+              {bolloCents > 0 && (
                 <div className="flex justify-between text-xs text-muted-foreground">
                   <span>+ Marca da bollo</span>
-                  <span>€2,00</span>
+                  <span>{formatCents(bolloCents)}</span>
                 </div>
               )}
             </div>

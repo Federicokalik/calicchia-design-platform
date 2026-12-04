@@ -544,7 +544,7 @@ async function sendPaymentConfirmedEmail(ctx: ConfirmationContext): Promise<void
     if (inv?.invoice_number) invoiceNumber = inv.invoice_number;
   } else if (ctx.scheduleId) {
     const [scheduleInvoice] = await sql`
-      SELECT COALESCE(i.invoice_number, q.quote_number) AS ref
+      SELECT COALESCE(i.invoice_number, q.title) AS ref
       FROM payment_schedules ps
       LEFT JOIN invoices i ON i.id = ps.invoice_id
       LEFT JOIN quotes q ON q.id = ps.quote_id

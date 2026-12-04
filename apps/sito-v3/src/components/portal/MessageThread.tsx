@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button';
 import { MonoLabel } from '@/components/ui/MonoLabel';
 import { postProjectMessageAction } from '@/lib/portal-actions';
 import type { PortalMessage } from '@/lib/portal-api';
+import { MessageText } from './MessageText';
 
 interface MessageThreadProps {
   projectId: string;
@@ -61,9 +62,11 @@ export function MessageThread({ projectId, messages }: MessageThreadProps) {
                 </span>
                 <MonoLabel>{formatDate(message.created_at)}</MonoLabel>
               </div>
-              <p className="leading-relaxed" style={{ color: 'var(--color-text-primary)' }}>
-                {message.content}
-              </p>
+              <MessageText
+                text={message.content}
+                className="leading-relaxed"
+                style={{ color: 'var(--color-text-primary)' }}
+              />
             </article>
           ))
         )}

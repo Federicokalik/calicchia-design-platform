@@ -55,7 +55,7 @@ export interface ClientProjectView extends ClientProject {
   total_milestones: number;
   completed_milestones: number;
   is_overdue: boolean;
-  /** Computed: true when at least one quote (legacy `quotes` or `quotes_v2`) references this project. */
+  /** Computed: true when at least one quote references this project. */
   has_quote?: boolean;
 }
 

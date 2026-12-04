@@ -36,6 +36,7 @@ import { runShadowHourlyParity, runShadowNightly, SHADOW_NIGHTLY_HOUR } from '..
 import { runWhatsAppMediaFetch } from './whatsapp-media-fetch';
 import { runWhatsAppWatchdog } from './whatsapp-watchdog';
 import { runQuoteScheduledSend } from './quote-scheduled-send';
+import { retryUndeliveredSignedCopies } from '../lib/quotes/sign';
 import { runWhatsAppScheduled } from './whatsapp-scheduled';
 import { runWhatsAppContactsSync } from './whatsapp-contacts-sync';
 import { runDataRetention } from './data-retention';
@@ -340,6 +341,13 @@ const jobs: CronJob[] = [
     schedule: every(2 * MINUTE),
     run: runWhatsAppWatchdog,
     enabled: isWhatsAppConfigured,
+  },
+  {
+    // Copia firmata (PDF + email) dei preventivi firmati non consegnata: riprova.
+    name: 'quote-signed-copy',
+    label: 'Copie firmate dei preventivi',
+    schedule: every(5 * MINUTE),
+    run: async () => { await retryUndeliveredSignedCopies(); },
   },
   {
     // Invii programmati dei preventivi (email/WhatsApp).

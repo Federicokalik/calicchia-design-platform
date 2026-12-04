@@ -103,7 +103,7 @@ export interface OverviewQuote {
   id: string;
   title: string | null;
   status: string;
-  /** Euro (non centesimi), come quotes_v2.total. */
+  /** Euro (non centesimi), come quotes.total. */
   total: number | null;
   currency?: string | null;
   sent_at: string | null;

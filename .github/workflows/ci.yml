@@ -133,6 +133,9 @@ jobs:
       # precalcolato in test/fixtures/rrule-golden.json.
       - name: Test di @calicchia/calendar-core
         run: pnpm --filter @calicchia/calendar-core test
+      # Senza database: palette e testo dei messaggi (link, email, telefoni).
+      - name: Test di @calicchia/shared
+        run: pnpm --filter @calicchia/shared test
       # Senza database: segnala subito una modifica alla lista vincolante dei
       # tool MCP di calendario (il test di contratto la confronta comunque).
       - name: Contratto MCP (schema dei tool di calendario)

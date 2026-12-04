@@ -49,13 +49,6 @@ type LinkRow = {
   status: string;
 };
 
-type QuoteRow = {
-  id: string;
-  accepted_at: string | null;
-  currency: string;
-  payment_plan: unknown;
-};
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === 'object' && !Array.isArray(value);
 }
@@ -83,7 +76,7 @@ payments.get('/schedules', async (c) => {
     SELECT
       ps.*,
       jsonb_build_object(
-        'id', q.id, 'quote_number', q.quote_number, 'title', q.title
+        'id', q.id, 'quote_number', NULL::text, 'title', q.title
       ) AS quote,
       jsonb_build_object(
         'id', i.id, 'invoice_number', i.invoice_number
@@ -125,74 +118,8 @@ payments.get('/schedules', async (c) => {
   return c.json({ schedules: rows, stats });
 });
 
-// NOTE: static /schedules/from-quote/:id must be declared before dynamic /schedules/:id
-payments.post('/schedules/from-quote/:quoteId', async (c) => {
-  const quoteId = c.req.param('quoteId');
-
-  const [quote] = await sql`
-    SELECT id, accepted_at, currency, payment_plan
-    FROM quotes
-    WHERE id = ${quoteId}
-    LIMIT 1
-  ` as QuoteRow[];
-
-  if (!quote) return c.json({ error: 'Preventivo non trovato' }, 404);
-
-  const existing = await sql`
-    SELECT id FROM payment_schedules WHERE quote_id = ${quoteId} LIMIT 1
-  ` as Array<{ id: string }>;
-
-  if (existing.length > 0) {
-    return c.json({
-      error: 'Piano pagamenti già generato per questo preventivo',
-      existing: true,
-    }, 409);
-  }
-
-  const paymentPlan = isRecord(quote.payment_plan) ? quote.payment_plan : {};
-  const items = Array.isArray(paymentPlan.items)
-    ? paymentPlan.items as Array<Record<string, unknown>>
-    : [];
-  const currency = String(
-    (paymentPlan.currency as string | undefined) ?? quote.currency ?? 'EUR',
-  );
-
-  if (items.length === 0) {
-    return c.json({ error: 'Il preventivo non ha rate nel piano pagamenti' }, 400);
-  }
-
-  const acceptedDate = quote.accepted_at ? new Date(quote.accepted_at) : new Date();
-  const created: Array<Record<string, unknown>> = [];
-
-  for (let i = 0; i < items.length; i += 1) {
-    const item = items[i];
-    const dueDays = Number(item.due_days_from_acceptance ?? 0);
-    const dueDate = new Date(acceptedDate);
-    dueDate.setDate(dueDate.getDate() + dueDays);
-
-    const insertData: Record<string, unknown> = {
-      quote_id: quoteId,
-      schedule_type: String(item.type ?? 'installment'),
-      title: String(item.title ?? `Rata ${i + 1}`),
-      amount: Number(item.amount ?? 0),
-      currency,
-      due_date: dueDate.toISOString().split('T')[0],
-      due_days_from_acceptance: dueDays,
-      status: 'pending',
-      paid_amount: 0,
-      sort_order: Number(item.sort_order ?? i),
-    };
-
-    const [row] = await sql`
-      INSERT INTO payment_schedules ${sql(insertData)}
-      RETURNING *
-    ` as Array<Record<string, unknown>>;
-
-    created.push(row);
-  }
-
-  return c.json({ schedules: created, count: created.length }, 201);
-});
+// Le rate da preventivo nascono alla firma (lib/quotes/plan.ts): la vecchia
+// POST /schedules/from-quote/:id leggeva il piano dei preventivi v1, eliminati.
 
 payments.get('/schedules/:id', async (c) => {
   const id = c.req.param('id');
@@ -201,7 +128,7 @@ payments.get('/schedules/:id', async (c) => {
     SELECT
       ps.*,
       jsonb_build_object(
-        'id', q.id, 'quote_number', q.quote_number, 'title', q.title
+        'id', q.id, 'quote_number', NULL::text, 'title', q.title
       ) AS quote,
       jsonb_build_object(
         'id', i.id, 'invoice_number', i.invoice_number
