@@ -98,10 +98,13 @@ export function TaskCard({ task, onClick, showProject, actions }: TaskCardProps)
               </span>
             )}
 
-            {/* Milestone */}
-            {task.milestone_name && (
-              <span className="rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400">
-                {task.milestone_name}
+            {/* Fase */}
+            {task.phase_name && (
+              <span
+                className="rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400"
+                title="Fase"
+              >
+                {task.phase_name}
               </span>
             )}
           </div>

@@ -7,20 +7,19 @@ import { MessageText } from '@/components/shared/message-text';
 interface CommentsThreadProps {
   comments: ProjectComment[];
   currentUserId: string;
-  onAdd: (content: string, isInternal: boolean) => void;
+  onAdd: (content: string) => void;
   onDelete: (id: string) => void;
 }
 
 export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: CommentsThreadProps) {
   const [content, setContent] = useState('');
 
-  // I commenti ai task sono note di lavoro: il portale non li mostra mai
-  // (portal/messages.ts esclude task_id). Si salvano sempre come interni, così
-  // restano privati anche se un giorno cambiasse la query del portale.
+  // I commenti ai task sono note di lavoro: l'API li salva sempre sul canale
+  // interno (project-comments.ts) e il portale non li mostra mai.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!content.trim()) return;
-    onAdd(content.trim(), true);
+    onAdd(content.trim());
     setContent('');
   };
 
@@ -32,7 +31,7 @@ export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: Com
           {comments.map(comment => (
             <div
               key={comment.id}
-              className={`rounded-lg border p-3 ${comment.is_internal ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800' : 'bg-card'}`}
+              className={`rounded-lg border p-3 ${comment.channel === 'internal' ? 'bg-amber-50 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800' : 'bg-card'}`}
             >
               <div className="flex items-start justify-between">
                 <div className="flex items-center gap-2">
@@ -40,7 +39,7 @@ export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: Com
                     {(comment.user_email || '?')[0].toUpperCase()}
                   </div>
                   <span className="text-xs font-medium">{comment.user_email || 'Utente'}</span>
-                  {comment.is_internal && (
+                  {comment.channel === 'internal' && (
                     <span className="flex items-center gap-0.5 text-[10px] text-amber-600 font-medium">
                       <Lock className="h-3 w-3" />
                       Interno

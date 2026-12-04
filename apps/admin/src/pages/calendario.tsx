@@ -760,7 +760,7 @@ export default function CalendarioPage() {
           source: 'task',
           data: {
             summary: `${done ? '✅' : '📋'} ${t.title}`,
-            description: [t.project_name, t.milestone_name].filter(Boolean).join(' — ') || null,
+            description: [t.project_name, t.phase_name].filter(Boolean).join(' — ') || null,
             start_time: t.due_date,
             end_time: t.due_date,
             all_day: true,

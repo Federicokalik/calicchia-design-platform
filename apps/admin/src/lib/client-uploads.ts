@@ -1,3 +1,4 @@
+import { File, FileArchive, FileImage, FileText, FileVideo, type LucideIcon } from 'lucide-react';
 import { apiFetch, apiFetchRaw } from '@/lib/api';
 
 export type ClientUploadStatus = 'uploading' | 'completed' | 'failed' | 'rejected';
@@ -44,6 +45,15 @@ const PREVIEW_KIND_BY_TYPE: Record<string, ClientUploadPreviewKind> = {
 export function getPreviewKind(file: Pick<ClientUpload, 'content_type' | 'status'>): ClientUploadPreviewKind | null {
   if (file.status !== 'completed') return null;
   return PREVIEW_KIND_BY_TYPE[file.content_type] ?? null;
+}
+
+/** Icona di un file del cliente secondo il tipo. */
+export function uploadFileIcon(contentType: string): LucideIcon {
+  if (contentType.startsWith('image/') || contentType === 'application/illustrator') return FileImage;
+  if (contentType.startsWith('video/')) return FileVideo;
+  if (/zip|rar|7z/.test(contentType)) return FileArchive;
+  if (contentType === 'application/pdf' || contentType.includes('officedocument')) return FileText;
+  return File;
 }
 
 export function formatBytes(value: number | string): string {

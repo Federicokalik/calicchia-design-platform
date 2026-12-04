@@ -4,7 +4,7 @@ import {
   Calendar,
   Flag,
   Tag,
-  Milestone,
+  Layers,
   CheckSquare,
   Clock,
   MessageSquare,
@@ -16,7 +16,7 @@ import { cn } from '@/lib/utils';
 import type {
   ProjectTask,
   TaskStatus,
-  ProjectMilestone,
+  ProjectPhase,
   TimeEntry,
   ProjectComment,
   ChecklistItem,
@@ -27,7 +27,8 @@ import { CommentsThread } from './comments-thread';
 
 interface TaskDetailPanelProps {
   task: ProjectTask;
-  milestones: ProjectMilestone[];
+  /** Fasi del progetto, in ordine. */
+  phases: ProjectPhase[];
   timeEntries: TimeEntry[];
   comments: ProjectComment[];
   activeTimer: TimeEntry | null;
@@ -39,7 +40,8 @@ interface TaskDetailPanelProps {
   onStopTimer: () => void;
   onAddTimeEntry: (entry: { start_time: string; end_time: string; description: string; is_billable: boolean }) => void;
   onDeleteTimeEntry: (id: string) => void;
-  onAddComment: (content: string, isInternal: boolean) => void;
+  /** I commenti ai task sono sempre interni (canale internal). */
+  onAddComment: (content: string) => void;
   onDeleteComment: (id: string) => void;
 }
 
@@ -47,7 +49,7 @@ type Tab = 'details' | 'checklist' | 'time' | 'comments';
 
 export function TaskDetailPanel({
   task,
-  milestones,
+  phases,
   timeEntries,
   comments,
   activeTimer,
@@ -202,22 +204,26 @@ export function TaskDetailPanel({
               </select>
             </div>
 
-            {/* Milestone */}
+            {/* Fase */}
             <div>
-              <label className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
-                <Milestone className="h-3.5 w-3.5" />
-                Milestone
+              <label htmlFor={`task-phase-${task.id}`} className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
+                <Layers className="h-3.5 w-3.5" />
+                Fase
               </label>
               <select
-                value={task.milestone_id || ''}
-                onChange={(e) => onUpdate({ milestone_id: e.target.value || null })}
+                id={`task-phase-${task.id}`}
+                value={task.phase_id || ''}
+                onChange={(e) => onUpdate({ phase_id: e.target.value || null })}
                 className="mt-1 w-full rounded-md border bg-background p-2 text-sm"
               >
-                <option value="">Nessuna</option>
-                {milestones.map(m => (
-                  <option key={m.id} value={m.id}>{m.name}</option>
+                <option value="">Senza fase</option>
+                {phases.map((p, i) => (
+                  <option key={p.id} value={p.id}>{`${i + 1}. ${p.name}`}</option>
                 ))}
               </select>
+              {phases.length === 0 && (
+                <p className="mt-1 text-[11px] text-muted-foreground">Il progetto non ha fasi: si creano dalla tab Lavoro.</p>
+              )}
             </div>
 
             {/* Due date */}
