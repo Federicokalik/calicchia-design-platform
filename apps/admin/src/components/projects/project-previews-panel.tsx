@@ -8,7 +8,7 @@ import { Badge } from '@/components/ui/badge';
 import { Textarea } from '@/components/ui/textarea';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import type { ProjectPreview } from '@/types/projects';
+import { PREVIEW_PROVIDER_LABELS, PREVIEW_STATUS_LABELS, type ProjectPreview } from '@/types/projects';
 
 const PROVIDERS = ['netlify', 'vercel', 'wordpress', 'custom'] as const;
 const STATUSES = ['draft', 'review', 'approved', 'archived'] as const;
@@ -136,7 +136,7 @@ export function ProjectPreviewsPanel({ projectId }: { projectId: string }) {
           <FieldLabel>Provider</FieldLabel>
           <SelectField name="provider" defaultValue="custom">
             {PROVIDERS.map((provider) => (
-              <option key={provider} value={provider}>{provider}</option>
+              <option key={provider} value={provider}>{PREVIEW_PROVIDER_LABELS[provider]}</option>
             ))}
           </SelectField>
         </div>
@@ -144,7 +144,7 @@ export function ProjectPreviewsPanel({ projectId }: { projectId: string }) {
           <FieldLabel>Stato</FieldLabel>
           <SelectField name="status" defaultValue="draft">
             {STATUSES.map((status) => (
-              <option key={status} value={status}>{status}</option>
+              <option key={status} value={status}>{PREVIEW_STATUS_LABELS[status]}</option>
             ))}
           </SelectField>
         </div>
@@ -195,7 +195,7 @@ export function ProjectPreviewsPanel({ projectId }: { projectId: string }) {
                 <FieldLabel>Provider</FieldLabel>
                 <SelectField name="provider" defaultValue={preview.provider}>
                   {PROVIDERS.map((provider) => (
-                    <option key={provider} value={provider}>{provider}</option>
+                    <option key={provider} value={provider}>{PREVIEW_PROVIDER_LABELS[provider]}</option>
                   ))}
                 </SelectField>
               </div>
@@ -203,7 +203,7 @@ export function ProjectPreviewsPanel({ projectId }: { projectId: string }) {
                 <FieldLabel>Stato</FieldLabel>
                 <SelectField name="status" defaultValue={preview.status}>
                   {STATUSES.map((status) => (
-                    <option key={status} value={status}>{status}</option>
+                    <option key={status} value={status}>{PREVIEW_STATUS_LABELS[status]}</option>
                   ))}
                 </SelectField>
               </div>

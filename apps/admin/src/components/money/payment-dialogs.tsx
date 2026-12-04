@@ -174,7 +174,7 @@ function PaymentDetailDialog({
               </Field>
               <Field label="Progetto">
                 {p.project_id ? (
-                  <Link to={`/progetti/${p.project_id}?tab=incassi`} className="underline decoration-border-strong underline-offset-2 hover:decoration-primary">
+                  <Link to={`/progetti/${p.project_id}?tab=soldi`} className="underline decoration-border-strong underline-offset-2 hover:decoration-primary">
                     {projectName || 'Progetto'}
                   </Link>
                 ) : '—'}

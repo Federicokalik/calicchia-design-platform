@@ -1,11 +1,11 @@
-import { LayoutList, Kanban as KanbanIcon, Calendar as CalendarIcon, BarChart3, ExternalLink, ArrowRight, Trash2 } from 'lucide-react';
+import { LayoutList, Kanban as KanbanIcon, Calendar as CalendarIcon, BarChart3, ExternalLink, ArrowRight, Trash2, Layers } from 'lucide-react';
 import { KanbanBoard } from '@/components/kanban/kanban-board';
 import { TaskListView } from './task-list-view';
 import { TaskCalendarView } from './task-calendar-view';
 import { TaskGanttView } from './task-gantt-view';
 import type { EntityViewConfig, GroupByOption } from '@/components/entity-view';
 import type { RowAction } from '@/components/ui/row-context-menu';
-import type { ProjectTask, ProjectMilestone, TaskStatus } from '@/types/projects';
+import type { ProjectTask, ProjectPhase, TaskStatus } from '@/types/projects';
 import { TASK_STATUS_CONFIG } from '@/types/projects';
 
 const STATUS_ORDER: TaskStatus[] = ['todo', 'in_progress', 'review', 'done', 'blocked'];
@@ -19,7 +19,8 @@ const PRIORITY_LABELS: Record<number, string> = {
 
 interface BuildOptions {
   tasks: ProjectTask[];
-  milestones?: ProjectMilestone[];
+  /** Fasi del progetto in ordine: gruppo predefinito "Fase" (più "Senza fase"). */
+  phases?: ProjectPhase[];
   projectStart?: string | null;
   projectEnd?: string | null;
   onCreate: (title: string, ctx: { status?: string }) => void;
@@ -30,7 +31,7 @@ interface BuildOptions {
 }
 
 export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTask> {
-  const { tasks, milestones = [], projectStart, projectEnd, onCreate, onReorder, onItemClick, onUpdate, onDelete } = opts;
+  const { tasks, phases = [], projectStart, projectEnd, onCreate, onReorder, onItemClick, onUpdate, onDelete } = opts;
 
   // Azioni shared usate dal context menu (right-click) di tutte le view: Kanban, List, Gantt, Calendar.
   // Submenu non sono ancora supportati nell'helper RowContextMenu, quindi i cambi status sono flat.
@@ -51,6 +52,20 @@ export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTa
         }
       }
     }
+    if (onUpdate && phases.length > 0) {
+      items.push({ divider: true });
+      for (const phase of phases) {
+        if (phase.id === task.phase_id) continue;
+        items.push({
+          label: `Nella fase “${phase.name}”`,
+          icon: Layers,
+          onClick: () => onUpdate(task.id, { phase_id: phase.id }),
+        });
+      }
+      if (task.phase_id) {
+        items.push({ label: 'Togli dalla fase', icon: Layers, onClick: () => onUpdate(task.id, { phase_id: null }) });
+      }
+    }
     if (onDelete) {
       items.push({ divider: true });
       items.push({
@@ -63,8 +78,8 @@ export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTa
     return items;
   };
 
-  const milestoneMap = new Map<string, string>();
-  milestones.forEach((m) => milestoneMap.set(m.id, m.name));
+  const phaseNames = new Map<string, string>();
+  phases.forEach((p, i) => phaseNames.set(p.id, `${i + 1}. ${p.name}`));
 
   const statusGroup: GroupByOption<ProjectTask> = {
     key: 'status',
@@ -74,11 +89,13 @@ export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTa
     sortOrder: STATUS_ORDER,
   };
 
-  const milestoneGroup: GroupByOption<ProjectTask> = {
-    key: 'milestone',
-    label: 'Milestone',
-    getValue: (t) => t.milestone_id ?? null,
-    formatLabel: (v) => (v ? milestoneMap.get(v) ?? 'Milestone' : 'Senza milestone'),
+  // Fasi nell'ordine del progetto, anche vuote; "Senza fase" in fondo.
+  const phaseGroup: GroupByOption<ProjectTask> = {
+    key: 'phase',
+    label: 'Fase',
+    getValue: (t) => (t.phase_id && phaseNames.has(t.phase_id) ? t.phase_id : null),
+    formatLabel: (v) => phaseNames.get(v) ?? 'Senza fase',
+    sortOrder: [...phases.map((p) => p.id), '__ungrouped__'],
   };
 
   const priorityGroup: GroupByOption<ProjectTask> = {
@@ -105,8 +122,9 @@ export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTa
     isClosed: (t) => t.status === 'done',
     getAssignee: (t) => t.assignee_email ?? null,
     getAssigneeLabel: (t) => (t.assignee_email ? t.assignee_email.split('@')[0] : null),
-    searchKeys: ['title', 'description' as keyof ProjectTask],
-    groupByOptions: [statusGroup, milestoneGroup, priorityGroup, assigneeGroup],
+    searchKeys: ['title', 'description' as keyof ProjectTask, (t) => t.phase_name ?? ''],
+    groupByOptions: [phaseGroup, statusGroup, priorityGroup, assigneeGroup],
+    defaultGroup: 'phase',
     sortOptions: [
       { key: 'title', label: 'Titolo', compare: (a, b) => a.title.localeCompare(b.title) },
       {
@@ -184,7 +202,9 @@ export function buildTasksConfig(opts: BuildOptions): EntityViewConfig<ProjectTa
       },
     ],
     availableViews: ['list', 'board', 'calendar', 'gantt'],
-    defaultView: 'board',
+    // Lista raggruppata per fase: il lavoro si legge fase per fase. La
+    // bacheca (colonne per stato del task) resta a un clic.
+    defaultView: 'list',
     onCreate,
     onItemClick,
     createPlaceholder: 'Nuovo task…',

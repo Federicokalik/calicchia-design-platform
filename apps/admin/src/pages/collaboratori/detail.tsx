@@ -30,6 +30,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { PORTAL_URL } from '@/lib/public-urls';
+import { PROJECT_TYPE_LABELS, projectStatusLabel, type ProjectType } from '@/types/projects';
 
 // key per id: gli input non controllati (defaultValue + salvataggio su blur)
 // riusati passando da un record all'altro mostravano, e al blur salvavano,
@@ -324,7 +325,7 @@ function CollaboratoreDetailPage() {
                 <div key={p.id} className="flex items-center gap-4 px-4 py-3 hover:bg-muted/30 cursor-pointer" onClick={() => navigate(`/progetti/${p.id}`)}>
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">{p.project_type} · {p.status}{p.customer_name ? ` · ${p.customer_name}` : ''}</p>
+                    <p className="text-xs text-muted-foreground">{PROJECT_TYPE_LABELS[p.project_type as ProjectType] ?? p.project_type} · {projectStatusLabel(p.status)}{p.customer_name ? ` · ${p.customer_name}` : ''}</p>
                   </div>
                   <span className="text-xs text-muted-foreground">→</span>
                 </div>

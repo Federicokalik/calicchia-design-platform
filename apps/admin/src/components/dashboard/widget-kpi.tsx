@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
 import { useI18n } from '@/hooks/use-i18n';
 import { fetchKpi, formatCents } from '@/lib/money';
+import { WORKING_PROJECT_STATUSES } from '@/types/projects';
 
 interface KpiCard {
   label: string;
@@ -42,9 +43,9 @@ export function WidgetKpi() {
 
   const activeLeads = leads.filter((l: any) => !['won', 'lost'].includes(l.status)).length;
   // stats.active è calcolato su tutti i progetti, la lista solo sui primi 100.
-  // Attivi = approvati (contratto firmato), in corso, in revisione: come la card "Progetti attivi".
+  // Attivi = in corso o in revisione: come la card "Progetti attivi".
   const activeProjects = projectsData?.stats?.active
-    ?? projects.filter((p: any) => ['approved', 'in_progress', 'review'].includes(p.status)).length;
+    ?? projects.filter((p: any) => WORKING_PROJECT_STATUSES.includes(p.status)).length;
   const expiringDomains = domains.filter((d: any) => {
     if (!d.expiration_date) return false;
     const days = Math.ceil((new Date(d.expiration_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));

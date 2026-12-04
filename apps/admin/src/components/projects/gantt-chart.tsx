@@ -39,16 +39,6 @@ function formatHeader(date: Date, zoom: ZoomLevel): string {
   return `Q${q} ${date.getFullYear().toString().slice(2)}`;
 }
 
-const statusBarColors: Record<string, string> = {
-  draft: 'bg-slate-400',
-  proposal: 'bg-purple-400',
-  approved: 'bg-blue-400',
-  in_progress: 'bg-amber-500',
-  review: 'bg-orange-400',
-  completed: 'bg-emerald-500',
-  on_hold: 'bg-zinc-400',
-  cancelled: 'bg-red-400',
-};
 
 export function GanttChart({ projects }: GanttChartProps) {
   const navigate = useNavigate();
@@ -159,7 +149,7 @@ export function GanttChart({ projects }: GanttChartProps) {
                   <p className="text-[10px] text-muted-foreground truncate">
                     {project.customer_name || 'Nessun cliente'}
                     {' · '}
-                    <span className={statusCfg?.color}>{statusCfg?.label}</span>
+                    <span className={cn('rounded-sm px-1', statusCfg?.color)}>{statusCfg?.label ?? project.status}</span>
                   </p>
                 </div>
 
@@ -185,7 +175,7 @@ export function GanttChart({ projects }: GanttChartProps) {
                     <div
                       className={cn(
                         'absolute top-1/2 -translate-y-1/2 h-6 rounded-md z-20 transition-all',
-                        statusBarColors[project.status] || 'bg-primary',
+                        statusCfg?.bar || 'bg-primary',
                         'group-hover:h-7 group-hover:shadow-md',
                       )}
                       style={{ left: `${barLeft}%`, width: `${barWidth}%`, minWidth: '8px' }}

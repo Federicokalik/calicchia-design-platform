@@ -5,12 +5,12 @@ import { Sheet, SheetContent } from '@/components/ui/sheet';
 import { TaskDetailPanel } from '@/components/kanban/task-detail-panel';
 import { apiFetch } from '@/lib/api';
 import { useAuth } from '@/hooks/use-auth';
-import type { ProjectTask, ProjectMilestone, TimeEntry, ProjectComment } from '@/types/projects';
+import type { ProjectTask, ProjectPhase, TimeEntry, ProjectComment } from '@/types/projects';
 
 interface TaskDetailDrawerProps {
   taskId: string | null;
   tasks: ProjectTask[];
-  milestones: ProjectMilestone[];
+  phases: ProjectPhase[];
   projectId: string;
   onClose: () => void;
   onAfterMutate?: () => void;
@@ -19,7 +19,7 @@ interface TaskDetailDrawerProps {
 export function TaskDetailDrawer({
   taskId,
   tasks,
-  milestones,
+  phases,
   projectId,
   onClose,
   onAfterMutate,
@@ -74,7 +74,7 @@ export function TaskDetailDrawer({
       invalidateAll();
       toast.success('Task aggiornato');
     },
-    onError: () => toast.error('Errore durante l\'aggiornamento'),
+    onError: (err: Error) => toast.error(err.message || 'Errore durante l\'aggiornamento'),
   });
 
   const deleteMutation = useMutation({
@@ -125,7 +125,8 @@ export function TaskDetailDrawer({
   });
 
   const addCommentMutation = useMutation({
-    mutationFn: async ({ content, isInternal }: { content: string; isInternal: boolean }) =>
+    // Canale interno: l'API salva così ogni commento a un task.
+    mutationFn: async (content: string) =>
       apiFetch('/api/project-comments', {
         method: 'POST',
         body: JSON.stringify({
@@ -133,7 +134,6 @@ export function TaskDetailDrawer({
           task_id: taskId,
           user_id: user?.id,
           content,
-          is_internal: isInternal,
         }),
       }),
     onSuccess: () => invalidateAll(),
@@ -155,7 +155,7 @@ export function TaskDetailDrawer({
           <TaskDetailPanel
             key={task.id}
             task={task}
-            milestones={milestones}
+            phases={phases}
             timeEntries={timeEntries}
             comments={comments}
             activeTimer={activeTimer}
@@ -167,7 +167,7 @@ export function TaskDetailDrawer({
             onStopTimer={() => stopTimerMutation.mutate()}
             onAddTimeEntry={(entry) => addTimeEntryMutation.mutate(entry)}
             onDeleteTimeEntry={(id) => deleteTimeEntryMutation.mutate(id)}
-            onAddComment={(content, isInternal) => addCommentMutation.mutate({ content, isInternal })}
+            onAddComment={(content) => addCommentMutation.mutate(content)}
             onDeleteComment={(id) => deleteCommentMutation.mutate(id)}
           />
         ) : null}

@@ -4,16 +4,29 @@
 -- tutti i task chiusi ma non completato, lead "won" senza cliente, cliente
 -- che ritorna con la stessa email, task scaduti, proforma emessa, fattura
 -- bozza da progetto annullato.
+-- Progetti (fase 7, migrazione 184): stati draft/active/review/completed/
+-- on_hold/cancelled; un progetto con le fasi, uno "di prima" con passi e
+-- prefissi "M1:" da organizzare (banner della proposta), uno in corso con
+-- tutti i task chiusi (proposta di passaggio in revisione), uno nel cestino;
+-- messaggi sul canale del cliente e una nota interna.
 -- Idempotente: cancella e reinserisce le righe con gli id fissi qui sotto.
 
 BEGIN;
 
 -- ─── Pulizia (ordine inverso delle FK) ─────────────────────────────
+-- I crediti li creano i trigger di rate e proforma (registro dei soldi): senza
+-- toglierli il secondo giro falliva sulla FK verso i clienti.
+DELETE FROM payment_allocations WHERE receivable_id IN (
+  SELECT id FROM receivables WHERE customer_id::text LIKE '10000000-%' OR project_id::text LIKE '20000000-%'
+);
+DELETE FROM receivables       WHERE customer_id::text LIKE '10000000-%' OR project_id::text LIKE '20000000-%';
 DELETE FROM timeline_events   WHERE project_id::text LIKE '20000000-%';
 DELETE FROM project_comments  WHERE project_id::text LIKE '20000000-%';
 DELETE FROM client_uploads    WHERE customer_id::text LIKE '10000000-%';
 DELETE FROM project_deliverables WHERE project_id::text LIKE '20000000-%';
 DELETE FROM project_tasks     WHERE project_id::text LIKE '20000000-%';
+DELETE FROM project_phases    WHERE project_id::text LIKE '20000000-%';
+DELETE FROM project_phase_import WHERE project_id::text LIKE '20000000-%';
 DELETE FROM payment_schedules WHERE project_id::text LIKE '20000000-%';
 DELETE FROM payment_tracker   WHERE id::text LIKE '60000000-%';
 DELETE FROM proformas         WHERE id::text LIKE '70000000-%';
@@ -62,34 +75,47 @@ INSERT INTO contacts (id, name, email, subject, message, company, created_at) VA
  ('50000000-0000-4000-8000-000000000002', 'Laura Bianchi', 'laura.bianchi@example.test', 'Nuova pagina', 'Vorrei aggiungere una pagina servizi.', NULL, now() - interval '2 hours');
 
 -- ─── Progetti ──────────────────────────────────────────────────────
-INSERT INTO client_projects (id, customer_id, name, description, project_type, status, priority, start_date, target_end_date, budget_amount, visible_to_client, client_notes, internal_notes, pipeline_steps, current_step, tags) VALUES
- ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Sito web e SEO locale', 'Sito vetrina con blog e scheda Google.', 'website', 'approved', 5,
-  CURRENT_DATE - 10, CURRENT_DATE + 28, 1439, true, 'Benvenuta nella sua area riservata.', 'Rate 25/25/50.',
-  '["Raccolta materiali","Struttura e testi","Design","Sviluppo","SEO locale","Pubblicazione"]', 0, '{astro,seo-locale}'),
- ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Restyling sito studio', NULL, 'website', 'in_progress', 5,
-  CURRENT_DATE - 60, CURRENT_DATE - 5, 750, true, NULL, NULL, '[]', 0, '{}'),
- ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', 'E-commerce ricambi', NULL, 'ecommerce', 'approved', 5,
-  CURRENT_DATE - 150, CURRENT_DATE - 30, 2500, true, NULL, 'Tutti i task chiusi ma stato approved (caso reale).', '["Analisi","Sviluppo","Go-live"]', 0, '{}'),
- ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Brochure istituzionale', NULL, 'other', 'on_hold', 5,
-  NULL, NULL, 400, true, NULL, NULL, '[]', 0, '{}'),
- ('20000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000005', 'Sito hotel', NULL, 'website', 'cancelled', 5,
-  NULL, NULL, NULL, true, NULL, NULL, '[]', 0, '{}'),
- ('20000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000004', 'Logo panificio', NULL, 'other', 'draft', 5,
-  NULL, NULL, 300, true, NULL, NULL, '[]', 0, '{}');
+INSERT INTO client_projects (id, customer_id, name, description, project_type, status, status_changed_at, priority, start_date, target_end_date, budget_amount, visible_to_client, client_notes, internal_notes, tags, deleted_at) VALUES
+ ('20000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 'Sito web e SEO locale', 'Sito vetrina con blog e scheda Google.', 'website', 'active', now() - interval '10 days', 5,
+  CURRENT_DATE - 10, CURRENT_DATE + 28, 1439, true, 'Benvenuta nella sua area riservata.', 'Rate 25/25/50.', '{astro,seo-locale}', NULL),
+ ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Restyling sito studio', NULL, 'website', 'active', now() - interval '60 days', 5,
+  CURRENT_DATE - 60, CURRENT_DATE - 5, 750, true, NULL, NULL, '{}', NULL),
+ ('20000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', 'E-commerce ricambi', NULL, 'ecommerce', 'active', now() - interval '150 days', 5,
+  CURRENT_DATE - 150, CURRENT_DATE - 30, 2500, true, NULL, 'Tutti i task chiusi ma ancora in corso (caso reale): il sistema propone la revisione.', '{}', NULL),
+ ('20000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000001', 'Brochure istituzionale', NULL, 'other', 'on_hold', NULL, 5,
+  NULL, NULL, 400, true, NULL, NULL, '{}', NULL),
+ ('20000000-0000-4000-8000-000000000005', '10000000-0000-4000-8000-000000000005', 'Sito hotel', NULL, 'website', 'cancelled', NULL, 5,
+  NULL, NULL, NULL, true, NULL, NULL, '{}', NULL),
+ ('20000000-0000-4000-8000-000000000006', '10000000-0000-4000-8000-000000000004', 'Logo panificio', NULL, 'other', 'draft', NULL, 5,
+  NULL, NULL, 300, true, NULL, NULL, '{}', NULL),
+ ('20000000-0000-4000-8000-000000000007', '10000000-0000-4000-8000-000000000003', 'Volantino fiera (doppione)', NULL, 'other', 'draft', NULL, 5,
+  NULL, NULL, NULL, false, NULL, 'Creato due volte per errore.', '{}', now() - interval '3 days');
 
-INSERT INTO project_tasks (project_id, title, status, priority, due_date, sort_order, visible_to_client) VALUES
- ('20000000-0000-4000-8000-000000000001', 'M1: Registrazione dominio', 'done', 5, CURRENT_DATE - 8, 1, true),
- ('20000000-0000-4000-8000-000000000001', 'M1: Raccolta testi e foto', 'in_progress', 5, CURRENT_DATE, 2, true),
- ('20000000-0000-4000-8000-000000000001', 'M2: Struttura del sito', 'todo', 5, CURRENT_DATE, 3, true),
- ('20000000-0000-4000-8000-000000000001', 'M3: Bozza homepage', 'todo', 5, CURRENT_DATE + 7, 4, true),
- ('20000000-0000-4000-8000-000000000001', 'M4: Scheda Google Business', 'todo', 5, CURRENT_DATE + 20, 5, false),
- ('20000000-0000-4000-8000-000000000002', 'Analisi sito attuale', 'done', 5, CURRENT_DATE - 50, 1, true),
- ('20000000-0000-4000-8000-000000000002', 'Mappa redirect', 'todo', 5, CURRENT_DATE - 20, 2, false),
- ('20000000-0000-4000-8000-000000000002', 'Revisioni design', 'todo', 5, CURRENT_DATE - 12, 3, true),
- ('20000000-0000-4000-8000-000000000002', 'Collaudo', 'blocked', 5, CURRENT_DATE - 3, 4, false),
- ('20000000-0000-4000-8000-000000000003', 'Catalogo prodotti', 'done', 5, CURRENT_DATE - 100, 1, true),
- ('20000000-0000-4000-8000-000000000003', 'Pagamenti', 'done', 5, CURRENT_DATE - 60, 2, true),
- ('20000000-0000-4000-8000-000000000003', 'Go-live', 'done', 5, CURRENT_DATE - 30, 3, true);
+-- Progetto di prima: passi e prefissi "M1:" restano da organizzare in fasi.
+INSERT INTO project_phase_import (project_id, pipeline_steps, current_step) VALUES
+ ('20000000-0000-4000-8000-000000000001', '["Raccolta materiali","Struttura e testi","Design","Sviluppo","SEO locale","Pubblicazione"]', 1);
+
+-- Progetto organizzato in fasi (una conclusa, una in corso in ritardo, una da iniziare).
+INSERT INTO project_phases (id, project_id, position, name, status, starts_on, due_on, completed_at, visible_to_client) VALUES
+ ('21000000-0000-4000-8000-000000000001', '20000000-0000-4000-8000-000000000002', 0, 'Analisi', 'completed', CURRENT_DATE - 60, CURRENT_DATE - 45, now() - interval '45 days', true),
+ ('21000000-0000-4000-8000-000000000002', '20000000-0000-4000-8000-000000000002', 1, 'Design', 'active', CURRENT_DATE - 45, CURRENT_DATE - 5, NULL, true),
+ ('21000000-0000-4000-8000-000000000003', '20000000-0000-4000-8000-000000000002', 2, 'Sviluppo e collaudo', 'pending', NULL, CURRENT_DATE + 20, NULL, false);
+
+INSERT INTO project_tasks (project_id, phase_id, title, status, priority, due_date, sort_order, visible_to_client) VALUES
+ ('20000000-0000-4000-8000-000000000001', NULL, 'M1: Registrazione dominio', 'done', 5, CURRENT_DATE - 8, 1, true),
+ ('20000000-0000-4000-8000-000000000001', NULL, 'M1: Raccolta testi e foto', 'in_progress', 5, CURRENT_DATE, 2, true),
+ ('20000000-0000-4000-8000-000000000001', NULL, 'M2: Struttura del sito', 'todo', 5, CURRENT_DATE, 3, true),
+ ('20000000-0000-4000-8000-000000000001', NULL, 'M3: Bozza homepage', 'todo', 5, CURRENT_DATE + 7, 4, true),
+ ('20000000-0000-4000-8000-000000000001', NULL, 'M4: Scheda Google Business', 'todo', 5, CURRENT_DATE + 20, 5, false),
+ ('20000000-0000-4000-8000-000000000001', NULL, 'Verifica accessi hosting', 'todo', 5, NULL, 6, false),
+ ('20000000-0000-4000-8000-000000000002', '21000000-0000-4000-8000-000000000001', 'Analisi sito attuale', 'done', 5, CURRENT_DATE - 50, 1, true),
+ ('20000000-0000-4000-8000-000000000002', '21000000-0000-4000-8000-000000000003', 'Mappa redirect', 'todo', 5, CURRENT_DATE - 20, 2, false),
+ ('20000000-0000-4000-8000-000000000002', '21000000-0000-4000-8000-000000000002', 'Revisioni design', 'todo', 5, CURRENT_DATE - 12, 3, true),
+ ('20000000-0000-4000-8000-000000000002', '21000000-0000-4000-8000-000000000003', 'Collaudo', 'blocked', 5, CURRENT_DATE - 3, 4, false),
+ ('20000000-0000-4000-8000-000000000002', NULL, 'Chiedere i testi della pagina contatti', 'todo', 5, NULL, 5, false),
+ ('20000000-0000-4000-8000-000000000003', NULL, 'Catalogo prodotti', 'done', 5, CURRENT_DATE - 100, 1, true),
+ ('20000000-0000-4000-8000-000000000003', NULL, 'Pagamenti', 'done', 5, CURRENT_DATE - 60, 2, true),
+ ('20000000-0000-4000-8000-000000000003', NULL, 'Go-live', 'done', 5, CURRENT_DATE - 30, 3, true);
 
 INSERT INTO project_deliverables (project_id, title, description, deliverable_type, status, due_date) VALUES
  ('20000000-0000-4000-8000-000000000002', 'Mockup homepage', 'Prima proposta grafica.', 'design', 'client_review', CURRENT_DATE - 2),
@@ -103,12 +129,16 @@ INSERT INTO client_uploads (customer_id, project_id, bucket, key, original_name,
  ('10000000-0000-4000-8000-000000000002', NULL, 'client-uploads', 'clients/10000000-0000-4000-8000-000000000002/demo-video.mp4', 'video-studio.mp4',
   'video/mp4', 84000000, 'uploading', now() - interval '3 hours');
 
-INSERT INTO project_comments (project_id, customer_id, content, is_internal, sender_name, is_read, created_at) VALUES
- ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Buongiorno, ho caricato le foto dello studio. Quando vediamo la bozza?', false, 'Marco Rossi', false, now() - interval '5 hours');
+-- Canale 'client': la conversazione del portale (il cliente con customer_id,
+-- l'admin con sender_name). Canale 'internal': le note interne.
+INSERT INTO project_comments (project_id, customer_id, content, channel, sender_name, is_read, created_at) VALUES
+ ('20000000-0000-4000-8000-000000000002', NULL, 'Buongiorno Marco, mi mandi le foto dello studio dal portale?', 'client', 'Calicchia', true, now() - interval '2 days'),
+ ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'Buongiorno, ho caricato le foto dello studio. Quando vediamo la bozza?', 'client', 'Marco Rossi', false, now() - interval '5 hours'),
+ ('20000000-0000-4000-8000-000000000002', NULL, 'Il cliente preferisce essere sentito al telefono dopo le 17.', 'internal', NULL, true, now() - interval '1 day');
 
+-- I messaggi non vanno più nella timeline: il portale li legge dai commenti.
 INSERT INTO timeline_events (project_id, customer_id, type, title, description, actor_type) VALUES
- ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'file_uploaded', 'File caricato: studio1.jpg', 'Dimensione: 765.3 KB', 'client'),
- ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'message', 'Nuovo messaggio dal cliente', NULL, 'client');
+ ('20000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000001', 'file_uploaded', 'File caricato: studio1.jpg', 'Dimensione: 765.3 KB', 'client');
 
 -- ─── Preventivi v2 ─────────────────────────────────────────────────
 INSERT INTO quotes (id, customer_id, lead_id, title, description, items, subtotal, tax_rate, tax_amount, total, valid_until, status, sent_at, viewed_at, signed_at, signer_name, project_id, created_at) VALUES
@@ -168,7 +198,8 @@ INSERT INTO services (id, name, price, description) VALUES
 
 INSERT INTO notes (id, title, content, raw_markdown, tags, linked_type, linked_id) VALUES
  ('a0000000-0000-4000-8000-000000000001', 'Call kickoff Studio Rossi', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Vogliono mantenere i colori attuali."}]}]}', 'Vogliono mantenere i colori attuali.', '{call}', 'customer', '10000000-0000-4000-8000-000000000001'),
- ('a0000000-0000-4000-8000-000000000002', 'Idee per offerta SEO', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Pacchetto SEO locale per professionisti sanitari."}]}]}', 'Pacchetto SEO locale per professionisti sanitari.', '{idee}', NULL, NULL);
+ ('a0000000-0000-4000-8000-000000000002', 'Idee per offerta SEO', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Pacchetto SEO locale per professionisti sanitari."}]}]}', 'Pacchetto SEO locale per professionisti sanitari.', '{idee}', NULL, NULL),
+ ('a0000000-0000-4000-8000-000000000003', 'Restyling: palette e font', '{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"Tenere il blu dello studio, titoli in serif."}]}]}', 'Tenere il blu dello studio, titoli in serif.', '{design}', 'project', '20000000-0000-4000-8000-000000000002');
 
 INSERT INTO blog_posts (id, slug, title, content, excerpt) VALUES
  ('d0000000-0000-4000-8000-000000000001', 'seo-locale-professionisti', 'SEO locale per professionisti', '# SEO locale\n\nTesto di prova.', 'Guida introduttiva.'),

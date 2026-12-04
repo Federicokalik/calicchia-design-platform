@@ -1,13 +1,14 @@
 import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Send, User } from 'lucide-react';
+import { Paperclip, Send, User } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { projectKeys } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 import { MessageText } from '@/components/shared/message-text';
 
@@ -16,7 +17,8 @@ interface PortalMessage {
   content: string;
   sender_name: string;
   sender_type: 'admin' | 'client' | 'collaborator';
-  is_internal: boolean;
+  /** Sempre 'client': è la conversazione che il cliente vede nel portale. */
+  channel: 'client';
   attachments: unknown;
   customer_id: string | null;
   created_at: string;
@@ -27,14 +29,23 @@ interface PortalMessageThreadProps {
   projectId: string;
 }
 
+/** Allegati del messaggio (jsonb [{ url, name }]): solo link http(s). */
+function attachmentsOf(m: PortalMessage): Array<{ url: string; name: string }> {
+  if (!Array.isArray(m.attachments)) return [];
+  return m.attachments.flatMap((a) => {
+    const item = a as { url?: unknown; name?: unknown };
+    return typeof item?.url === 'string' && /^https?:\/\//.test(item.url)
+      ? [{ url: item.url, name: typeof item.name === 'string' ? item.name : 'Allegato' }]
+      : [];
+  });
+}
+
 /**
- * Admin-side message thread that mirrors `MessageThread` on the portal
- * (apps/sito-v3/src/components/portal/MessageThread.tsx). Reads/writes via
- * /api/portal-admin/projects/:projectId/messages — the new endpoints added
- * to portal-admin.ts for audit B-006. The admin's POST:
- *  - inserts a project_comments row with customer_id=NULL, is_internal=false
- *  - emits a timeline_event (actor_type='admin')
- *  - emails the customer when an address is on file
+ * Conversazione con il cliente (canale 'client' di project_comments), la
+ * stessa di `MessageThread` nel portale (apps/sito-v3). Legge e scrive da
+ * /api/portal-admin/projects/:projectId/messages: il POST salva il messaggio
+ * dell'admin e avvisa il cliente via email se ha un indirizzo. Le note
+ * interne stanno su un altro canale (ProjectInternalNotes).
  */
 export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
   const queryClient = useQueryClient();
@@ -42,7 +53,7 @@ export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
   const scrollerRef = useRef<HTMLDivElement | null>(null);
 
   const { data, isLoading } = useQuery<{ messages: PortalMessage[] }>({
-    queryKey: ['portal-admin-messages', projectId],
+    queryKey: projectKeys.clientMessages(projectId),
     queryFn: () => apiFetch(`/api/portal-admin/projects/${projectId}/messages`),
     refetchInterval: 30_000,
   });
@@ -62,9 +73,8 @@ export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
       }),
     onSuccess: () => {
       setDraft('');
-      queryClient.invalidateQueries({ queryKey: ['portal-admin-messages', projectId] });
-      queryClient.invalidateQueries({ queryKey: ['project-timeline', projectId] });
-      toast.success('Messaggio inviato');
+      queryClient.invalidateQueries({ queryKey: projectKeys.clientMessages(projectId) });
+      toast.success('Messaggio inviato: il cliente riceve un avviso via email');
     },
     onError: (err) => {
       toast.error(err instanceof Error ? err.message : 'Invio fallito');
@@ -135,6 +145,17 @@ export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
                   </span>
                 </div>
                 <MessageText text={m.content} className="text-sm" />
+                {attachmentsOf(m).map((a) => (
+                  <a
+                    key={a.url}
+                    href={a.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 text-xs underline decoration-border-strong underline-offset-2 hover:decoration-primary"
+                  >
+                    <Paperclip className="h-3 w-3" /> {a.name || 'Allegato'}
+                  </a>
+                ))}
               </div>
             );
           })
