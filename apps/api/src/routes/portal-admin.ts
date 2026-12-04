@@ -63,7 +63,7 @@ portalAdmin.get('/preview/:customer_id', async (c) => {
       cp.client_notes, cp.project_category, cp.visible_to_client,
       cp.created_at
     FROM client_projects cp
-    WHERE cp.customer_id = ${customerId}
+    WHERE cp.customer_id = ${customerId} AND cp.deleted_at IS NULL
     ORDER BY cp.created_at DESC
   ` as Array<Record<string, unknown>>;
 
@@ -186,7 +186,7 @@ portalAdmin.post('/request-material/:projectId', async (c) => {
     SELECT cp.id, cp.customer_id, cp.name, cu.contact_name, cu.email, cu.company_name
     FROM client_projects cp
     JOIN customers cu ON cu.id = cp.customer_id
-    WHERE cp.id = ${projectId}
+    WHERE cp.id = ${projectId} AND cp.deleted_at IS NULL
     LIMIT 1
   ` as Array<Record<string, unknown>>;
 

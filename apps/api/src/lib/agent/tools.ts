@@ -712,7 +712,7 @@ export const tools: ToolDefinition[] = [
       const [customers, leads, projects, quotes] = await Promise.all([
         sql`SELECT 'cliente' as type, id, contact_name as name, email FROM customers WHERE contact_name ILIKE ${like} OR company_name ILIKE ${like} OR email ILIKE ${like} LIMIT 5`,
         sql`SELECT 'lead' as type, id, name, email FROM leads WHERE name ILIKE ${like} OR email ILIKE ${like} OR company ILIKE ${like} LIMIT 5`,
-        sql`SELECT 'progetto' as type, id, name, status FROM client_projects WHERE name ILIKE ${like} LIMIT 5`,
+        sql`SELECT 'progetto' as type, id, name, status FROM client_projects WHERE name ILIKE ${like} AND deleted_at IS NULL LIMIT 5`,
         sql`SELECT 'preventivo' as type, id, title as name, status FROM quotes WHERE title ILIKE ${like} LIMIT 5`,
       ]);
       return JSON.stringify({ results: [...customers, ...leads, ...projects, ...quotes] });
