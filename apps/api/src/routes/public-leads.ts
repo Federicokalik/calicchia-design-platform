@@ -84,36 +84,24 @@ publicLeads.post('/', async (c) => {
     if (utmContent) tags.push(`utm_content:${utmContent}`);
     if (utmTerm) tags.push(`utm_term:${utmTerm}`);
 
-    const [lead] = await sql`
-      INSERT INTO leads (
-        name, email, phone, company, source, source_id, status, notes, tags,
-        gdpr_consent, consent_ip, consent_user_agent
-      )
-      VALUES (
-        ${name},
-        ${email},
-        ${cleanOptionalString(body.phone)},
-        ${cleanOptionalString(body.company)},
-        ${'embed_form'},
-        ${sourceToken || null},
-        ${'new'},
-        ${message || null},
-        ${tags},
-        true,
-        ${consentIp},
-        ${consentUserAgent}
-      )
-      RETURNING id, created_at
-    `;
-
-    // Prima i lead dal form incorporato arrivavano senza alcun avviso.
-    const { notify } = await import('../lib/notify');
-    await notify('lead.new', {
-      title: `Nuovo lead dal form incorporato: ${name}`,
-      body: `${email}${body.company ? ` · ${String(body.company)}` : ''}`,
-      entity: { type: 'lead', id: String(lead.id) },
-      url: '/pipeline',
+    // Fase 5: persona riconosciuta, trattativa aperta riusata (upsertInbound).
+    // Il token identifica il form, non l'invio: niente idempotenza su di esso.
+    const { upsertInbound } = await import('../lib/people/inbound');
+    const inbound = await upsertInbound({
+      name,
+      email,
+      phone: cleanOptionalString(body.phone),
+      company: cleanOptionalString(body.company),
+      source: 'embed_form',
+      sourceId: sourceToken || null,
+      idempotent: false,
+      message: message || null,
+      tags,
+      consent: { gdpr: true, ip: consentIp, userAgent: consentUserAgent },
+      notifyTitle: `Nuovo lead dal form incorporato: ${name}`,
+      notifyBody: `${email}${body.company ? ` · ${String(body.company)}` : ''}`,
     });
+    const lead = { id: inbound.leadId };
 
     return c.json({ ok: true, lead_id: lead.id }, 201);
   } catch (err) {

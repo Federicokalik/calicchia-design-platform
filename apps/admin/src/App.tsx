@@ -18,6 +18,7 @@ import PostaPage from '@/pages/posta';
 import PipelinePage from '@/pages/pipeline';
 import ClientiPage from '@/pages/clienti';
 import ClienteDetailPage from '@/pages/clienti/detail';
+import PersonePage from '@/pages/persone';
 import ProgettiPage from '@/pages/progetti';
 import ProgettoDetailPage from '@/pages/progetti/detail';
 import TimeTrackingPage from '@/pages/time-tracking';
@@ -167,6 +168,9 @@ export default function App() {
         <Route path="clienti/:id" element={<ClienteDetailPage />} />
         <Route path="clients" element={<ClientiPage />} />
         <Route path="clients/:id" element={<ClienteDetailPage />} />
+        {/* Rubrica (fase 5): ogni persona una volta sola */}
+        <Route path="persone" element={<PersonePage />} />
+        <Route path="people" element={<PersonePage />} />
 
         {/* Collaboratori */}
         <Route path="collaboratori" element={<CollaboratoriPage />} />

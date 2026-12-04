@@ -5,9 +5,9 @@ import { toast } from 'sonner';
 import {
   ArrowLeft, Building2, Mail, Phone, Globe,
   FolderKanban, Receipt, MessageSquare,
-  Send, KeyRound, Copy, Check, RefreshCw, ExternalLink,
-  FileBarChart, Plus, ShieldOff, Eye, EyeOff, FileCode2,
-  MessageCircle, Loader2, Paperclip,
+  Send, KeyRound, RefreshCw,
+  FileBarChart, Plus, Eye, EyeOff, FileCode2,
+  MessageCircle, Loader2, Paperclip, Users, Handshake, Inbox, Star,
 } from 'lucide-react';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
@@ -19,11 +19,6 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Badge } from '@/components/ui/badge';
 import {
-  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
-  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader,
-  AlertDialogTitle, AlertDialogTrigger,
-} from '@/components/ui/alert-dialog';
-import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { StatusBadge } from '@/components/shared/status-badge';
@@ -33,13 +28,17 @@ import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { apiFetch } from '@/lib/api';
 import { downloadSdiXml } from '@/lib/sdi';
 import { cn } from '@/lib/utils';
-import { PORTAL_URL } from '@/lib/public-urls';
 import { LoadingState } from '@/components/shared/loading-state';
 import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
 import { useClientUploads } from '@/hooks/use-client-uploads';
 import { CustomerMoneyPanel } from '@/components/money/customer-money-panel';
+import { CustomerPeoplePanel } from '@/components/clienti/customer-people-panel';
+import {
+  BillingRecipients, CustomerCommsPanel, CustomerLeadsPanel, CustomerSummary,
+} from '@/components/clienti/customer-overview';
 import { fetchCustomerSummary, formatCents } from '@/lib/money';
 import { INVOICE_TIMING_OPTIONS } from '@/lib/einvoices';
+import { hasActivePortal, peopleApi, peopleKeys } from '@/lib/people';
 import type { Customer, CustomerNote } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 
@@ -94,11 +93,30 @@ function ClienteDetailPage() {
   // Files the customer uploaded from the portal (count for the tab badge)
   const { data: uploadsData } = useClientUploads({ customerId: id });
 
+  // Fase 5: persone del cliente (ruoli, referente, accessi al portale) e
+  // scheda 360° (trattative, comunicazioni, documenti, note) in una chiamata.
+  const { data: peopleData } = useQuery({
+    queryKey: peopleKeys.customer(id!),
+    queryFn: () => peopleApi.listForCustomer(id!),
+    enabled: !!id,
+  });
+  const { data: overview, isLoading: overviewLoading } = useQuery({
+    queryKey: peopleKeys.overview(id!),
+    queryFn: () => peopleApi.overview(id!),
+    enabled: !!id,
+  });
+
   // Fetch portal preview (lazy: only when tab opens)
   // Tab nell'URL (?tab=): i link delle notifiche (es. ?tab=files) aprono la
   // tab giusta e il ricaricamento la mantiene.
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = searchParams.get('tab') || 'overview';
+  const setTab = (tab: string) =>
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.set('tab', tab);
+      return next;
+    }, { replace: true });
   const portalTabActive = activeTab === 'portal-preview';
   const { data: portalPreviewData, isLoading: portalPreviewLoading } = useQuery<{
     customer: { id: string; email: string | null; contact_name: string | null; company_name: string | null };
@@ -137,6 +155,10 @@ function ClienteDetailPage() {
   const projects = projectsData?.projects || [];
   const domains = domainsData?.domains || [];
   const uploadsCount = uploadsData?.files.length ?? 0;
+  const people = peopleData?.people;
+  const portalPeople = (people ?? []).filter(hasActivePortal);
+  const openLeads = (overview?.leads ?? []).filter((l) => l.status !== 'won' && l.status !== 'lost').length;
+  const unreadWhatsApp = (overview?.conversations ?? []).reduce((s, c) => s + (Number(c.unread_count) || 0), 0);
 
   useTopbar({ title: customer?.contact_name || 'Dettaglio Cliente', subtitle: customer?.company_name || '' });
   useSetAiEntityContext(
@@ -159,61 +181,15 @@ function ClienteDetailPage() {
       apiFetch('/api/customer-notes', { method: 'POST', body: JSON.stringify(data) }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['customer-notes', id] });
+      queryClient.invalidateQueries({ queryKey: peopleKeys.overview(id!) });
       setNoteContent('');
       toast.success('Nota aggiunta');
     },
+    onError: (err: Error) => toast.error(err.message || 'Nota non salvata'),
   });
 
-  // Portal access
-  const [copiedLink, setCopiedLink] = useState(false);
-  const [portalAccess, setPortalAccess] = useState<{ code: string; link: string } | null>(null);
-  const portalUrl = PORTAL_URL;
-
-  const generateCodeMutation = useMutation({
-    mutationFn: async () => {
-      return apiFetch(`/api/customers/${id}/generate-portal-code`, { method: 'POST' });
-    },
-    onSuccess: (res: { customer?: { portal_access_code?: string } }) => {
-      const code = res.customer?.portal_access_code;
-      if (code) setPortalAccess({ code, link: `${portalUrl}/clienti/p/${code}` });
-      queryClient.invalidateQueries({ queryKey: ['customer', id] });
-      toast.success('Codice portale generato');
-    },
-  });
-
-  const sendPortalAccessMutation = useMutation({
-    mutationFn: async () => {
-      return apiFetch(`/api/customers/${id}/send-portal-access`, { method: 'POST' });
-    },
-    onSuccess: (res: { channel?: 'email' | 'whatsapp'; to?: string; portal_access_code?: string; link?: string }) => {
-      if (res.portal_access_code && res.link) {
-        setPortalAccess({ code: res.portal_access_code, link: res.link });
-      }
-      queryClient.invalidateQueries({ queryKey: ['customer', id] });
-      const channel = res.channel === 'whatsapp' ? 'WhatsApp' : 'email';
-      toast.success(`Accesso portale inviato via ${channel}`);
-    },
-    onError: (err: Error) => toast.error(err.message || 'Invio accesso portale fallito'),
-  });
-
-  const revokeSessionsMutation = useMutation({
-    mutationFn: async () => {
-      return apiFetch(`/api/customers/${id}/revoke-portal-sessions`, { method: 'POST' });
-    },
-    onSuccess: () => {
-      toast.success('Sessioni portale revocate');
-    },
-    onError: () => toast.error('Revoca sessioni fallita'),
-  });
-
-  const copyPortalLink = () => {
-    const code = portalAccess?.code || (customer as any)?.portal_access_code;
-    if (!code) return;
-    navigator.clipboard.writeText(portalAccess?.link || `${portalUrl}/clienti/p/${code}`);
-    setCopiedLink(true);
-    toast.success('Link copiato');
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
+  // Fase 5: gli accessi al portale sono per persona (tab Persone); qui resta
+  // solo il logo del portale, che è del cliente.
 
   // Reports
   const { data: reportsData } = useQuery({
@@ -246,8 +222,13 @@ function ClienteDetailPage() {
   const updateMutation = useMutation({
     mutationFn: async (data: Partial<Customer>) =>
       apiFetch(`/api/customers/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
-    onSuccess: () => {
+    onSuccess: (_res, data) => {
       queryClient.invalidateQueries({ queryKey: ['customer', id] });
+      // Nome, email e telefono del cliente sono quelli del referente principale.
+      if ('contact_name' in data || 'email' in data || 'phone' in data) {
+        queryClient.invalidateQueries({ queryKey: peopleKeys.customer(id!) });
+        queryClient.invalidateQueries({ queryKey: peopleKeys.overview(id!) });
+      }
       toast.success('Cliente aggiornato');
     },
     // Errori di validazione (es. email non valida in billing_emails): il messaggio dice quale campo.
@@ -329,9 +310,11 @@ function ClienteDetailPage() {
             </div>
           )}
           <div className="flex flex-wrap items-center gap-4 mt-2 text-sm text-muted-foreground">
-            <span className="flex items-center gap-1">
-              <Mail className="h-3.5 w-3.5" /> {customer.email}
-            </span>
+            {customer.email && (
+              <span className="flex items-center gap-1">
+                <Mail className="h-3.5 w-3.5" /> {customer.email}
+              </span>
+            )}
             {customer.phone && (
               <span className="flex items-center gap-1">
                 <Phone className="h-3.5 w-3.5" /> {customer.phone}
@@ -411,19 +394,31 @@ function ClienteDetailPage() {
       </Dialog>
 
       {/* Tabs */}
-      <Tabs
-        value={activeTab}
-        className="space-y-4"
-        onValueChange={(v) =>
-          setSearchParams((prev) => {
-            const next = new URLSearchParams(prev);
-            next.set('tab', v);
-            return next;
-          }, { replace: true })
-        }
-      >
+      <Tabs value={activeTab} className="space-y-4" onValueChange={setTab}>
+        <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <TabsList>
           <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="persone" className="gap-1.5">
+            <Users className="h-3.5 w-3.5" />
+            Persone
+            {people && people.length > 0 && (
+              <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">{people.length}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="trattative" className="gap-1.5">
+            <Handshake className="h-3.5 w-3.5" />
+            Trattative
+            {openLeads > 0 && (
+              <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]" title="Trattative aperte">{openLeads}</Badge>
+            )}
+          </TabsTrigger>
+          <TabsTrigger value="comunicazioni" className="gap-1.5">
+            <Inbox className="h-3.5 w-3.5" />
+            Comunicazioni
+            {unreadWhatsApp > 0 && (
+              <Badge variant="warning" className="ml-1 h-5 px-1.5 text-[10px]" title="Messaggi WhatsApp da leggere">{unreadWhatsApp}</Badge>
+            )}
+          </TabsTrigger>
           <TabsTrigger value="projects" className="gap-1.5">
             <FolderKanban className="h-3.5 w-3.5" />
             Progetti
@@ -465,13 +460,27 @@ function ClienteDetailPage() {
             Anteprima portale
           </TabsTrigger>
         </TabsList>
+        </div>
 
-        {/* Overview tab */}
-        <TabsContent value="overview">
+        {/* Overview tab: riepilogo 360°, poi anagrafica e portale */}
+        <TabsContent value="overview" className="space-y-4">
+          <CustomerSummary overview={overview} loading={overviewLoading} onTab={setTab} />
+
           <div className="rounded-lg border bg-card p-6 space-y-4">
+            <div className="space-y-1">
+              <h3 className="text-sm font-semibold">Anagrafica</h3>
+              <p className="text-xs text-muted-foreground">
+                Nome, email e telefono sono quelli del referente principale. Le altre persone e i loro ruoli sono nella{' '}
+                <button type="button" onClick={() => setTab('persone')} className="underline decoration-border-strong underline-offset-2 hover:text-foreground hover:decoration-primary">
+                  tab Persone
+                </button>.
+              </p>
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label>Nome contatto</Label>
+                <Label className="inline-flex items-center gap-1.5">
+                  <Star className="h-3 w-3 text-muted-foreground" /> Nome del referente
+                </Label>
                 <Input defaultValue={customer.contact_name} onBlur={(e) => {
                   if (e.target.value !== customer.contact_name) updateMutation.mutate({ contact_name: e.target.value });
                 }} />
@@ -495,23 +504,14 @@ function ClienteDetailPage() {
                   if (e.target.value !== (customer.phone || '')) updateMutation.mutate({ phone: e.target.value || null });
                 }} />
               </div>
-              <div className="space-y-1.5 sm:col-span-2">
-                <Label htmlFor="customer-billing-emails">Email amministrative (fatture, rinnovi, solleciti)</Label>
-                <Input
-                  id="customer-billing-emails"
-                  defaultValue={(customer.billing_emails ?? []).join(', ')}
-                  placeholder={customer.email ? `Vuoto = ${customer.email}` : 'amministrazione@azienda.it, titolare@gmail.com'}
-                  onBlur={(e) => {
-                    const list = e.target.value.split(/[,;\s]+/).map((s) => s.trim()).filter(Boolean);
-                    const current = customer.billing_emails ?? [];
-                    if (list.join(',').toLowerCase() !== current.join(',').toLowerCase()) {
-                      updateMutation.mutate({ billing_emails: list });
-                    }
-                  }}
+              {/* Fase 5: destinatari = persone con il ruolo billing; si cambiano dalla tab Persone. */}
+              <div className="sm:col-span-2">
+                <BillingRecipients
+                  people={people}
+                  billingEmails={customer.billing_emails ?? []}
+                  fallbackEmail={customer.email}
+                  onManage={() => setTab('persone')}
                 />
-                <p className="text-xs text-muted-foreground">
-                  Separate da virgola. Se compilato, promemoria domini, fatture e solleciti vanno a questi indirizzi invece che all&apos;email principale.
-                </p>
               </div>
               {/* Dati fiscali: validati dall'API (cifra di controllo di P.IVA e codice fiscale). */}
               {([
@@ -589,133 +589,68 @@ function ClienteDetailPage() {
             </div>
           </div>
 
-          {/* Portal Access */}
+          {/* Portale: il logo è del cliente, gli accessi sono per persona (tab Persone). */}
           <div className="rounded-lg border bg-card p-6 space-y-4">
-            <div className="flex items-center gap-2 mb-2">
+            <div className="flex items-center gap-2">
               <KeyRound className="h-4 w-4 text-muted-foreground" />
-              <h3 className="text-sm font-semibold">Portale Cliente</h3>
+              <h3 className="text-sm font-semibold">Portale cliente</h3>
             </div>
 
-            {/* Portal Logo */}
             <div className="space-y-1.5">
-              <Label>Logo portale (URL immagine)</Label>
+              <Label htmlFor="customer-portal-logo">Logo del portale (URL immagine)</Label>
               <div className="flex gap-2">
                 <Input
-                  defaultValue={(customer as any).portal_logo || ''}
+                  id="customer-portal-logo"
+                  defaultValue={customer.portal_logo || ''}
                   placeholder="https://..."
                   onBlur={(e) => {
                     const val = e.target.value.trim() || null;
-                    if (val !== ((customer as any).portal_logo || null)) {
-                      updateMutation.mutate({ portal_logo: val } as any);
+                    if (val !== (customer.portal_logo || null)) {
+                      updateMutation.mutate({ portal_logo: val });
                     }
                   }}
                   className="flex-1"
                 />
-                {(customer as any).portal_logo && (
-                  <img src={(customer as any).portal_logo} alt="" className="h-9 w-9 rounded object-contain border bg-muted" />
+                {customer.portal_logo && (
+                  <img src={customer.portal_logo} alt="" className="h-9 w-9 rounded object-contain border bg-muted" />
                 )}
               </div>
               <p className="text-[10px] text-muted-foreground">Logo personalizzato mostrato nel portale cliente</p>
             </div>
 
-            {portalAccess || (customer as any).portal_access_code || (customer as any).has_portal_access ? (
-              <div className="space-y-3">
-                {portalAccess || (customer as any).portal_access_code ? (
-                  <>
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs text-muted-foreground">Codice:</span>
-                      <code className="text-sm font-mono bg-muted px-2 py-0.5 rounded">
-                        {portalAccess?.code || (customer as any).portal_access_code}
-                      </code>
-                    </div>
-                    <div className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/50 rounded-lg px-3 py-2 overflow-hidden">
-                      <span className="truncate">{portalAccess?.link || `${portalUrl}/clienti/p/${(customer as any).portal_access_code}`}</span>
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Accesso portale configurato. Per vedere e inviare un nuovo codice, usa “Rigenera” o “Invia accesso”.</p>
-                )}
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={copyPortalLink} disabled={!portalAccess && !(customer as any).portal_access_code} className="gap-1.5">
-                    {copiedLink ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                    {copiedLink ? 'Copiato' : 'Copia link'}
-                  </Button>
-                  <Button size="sm" variant="outline" onClick={() => generateCodeMutation.mutate()} disabled={generateCodeMutation.isPending} className="gap-1.5">
-                    <RefreshCw className={`h-3.5 w-3.5 ${generateCodeMutation.isPending ? 'animate-spin' : ''}`} />
-                    Rigenera
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => sendPortalAccessMutation.mutate()}
-                    disabled={sendPortalAccessMutation.isPending}
-                    className="gap-1.5"
-                  >
-                    {sendPortalAccessMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                    Invia accesso
-                  </Button>
-                  {(portalAccess || (customer as any).portal_access_code) && (
-                    <Button size="sm" variant="outline" asChild>
-                      <a href={portalAccess?.link || `${portalUrl}/clienti/p/${(customer as any).portal_access_code}`} target="_blank" rel="noopener noreferrer" className="gap-1.5">
-                        <ExternalLink className="h-3.5 w-3.5" />
-                        Apri
-                      </a>
-                    </Button>
-                  )}
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button
-                        size="sm"
-                        variant="outline"
-                        className="gap-1.5 text-destructive hover:text-destructive"
-                        disabled={revokeSessionsMutation.isPending}
-                      >
-                        <ShieldOff className="h-3.5 w-3.5" />
-                        Revoca sessioni
-                      </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent>
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Revocare tutte le sessioni portale?</AlertDialogTitle>
-                        <AlertDialogDescription>
-                          Tutti i token JWT esistenti per questo cliente verranno invalidati.
-                          Il cliente dovrà rifare il login (magic link o codice). Il codice di
-                          accesso non viene cambiato. Operazione registrata nell'audit log.
-                        </AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Annulla</AlertDialogCancel>
-                        <AlertDialogAction
-                          onClick={() => revokeSessionsMutation.mutate()}
-                          className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
-                        >
-                          Revoca
-                        </AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
+            <div className="flex flex-col gap-3 border-t pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-0.5 text-sm">
+                <p className="font-medium">
+                  {people === undefined
+                    ? 'Accessi al portale'
+                    : portalPeople.length === 0
+                      ? 'Nessuno entra ancora nel portale'
+                      : `${portalPeople.length === 1 ? '1 persona entra' : `${portalPeople.length} persone entrano`} nel portale: ${portalPeople.map((p) => p.full_name).join(', ')}`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Ogni persona ha il suo codice: si generano, si inviano e si revocano dalla tab Persone, uno per uno.
+                </p>
               </div>
-            ) : (
-              <div className="flex items-center gap-3">
-                <p className="text-sm text-muted-foreground">Nessun accesso portale configurato</p>
-                <Button size="sm" onClick={() => generateCodeMutation.mutate()} disabled={generateCodeMutation.isPending} className="gap-1.5">
-                  <KeyRound className="h-3.5 w-3.5" />
-                  Genera codice
-                </Button>
-                <Button
-                  size="sm"
-                  variant="outline"
-                  onClick={() => sendPortalAccessMutation.mutate()}
-                  disabled={sendPortalAccessMutation.isPending}
-                  className="gap-1.5"
-                >
-                  {sendPortalAccessMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
-                  Genera e invia
-                </Button>
-              </div>
-            )}
+              <Button size="sm" variant="outline" className="shrink-0" onClick={() => setTab('persone')}>
+                <Users /> Gestisci gli accessi
+              </Button>
+            </div>
           </div>
+        </TabsContent>
+
+        {/* Persone: ruoli, referente principale, accesso al portale per persona */}
+        <TabsContent value="persone">
+          <CustomerPeoplePanel customerId={customer.id} customerName={customer.company_name || customer.contact_name || 'questo cliente'} />
+        </TabsContent>
+
+        {/* Trattative del cliente e delle sue persone, anche chiuse */}
+        <TabsContent value="trattative">
+          <CustomerLeadsPanel overview={overview} loading={overviewLoading} />
+        </TabsContent>
+
+        {/* Email collegate e conversazioni WhatsApp */}
+        <TabsContent value="comunicazioni">
+          <CustomerCommsPanel overview={overview} loading={overviewLoading} />
         </TabsContent>
 
         {/* Projects tab */}

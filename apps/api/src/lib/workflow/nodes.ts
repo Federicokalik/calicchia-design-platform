@@ -54,7 +54,8 @@ function interpolate(template: string, data: any): string {
 //      The query also runs in a READ ONLY transaction.
 //   5. Results are capped to QUERY_MAX_ROWS.
 const ALLOWED_QUERY_TABLES = new Set<string>([
-  'leads', 'contacts', 'customers', 'customer_notes', 'communication_preferences',
+  // customer_notes → notes (fase 5); persone e ruoli del cliente.
+  'leads', 'contacts', 'customers', 'people', 'customer_people', 'communication_preferences',
   'client_projects', 'project_tasks', 'project_milestones', 'project_deliverables',
   'project_comments', 'project_files', 'project_revisions',
   'quotes', 'quotes_v2',

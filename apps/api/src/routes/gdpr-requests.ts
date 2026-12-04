@@ -152,8 +152,11 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
   // Lookup customer/lead for cross-channel data (WhatsApp conversations linkate).
   const linked = await sql`
     SELECT id, 'customer' AS kind FROM customers WHERE LOWER(email) = ${email}
-    UNION ALL
+    UNION
     SELECT id, 'lead' AS kind FROM leads WHERE LOWER(email) = ${email}
+    UNION
+    -- Fase 5: anche le trattative della persona arrivate con un altro canale (telefono).
+    SELECT l.id, 'lead' AS kind FROM leads l JOIN people p ON p.id = l.person_id WHERE p.email_norm = ${email}
   ` as Array<{ id: string; kind: 'customer' | 'lead' }>;
   const customerIds = linked.filter(r => r.kind === 'customer').map(r => r.id);
   const leadIds = linked.filter(r => r.kind === 'lead').map(r => r.id);
@@ -292,8 +295,11 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
   // Resolve linked records BEFORE anonymizing (anonymization changes the email).
   const linked = await sql`
     SELECT id, 'customer' AS kind FROM customers WHERE LOWER(email) = ${email}
-    UNION ALL
+    UNION
     SELECT id, 'lead' AS kind FROM leads WHERE LOWER(email) = ${email}
+    UNION
+    -- Fase 5: anche le trattative della persona arrivate con un altro canale (telefono).
+    SELECT l.id, 'lead' AS kind FROM leads l JOIN people p ON p.id = l.person_id WHERE p.email_norm = ${email}
   ` as Array<{ id: string; kind: 'customer' | 'lead' }>;
   const customerIds = linked.filter(r => r.kind === 'customer').map(r => r.id);
   const leadIds = linked.filter(r => r.kind === 'lead').map(r => r.id);
@@ -380,7 +386,24 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
           WHERE id = ANY(${leadIds as any}) RETURNING id`
       : [];
 
+    // Fase 5: la persona (rubrica, accessi al portale) e le note sui clienti anonimizzati.
+    const anonPeople = await tx`
+      UPDATE people SET full_name = 'Dato cancellato (GDPR)', email = NULL, phone = NULL, notes = NULL, anonymized_at = NOW()
+      WHERE email_norm = ${email} AND anonymized_at IS NULL
+      RETURNING id`;
+    if (anonPeople.length) {
+      await tx`
+        UPDATE portal_identities SET access_code_hash = NULL, access_code_prefix = NULL, revoked_at = NOW(),
+          session_version = session_version + 1
+        WHERE person_id = ANY(${anonPeople.map((r: { id: string }) => r.id) as any})`;
+    }
+    const deletedNotes = customerIds.length
+      ? await tx`DELETE FROM notes WHERE linked_type = 'customer' AND linked_id = ANY(${customerIds as any}) RETURNING id`
+      : [];
+
     return {
+      anonPeople: anonPeople.length,
+      deletedNotes: deletedNotes.length,
       deletedContacts: deletedContacts.length,
       deletedNewsletter: deletedNewsletter.length,
       deletedPrefs: deletedPrefs.length,
@@ -407,6 +430,8 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
     customers: result.anonCustomers,
     leads: result.anonLeads,
     customer_billing_emails: result.strippedBillingEmails,
+    people: result.anonPeople,
+    customer_notes_deleted: result.deletedNotes,
   };
 
   // Calendario: prenotazioni, eventi, audit, indice, strumento di migrazione e Radicale (design §16.4).

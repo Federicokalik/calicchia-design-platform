@@ -1,10 +1,11 @@
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { GripVertical, Mail, Building2 } from 'lucide-react';
+import { Link } from 'react-router-dom';
+import { GripVertical, Mail, Building2, Repeat, UserCheck } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import type { Lead } from '@/types/lead';
-import { getLeadSourceConfig } from '@/types/lead';
+import { getLeadSourceConfig, leadCustomerLink } from '@/types/lead';
 import { useI18n } from '@/hooks/use-i18n';
 
 interface LeadCardProps {
@@ -31,6 +32,7 @@ export function LeadCard({ lead, onClick, actions }: LeadCardProps) {
   };
 
   const sourceConfig = getLeadSourceConfig(lead.source);
+  const customerLink = leadCustomerLink(lead);
   const body = (
     <div
       ref={setNodeRef}
@@ -63,6 +65,24 @@ export function LeadCard({ lead, onClick, actions }: LeadCardProps) {
 
           {/* Tags row */}
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
+            {/* Fase 5: chi scrive è già cliente → link alla sua scheda */}
+            {customerLink && (
+              <Link
+                to={`/clienti/${customerLink.customerId}`}
+                onClick={(e) => e.stopPropagation()}
+                title="Apri la scheda cliente"
+                className={cn(
+                  'inline-flex items-center gap-1 rounded-sm px-1.5 py-0.5 text-[10px] font-medium underline-offset-2 hover:underline',
+                  customerLink.returning
+                    ? 'bg-status-info-soft text-status-info-foreground'
+                    : 'bg-status-success-soft text-status-success-foreground',
+                )}
+              >
+                {customerLink.returning ? <Repeat className="h-3 w-3" /> : <UserCheck className="h-3 w-3" />}
+                {customerLink.returning ? 'Cliente che torna' : 'Diventata cliente'}
+              </Link>
+            )}
+
             {/* Source */}
             <span className={cn('rounded-full px-1.5 py-0.5 text-[10px] font-medium bg-muted', sourceConfig.color)}>
               {t(sourceConfig.labelKey)}

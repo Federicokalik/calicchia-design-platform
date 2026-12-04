@@ -18,6 +18,10 @@ export interface Lead {
   lost_reason: string | null;
   converted_customer_id: string | null;
   converted_project_id: string | null;
+  /** Fase 5: la persona della trattativa (una persona esiste una volta sola). */
+  person_id?: string | null;
+  /** Fase 5: cliente della persona; valorizzato se chi scrive è già cliente (o quando la trattativa diventa cliente). */
+  customer_id?: string | null;
   /** Palette portata dal tool "Palette di settore" nel modulo contatti (migrazione 171). */
   brand_palette?: BrandPalette | null;
   created_at: string;
@@ -58,3 +62,15 @@ export function getLeadSourceConfig(source: string | null | undefined): LeadSour
 }
 
 export const LEAD_COLUMN_ORDER: LeadStatus[] = ['new', 'contacted', 'proposal', 'negotiation', 'won', 'lost'];
+
+/**
+ * Cliente collegato alla trattativa. `returning`: la persona era già cliente
+ * (customer_id dalla persona); se coincide con il cliente della conversione
+ * la trattativa è semplicemente diventata cliente.
+ */
+export function leadCustomerLink(lead: Pick<Lead, 'customer_id' | 'converted_customer_id'> & { is_returning?: boolean }): { customerId: string; returning: boolean } | null {
+  if (!lead.customer_id) return null;
+  // is_returning (API): la persona era già cliente quando è arrivata la trattativa.
+  const returning = typeof lead.is_returning === 'boolean' ? lead.is_returning : lead.converted_customer_id !== lead.customer_id;
+  return { customerId: lead.customer_id, returning };
+}

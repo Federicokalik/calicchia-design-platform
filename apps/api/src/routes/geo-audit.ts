@@ -122,27 +122,27 @@ geoAudit.post('/unlock', async (c) => {
       RETURNING id
     `;
     const intent = wants_intervention === false ? ' [autonomo]' : wants_intervention === true ? ' [vuole intervento]' : '';
-    const [lead] = await sql`
-      INSERT INTO leads (name, email, source, source_id, status, notes)
-      VALUES (${contactName}, ${email}, 'website_form', ${contact.id}, 'new', ${`GEO Audit ${audit.url} — ${audit.score}/100${intent}`})
-      RETURNING id
-    `;
-    leadId = lead.id;
+    const { upsertInbound } = await import('../lib/people/inbound');
+    const inbound = await upsertInbound({
+      name: contactName,
+      email,
+      source: 'website_form',
+      sourceId: String(contact.id),
+      message: `GEO Audit ${audit.url} — ${audit.score}/100${intent}`,
+      consent: { gdpr: true, ip: getClientIp(c), userAgent: c.req.header('user-agent') || null },
+      notifyTitle: `Nuovo lead GEO Audit: ${email}`,
+      notifyBody: `${audit.url} — ${audit.score}/100${intent}`,
+    });
+    leadId = inbound.leadId;
+    await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${contact.id}`;
 
     await sql`
       UPDATE geo_audits
-      SET email = ${email}, contact_id = ${contact.id}, lead_id = ${lead.id},
+      SET email = ${email}, contact_id = ${contact.id}, lead_id = ${inbound.leadId},
           ai_actions = ${sql.json(aiActions as unknown as Parameters<typeof sql.json>[0])},
           wants_intervention = ${wants_intervention ?? null}
       WHERE id = ${audit_id}
     `;
-
-    import('../lib/notify').then(({ notify }) => notify('lead.new', {
-      title: `Nuovo lead GEO Audit: ${email}`,
-      body: `${audit.url} — ${audit.score}/100${intent}`,
-      entity: { type: 'lead', id: String(lead.id) },
-      url: '/pipeline',
-    })).catch((err) => log.error({ err }, 'notify failed'));
   } catch (err) {
     log.error({ err }, 'geo audit unlock: lead creation failed');
     // Still return the report — losing the lead row shouldn't block the user.

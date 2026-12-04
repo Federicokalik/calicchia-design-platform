@@ -46,6 +46,7 @@ import { runWhatsAppContactsSync } from '../cron/whatsapp-contacts-sync';
 import { logger } from '../lib/logger';
 import { publishWaEvent, subscribeWaEvents } from '../lib/whatsapp-events';
 import { extname } from 'node:path';
+import { linkWhatsappConversation, linkWhatsappConversationManually } from '../lib/people/links';
 
 const log = logger.child({ scope: 'whatsapp-webhook' });
 
@@ -293,23 +294,10 @@ async function ensureConversation(opts: {
       SET kind = ${kind}
       WHERE id = ${existing[0].id} AND kind <> ${kind}
     `;
+    // Fase 5: a ogni messaggio, persona/cliente/trattativa dal numero (E.164).
+    await linkWhatsappConversation(existing[0].id).catch((err) => log.warn({ err }, 'collegamento persona WhatsApp non riuscito'));
     return { id: existing[0].id, aiMode: existing[0].ai_mode };
   }
-
-  // Auto-link a customer / lead per phone match.
-  const phone = opts.phone;
-  const customer = await sql`
-    SELECT id FROM customers
-    WHERE phone IS NOT NULL AND regexp_replace(phone, '[^0-9]', '', 'g') = ${phone}
-    LIMIT 1
-  ` as Array<{ id: string }>;
-  const lead = customer[0]
-    ? []
-    : (await sql`
-        SELECT id FROM leads
-        WHERE phone IS NOT NULL AND regexp_replace(phone, '[^0-9]', '', 'g') = ${phone}
-        LIMIT 1
-      ` as Array<{ id: string }>);
 
   // ai_mode di default dal site_settings.whatsapp.default_ai_mode (best-effort).
   let defaultAiMode: 'off' | 'triage' | 'auto_reply' = 'off';
@@ -326,12 +314,13 @@ async function ensureConversation(opts: {
 
   const inserted = await sql`
     INSERT INTO whatsapp_conversations
-      (chat_id, phone, contact_name, is_group, kind, customer_id, lead_id, ai_mode)
+      (chat_id, phone, contact_name, is_group, kind, ai_mode)
     VALUES
-      (${opts.chatId}, ${opts.phone}, ${opts.contactName ?? null}, ${opts.isGroup}, ${kind},
-       ${customer[0]?.id ?? null}, ${lead[0]?.id ?? null}, ${defaultAiMode})
+      (${opts.chatId}, ${opts.phone}, ${opts.contactName ?? null}, ${opts.isGroup}, ${kind}, ${defaultAiMode})
     RETURNING id, ai_mode
   ` as Array<{ id: string; ai_mode: 'off' | 'triage' | 'auto_reply' }>;
+  // Persona, cliente e trattativa dal numero in E.164 (prima: cifre esatte).
+  await linkWhatsappConversation(inserted[0].id).catch((err) => log.warn({ err }, 'collegamento persona WhatsApp non riuscito'));
   return { id: inserted[0].id, aiMode: inserted[0].ai_mode };
 }
 
@@ -1148,8 +1137,13 @@ whatsappAdmin.delete('/conversations/:id', async (c) => {
 
 whatsappAdmin.post('/conversations/:id/link', async (c) => {
   const id = c.req.param('id');
-  const { customer_id = null, lead_id = null } = await c.req.json().catch(() => ({} as any));
-  await sql`UPDATE whatsapp_conversations SET customer_id = ${customer_id}, lead_id = ${lead_id} WHERE id = ${id}`;
+  // Fase 5: si tocca solo il collegamento indicato (prima collegare un lead
+  // azzerava il cliente); il numero passa alla persona.
+  const body = await c.req.json().catch(() => ({} as Record<string, unknown>));
+  const target: { customer_id?: string | null; lead_id?: string | null } = {};
+  if ('customer_id' in body) target.customer_id = (body.customer_id as string | null) ?? null;
+  if ('lead_id' in body) target.lead_id = (body.lead_id as string | null) ?? null;
+  await linkWhatsappConversationManually(id, target);
   publishWaEvent({ type: 'conversation:updated', conversationId: id, reason: 'link' });
   return c.json({ ok: true });
 });

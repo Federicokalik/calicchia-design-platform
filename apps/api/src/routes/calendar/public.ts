@@ -197,49 +197,35 @@ calendarPublic.post('/bookings', async (c) => {
       consent_user_agent: c.req.header('user-agent')?.slice(0, 512) ?? null,
     });
 
-    // Auto-create lead in pipeline (best-effort: errori non bloccano il booking,
-    // ma vengono loggati con context completo per recovery manuale via uid)
-    let leadId: string | null = null;
+    // Trattativa in pipeline (fase 5, upsertInbound): persona riconosciuta per
+    // email o telefono, stessa trattativa se ne ha già una aperta, collegata
+    // alla prenotazione. Best-effort: un errore non blocca la prenotazione.
     try {
-      const leadRows = await sql<{ id: string }[]>`
-        INSERT INTO leads (name, email, phone, company, source, source_id, status, notes)
-        VALUES (
-          ${booking.attendee_name},
-          ${booking.attendee_email},
-          ${booking.attendee_phone || null},
-          ${booking.attendee_company || null},
-          ${'booking_' + et.slug},
-          ${booking.uid},
-          'new',
-          ${booking.attendee_message || null}
-        )
-        RETURNING id
-      `;
-      leadId = leadRows[0]?.id || null;
-      if (leadId) {
-        await sql`UPDATE calendar_bookings SET lead_id = ${leadId}::uuid WHERE id = ${booking.id}::uuid`;
-      }
+      const { upsertInbound } = await import('../../lib/people/inbound');
+      await upsertInbound({
+        name: booking.attendee_name || booking.attendee_email,
+        email: booking.attendee_email,
+        phone: booking.attendee_phone || null,
+        company: booking.attendee_company || null,
+        source: 'booking_' + et.slug,
+        sourceId: booking.uid,
+        message: booking.attendee_message || null,
+        bookingUid: booking.uid,
+        notifyTitle: `Nuova prenotazione: ${booking.attendee_name || booking.attendee_email}`,
+        notifyBody: `${eventType?.title ?? 'Appuntamento'} · ${new Date(booking.start_time).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
+        notifyUrl: '/calendario/prenotazioni',
+        // Email e Telegram per le prenotazioni partono già dai flussi del calendario.
+        notifyChannels: { telegram: false, email: false },
+      });
     } catch (err) {
       log.error({ err }, `Lead auto-create FAILED for booking uid=${booking.uid}`);
-      // Notifica admin per recovery manuale (best-effort)
       import('../../lib/telegram').then(({ notifyTelegram }) => {
         notifyTelegram(
           '⚠️ Lead non creato',
-          `Booking ${booking.uid} confermato ma lead pipeline NON creato.\nAttendee: ${booking.attendee_email}\nVerifica e crea lead manualmente.`
+          `Booking ${booking.uid} confermato ma lead pipeline NON creato.\nVerifica e crea lead manualmente.`
         ).catch(() => {});
       }).catch(() => {});
     }
-
-    // Campanella dell'admin (email e Telegram per le prenotazioni partono già
-    // dai flussi del calendario qui sotto).
-    import('../../lib/notify').then(({ notify }) => notify('lead.new', {
-      title: `Nuova prenotazione: ${booking.attendee_name || booking.attendee_email}`,
-      body: `${eventType?.title ?? 'Appuntamento'} · ${new Date(booking.start_time).toLocaleString('it-IT', { timeZone: 'Europe/Rome' })}`,
-      entity: leadId ? { type: 'lead', id: leadId } : null,
-      url: '/calendario/prenotazioni',
-      channels: { telegram: false, email: false },
-      dedupeKey: `booking:${booking.uid}:created`,
-    })).catch((err) => log.error({ err }, 'notify failed'));
 
     // Send emails (non-blocking, claim+mark idempotenza in lib/calendar/email.ts).
     // Pending (requires_approval): richiesta ricevuta + avviso admin da approvare;

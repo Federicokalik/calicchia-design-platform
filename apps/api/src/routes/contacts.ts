@@ -224,33 +224,29 @@ contacts.post('/', async (c) => {
       .catch((err) => log.error({ err }, 'palette sequence schedule failed'));
   }
 
-  // Auto-create lead in pipeline + notify Telegram
+  // Trattativa in pipeline (fase 5): la persona si riconosce per email o
+  // telefono; un messaggio di chi ha già una trattativa aperta si aggiunge a
+  // quella invece di crearne un'altra. Errori solo nel log: il messaggio è
+  // comunque salvato in contacts.
   try {
-    await sql`
-      INSERT INTO leads (name, email, phone, company, source, source_id, status, notes, brand_palette)
-      VALUES (
-        ${name},
-        ${email},
-        ${phone || null},
-        ${company || null},
-        'website_form',
-        ${inserted.id},
-        'new',
-        ${message || null},
-        ${jsonb(brandPalette)}
-      )
-    `;
-    // Campanella + Telegram (l'email dettagliata parte qui sotto, come prima).
-    import('../lib/notify').then(({ notify }) => notify('lead.new', {
-      title: `Nuovo lead dal sito: ${name}${company ? ` (${company})` : ''}`,
-      body: `${email}${phone ? `\n${phone}` : ''}`,
-      url: '/pipeline',
-      channels: { email: false },
-    })).catch((err) => log.error({ err }, 'notify failed'));
-    // Fire workflow event
-    import('../lib/workflow/triggers').then(({ fireEvent }) => {
-      fireEvent('nuovo_lead', { name, email, phone, company });
-    }).catch((err) => log.error({ err }, 'Workflow trigger failed'));
+    const { upsertInbound } = await import('../lib/people/inbound');
+    const inbound = await upsertInbound({
+      name,
+      email,
+      phone: phone || null,
+      company: company || null,
+      source: 'website_form',
+      sourceId: String(inserted.id),
+      message: message || null,
+      consent: { gdpr: !!gdpr_consent, ip: consentIp, userAgent: consentUserAgent },
+      brandPalette,
+      bookingUid: calBookingUid,
+      notifyTitle: undefined,
+      notifyBody: `${email}${phone ? `\n${phone}` : ''}`,
+      // L'email dettagliata parte qui sotto, come prima.
+      notifyChannels: { email: false },
+    });
+    await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${inserted.id}`;
   } catch (err) {
     log.error({ err }, 'Error auto-creating lead from contact');
   }
@@ -336,33 +332,26 @@ contacts.post('/:id/promote-to-lead', authMiddleware, async (c) => {
   }>;
   if (!contact) return c.json({ error: 'Contatto non trovato' }, 404);
 
-  // Idempotent: if a lead already exists for this contact (auto-created by the
-  // audit-sequence flow or by a previous promote click), return it instead of
-  // duplicating.
-  const [existing] = await sql`
-    SELECT id FROM leads WHERE source = 'website_form' AND source_id = ${id} LIMIT 1
-  ` as Array<{ id: string }>;
-  if (existing) {
-    return c.json({ lead: existing, alreadyExisted: true });
-  }
-
-  const [lead] = await sql`
-    INSERT INTO leads (name, email, phone, company, source, source_id, status, notes)
-    VALUES (
-      ${contact.name},
-      ${contact.email},
-      ${contact.phone},
-      ${contact.company},
-      'website_form',
-      ${contact.id},
-      'new',
-      ${contact.message}
-    )
-    RETURNING id
-  ` as Array<{ id: string }>;
+  // Fase 5: ogni messaggio del form ha già la sua trattativa (upsertInbound);
+  // qui restano i contatti arrivati prima. Stesso percorso: persona
+  // riconosciuta, trattativa aperta riusata, idempotente sul contatto.
+  const { upsertInbound } = await import('../lib/people/inbound');
+  const inbound = await upsertInbound({
+    name: contact.name,
+    email: contact.email,
+    phone: contact.phone,
+    company: contact.company,
+    source: 'website_form',
+    sourceId: contact.id,
+    message: contact.message,
+    notify: false,
+  });
+  const lead = { id: inbound.leadId };
+  await sql`UPDATE contacts SET lead_id = ${inbound.leadId} WHERE id = ${id} AND lead_id IS NULL`;
+  if (inbound.duplicate) return c.json({ lead, alreadyExisted: true });
 
   // Mark the contact as read+archived so the inbox stays clean post-promotion.
   await sql`UPDATE contacts SET is_read = true, is_archived = true WHERE id = ${id}`;
 
-  return c.json({ lead, alreadyExisted: false }, 201);
+  return c.json({ lead, alreadyExisted: false, merged_into_open_lead: !inbound.created }, 201);
 });

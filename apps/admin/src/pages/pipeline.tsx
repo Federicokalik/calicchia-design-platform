@@ -1,5 +1,5 @@
 import { useState, useCallback, useRef, useMemo, useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   DndContext,
@@ -22,6 +22,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { LoadingState } from '@/components/shared/loading-state';
 import type { RowAction } from '@/components/ui/row-context-menu';
 import { apiFetch } from '@/lib/api';
+import { LEADS_QUERY_KEY, fetchLeads } from '@/lib/leads';
 import { useConfirm } from '@/hooks/use-confirm';
 import type { Lead, LeadStatus } from '@/types/lead';
 import { LEAD_STATUS_CONFIG, LEAD_COLUMN_ORDER } from '@/types/lead';
@@ -114,14 +115,27 @@ export default function PipelinePage() {
 
   // Fetch leads
   const { data: leadsData, isLoading } = useQuery({
-    queryKey: ['leads'],
-    queryFn: async () => {
-      const res = await apiFetch('/api/leads');
-      return res.leads as Lead[];
-    },
+    queryKey: LEADS_QUERY_KEY,
+    queryFn: fetchLeads,
   });
   // Riferimento stabile: `data: leads = []` creava un array nuovo a ogni render.
   const leads = useMemo(() => leadsData ?? [], [leadsData]);
+
+  // ?lead=<id> apre la trattativa: link degli avvisi (lead.new), della scheda
+  // cliente (tab Trattative) e delle richieste dal sito.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const leadParam = searchParams.get('lead');
+  useEffect(() => {
+    if (!leadParam || !leadsData) return;
+    const found = leadsData.find((l) => l.id === leadParam);
+    if (found) setSelectedLead(found);
+    else toast.error('Trattativa non trovata: forse è stata eliminata');
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('lead');
+      return next;
+    }, { replace: true });
+  }, [leadParam, leadsData, setSearchParams]);
 
   // Audit D-007: setState during render — under React 19 strict/concurrent
   // rendering this caused the setter to fire twice per render plus an O(N)

@@ -51,6 +51,7 @@ import { importRoutes } from './routes/import';
 import { stripeWebhook } from './routes/stripe-webhook';
 import { paypalWebhook } from './routes/paypal-webhook';
 import { einvoices, einvoiceWebhook } from './routes/einvoices';
+import { people, customerPeople } from './routes/people';
 import { paypal } from './routes/paypal';
 import { publicPay } from './routes/public-pay';
 import { clientProjects } from './routes/client-projects';
@@ -71,7 +72,6 @@ import { notifications } from './routes/notifications';
 import { dashboard } from './routes/dashboard';
 import { quotes } from './routes/quotes';
 import { auditLogs } from './routes/audit-logs';
-import { collaborators } from './routes/collaborators';
 import { publicRoutes } from './routes/public';
 import { publicCapacity } from './routes/public-capacity';
 import { cmsPublic } from './routes/cms-public';
@@ -529,6 +529,8 @@ const protectedPaths = [
   '/api/money',
   // Fatture elettroniche (fase 4). Il webhook del provider è su /api/einvoice-webhook.
   '/api/einvoices',
+  // Rubrica delle persone (fase 5).
+  '/api/people',
   '/api/quotes-v2',
   '/api/signables',
   '/api/ai',
@@ -566,6 +568,8 @@ for (const path of protectedPaths) {
 
 // Mount routes
 app.route('/api/customers', customers);
+// Persone del cliente e scheda 360° (fase 5), sotto lo stesso prefisso protetto.
+app.route('/api/customers', customerPeople);
 app.route('/api/subscriptions', subscriptions);
 app.route('/api/invoices', invoices);
 app.route('/api/expenses', expenses);
@@ -594,7 +598,9 @@ app.route('/api/notifications', notifications);
 app.route('/api/dashboard', dashboard);
 app.route('/api/quotes', quotes);
 app.route('/api/audit-logs', auditLogs);
-app.route('/api/collaborators', collaborators);
+// Collaboratori v1 (codici del portale deboli, Stripe): sostituiti dalla v2 (fase 5).
+app.all('/api/collaborators', (c) => c.json({ error: 'API dismessa: usa /api/collaborators-v2' }, 410));
+app.all('/api/collaborators/*', (c) => c.json({ error: 'API dismessa: usa /api/collaborators-v2' }, 410));
 app.route('/api/settings', settings);
 app.route('/api/payments', payments);
 app.route('/api/services', services);
@@ -607,6 +613,7 @@ app.route('/api/customer-notes', customerNotes);
 app.route('/api/payment-tracker', paymentTracker);
 app.route('/api/money', money);
 app.route('/api/einvoices', einvoices);
+app.route('/api/people', people);
 app.route('/api/quotes-v2', quotesV2);
 app.route('/api/signables', signables);
 app.route('/api/ai', ai);

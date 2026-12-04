@@ -13,6 +13,7 @@ const ROUTES: LocalizedRoute[] = [
   { it: '/pipeline', en: '/pipeline' },
   { it: '/clienti/:id', en: '/clients/:id' },
   { it: '/clienti', en: '/clients' },
+  { it: '/persone', en: '/people' },
   { it: '/collaboratori/:id', en: '/collaborators/:id' },
   { it: '/collaboratori', en: '/collaborators' },
   { it: '/preventivi/new', en: '/quotes/new' },

@@ -13,6 +13,7 @@ import { getClientIp } from '../../lib/client-ip';
 import { sendEmail } from '../../lib/email';
 import { renderMagicLinkEmail } from '../../templates/magic-link';
 import { logger } from '../../lib/logger';
+import { findIdentityByCode, identityById, identityForEmail, touchIdentityLogin, type PortalIdentity } from '../../lib/people/portal';
 
 /**
  * Clienti e collaboratori che possono usare il portale. Fuori chi è stato
@@ -34,6 +35,9 @@ export type PortalEnv = {
     customer_id?: string;
     customer_email?: string;
     collaborator_id?: string;
+    /** Fase 5: accesso della persona (portal_identities) e la persona. */
+    identity_id?: string;
+    person_id?: string;
     session_version: number;
   };
 };
@@ -45,8 +49,9 @@ type ClientActor = {
   contact_name: string | null;
   company_name: string | null;
   portal_logo: string | null;
-  portal_access_code_hash: string;
   session_version: number;
+  identity_id: string;
+  person_id: string;
 };
 
 type CollaboratorActor = {
@@ -92,6 +97,22 @@ function actorPayload(actor: PortalActor) {
     contact_name: actor.contact_name,
     company_name: actor.company_name,
     portal_logo: actor.portal_logo,
+    person_id: actor.person_id,
+  };
+}
+
+/** Persona del portale → attore cliente (contatto = la persona, non il referente). */
+function clientActorFromIdentity(identity: PortalIdentity): ClientActor {
+  return {
+    role: 'client',
+    id: identity.customer_id,
+    email: identity.person_email ?? identity.customer_email,
+    contact_name: identity.person_name,
+    company_name: identity.company_name,
+    portal_logo: identity.portal_logo,
+    session_version: Number(identity.session_version),
+    identity_id: identity.identity_id,
+    person_id: identity.person_id,
   };
 }
 
@@ -117,24 +138,10 @@ async function findActorByCode(accessCode: string, normalizedEmail?: string): Pr
   if (!provided) return null;
   const prefix = extractCodePrefix(provided);
 
-  // When the prefix lookup matches we test ~1 row of bcrypt; legacy codes
-  // without a prefix still go through the full scan path (kept for back-compat
-  // until all customers rotate to the new format).
-  const customerRows = (await sql`
-    SELECT id, email, contact_name, company_name, portal_access_code_hash, portal_logo, session_version
-    FROM customers
-    WHERE portal_access_code_hash IS NOT NULL
-      AND ${portalCustomerAllowed()}
-      ${prefix ? sql`AND (portal_access_code_prefix = ${prefix} OR portal_access_code_prefix IS NULL)` : sql``}
-      ${normalizedEmail ? sql`AND LOWER(email) = ${normalizedEmail}` : sql``}
-  `) as Array<Omit<ClientActor, 'role'>>;
-
-  for (const row of customerRows) {
-    // eslint-disable-next-line no-await-in-loop
-    if (await bcrypt.compare(provided, row.portal_access_code_hash)) {
-      return { role: 'client', ...row };
-    }
-  }
+  // Fase 5: i codici dei clienti sono per persona (portal_identities; quelli
+  // di prima della 181 sono passati al referente principale).
+  const identity = await findIdentityByCode(provided, normalizedEmail);
+  if (identity) return clientActorFromIdentity(identity);
 
   const collaboratorRows = (await sql`
     SELECT id, email, name, company, portal_access_code_hash, session_version
@@ -178,14 +185,32 @@ export async function portalAuth(c: Context, next: Next) {
   const sv = Number(payload.sv ?? 0);
   const actorId = String(payload.sub);
   const role = payload.role as PortalRole;
-  const rows = role === 'client'
-    ? (await sql`
-        SELECT session_version FROM customers WHERE id = ${actorId} AND ${portalCustomerAllowed()} LIMIT 1
-      `) as Array<{ session_version: number }>
-    : (await sql`
-        SELECT session_version FROM collaborators WHERE id = ${actorId} AND ${portalCollaboratorAllowed()} LIMIT 1
-      `) as Array<{ session_version: number }>;
-  const row = rows[0];
+  const identityId = typeof payload.iid === 'string' ? payload.iid : null;
+  let personId: string | null = null;
+  let row: { session_version: number } | undefined;
+  if (role === 'client' && identityId) {
+    // Sessione della persona: revocabile da sola (accesso tolto, codice rigenerato).
+    const [r] = (await sql`
+      SELECT pi.session_version, pi.person_id FROM portal_identities pi
+      JOIN customers c ON c.id = pi.customer_id
+      JOIN people p ON p.id = pi.person_id
+      WHERE pi.id = ${identityId} AND pi.customer_id = ${actorId} AND pi.revoked_at IS NULL AND p.anonymized_at IS NULL
+        AND c.status <> 'inactive' AND c.deleted_at IS NULL AND c.anonymized_at IS NULL
+      LIMIT 1
+    `) as Array<{ session_version: number; person_id: string }>;
+    row = r;
+    personId = r?.person_id ?? null;
+  } else {
+    // JWT di prima della 181 (o collaboratore): versione di sessione del cliente.
+    const rows = role === 'client'
+      ? (await sql`
+          SELECT session_version FROM customers WHERE id = ${actorId} AND ${portalCustomerAllowed()} LIMIT 1
+        `) as Array<{ session_version: number }>
+      : (await sql`
+          SELECT session_version FROM collaborators WHERE id = ${actorId} AND ${portalCollaboratorAllowed()} LIMIT 1
+        `) as Array<{ session_version: number }>;
+    row = rows[0];
+  }
 
   if (!row) return c.json({ error: role === 'client' ? 'Cliente non trovato' : 'Collaboratore non trovato' }, 401);
   if (Number(row.session_version) !== sv) {
@@ -198,6 +223,8 @@ export async function portalAuth(c: Context, next: Next) {
   if (role === 'client') {
     c.set('customer_id', actorId);
     c.set('customer_email', String(payload.email ?? ''));
+    if (identityId) c.set('identity_id', identityId);
+    if (personId) c.set('person_id', personId);
   } else {
     c.set('collaborator_id', actorId);
   }
@@ -219,12 +246,14 @@ async function signPortalJwt(actor: {
   email?: string | null;
   role: PortalRole;
   session_version: number;
+  identity_id?: string | null;
 }): Promise<string> {
   return new SignJWT({
     sub: actor.id,
     email: actor.email ?? '',
     role: actor.role,
     sv: actor.session_version,
+    ...(actor.identity_id ? { iid: actor.identity_id } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuedAt()
@@ -254,33 +283,32 @@ authRoutes.post('/request-link', magicLinkRequestLimit, async (c) => {
     return c.json({ error: 'Verifica anti-bot fallita. Ricarica la pagina e riprova.' }, 403);
   }
 
-  const [customer] = (await sql`
-    SELECT id, email, contact_name FROM customers
-    WHERE LOWER(email) = ${email} AND ${portalCustomerAllowed()}
-    LIMIT 1
-  `) as Array<{ id: string; email: string; contact_name: string | null }>;
+  // Fase 5: il link va alla persona (qualunque persona del cliente con un
+  // accesso attivo, o il referente principale), non solo all'email del cliente.
+  const identity = await identityForEmail(email);
 
-  if (!customer) {
+  if (!identity || !identity.person_email) {
     await auditPortalEvent(c, 'link_requested', { email, success: false, error_code: 'no_user' });
     return c.json({ ok: true });
   }
 
   try {
     const { plaintext, expires_at } = await issueMagicLink(
-      customer.id,
+      identity.customer_id,
       getClientIp(c),
-      c.req.header('user-agent') ?? null
+      c.req.header('user-agent') ?? null,
+      identity.identity_id,
     );
     const link = `${getSiteUrl()}/clienti/auth/verify?token=${encodeURIComponent(plaintext)}`;
     const minutes = Math.round((expires_at.getTime() - Date.now()) / 60000);
 
     const { subject, html, text } = await renderMagicLinkEmail({
-      contactName: customer.contact_name,
+      contactName: identity.person_name,
       link,
       expiresMinutes: minutes,
     });
     await sendEmail({
-      to: customer.email,
+      to: identity.person_email,
       subject,
       html,
       text,
@@ -288,14 +316,15 @@ authRoutes.post('/request-link', magicLinkRequestLimit, async (c) => {
     });
 
     await auditPortalEvent(c, 'link_requested', {
-      customer_id: customer.id,
-      email: customer.email,
+      customer_id: identity.customer_id,
+      email: identity.person_email,
       success: true,
+      metadata: { person_id: identity.person_id },
     });
   } catch (err) {
     log.error({ err }, 'request-link failed');
     await auditPortalEvent(c, 'link_requested', {
-      customer_id: customer.id,
+      customer_id: identity.customer_id,
       email,
       success: false,
       error_code: 'send_failed',
@@ -319,6 +348,25 @@ authRoutes.post('/exchange-token', portalLoginLimit, async (c) => {
     return c.json({ error: 'Link non valido o scaduto' }, 401);
   }
 
+  if (result.identity_id) {
+    const identity = await identityById(result.identity_id);
+    if (!identity) {
+      await auditPortalEvent(c, 'link_invalid', { success: false, error_code: 'no_user' });
+      return c.json({ error: 'Cliente non trovato' }, 404);
+    }
+    const actor = clientActorFromIdentity(identity);
+    setPortalCookie(c, await signPortalJwt(actor));
+    await touchIdentityLogin(identity.identity_id);
+    await auditPortalEvent(c, 'link_consumed', {
+      customer_id: actor.id,
+      email: actor.email ?? '',
+      success: true,
+      metadata: { person_id: actor.person_id },
+    });
+    return c.json({ customer: actorPayload(actor) });
+  }
+
+  // Link chiesti prima della 181: accesso a nome del cliente.
   const [customer] = (await sql`
     SELECT id, email, contact_name, company_name, portal_logo, session_version
     FROM customers
@@ -353,16 +401,14 @@ authRoutes.post('/exchange-token', portalLoginLimit, async (c) => {
   });
 
   return c.json({
-    customer: actorPayload({
-      role: 'client',
+    customer: {
       id: customer.id,
+      role: 'client',
       email: customer.email,
       contact_name: customer.contact_name,
       company_name: customer.company_name,
-      portal_access_code_hash: '',
       portal_logo: customer.portal_logo,
-      session_version: customer.session_version,
-    }),
+    },
   });
 });
 
@@ -406,8 +452,10 @@ authRoutes.post('/login', portalLoginLimit, async (c) => {
     email: actor.email,
     role: actor.role,
     session_version: Number(actor.session_version),
+    identity_id: actor.role === 'client' ? actor.identity_id : null,
   });
   setPortalCookie(c, jwt);
+  if (actor.role === 'client') await touchIdentityLogin(actor.identity_id);
 
   await auditPortalEvent(c, 'code_login_success', {
     customer_id: actor.role === 'client' ? actor.id : undefined,
@@ -453,8 +501,10 @@ authRoutes.post('/login-by-code', portalLoginLimit, async (c) => {
     email: actor.email,
     role: actor.role,
     session_version: Number(actor.session_version),
+    identity_id: actor.role === 'client' ? actor.identity_id : null,
   });
   setPortalCookie(c, jwt);
+  if (actor.role === 'client') await touchIdentityLogin(actor.identity_id);
 
   await auditPortalEvent(c, 'code_login_success', {
     customer_id: actor.role === 'client' ? actor.id : undefined,
@@ -533,5 +583,15 @@ authRoutes.get('/me', portalAuth, async (c) => {
   `) as Array<Record<string, unknown>>;
 
   if (!customer) return c.json({ error: 'Cliente non trovato' }, 404);
+  // Fase 5: chi è entrato è una persona del cliente (nome ed email suoi).
+  const personId = c.get('person_id');
+  if (personId) {
+    const [person] = (await sql`SELECT id, full_name, email FROM people WHERE id = ${personId}`) as Array<{ id: string; full_name: string; email: string | null }>;
+    if (person) {
+      return c.json({
+        customer: { ...customer, role: 'client', contact_name: person.full_name, email: person.email ?? customer.email, person_id: person.id },
+      });
+    }
+  }
   return c.json({ customer: { ...customer, role: 'client' } });
 });

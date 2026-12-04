@@ -98,7 +98,8 @@ export default function PostaPage() {
   const draftParam = searchParams.get('draft');
   const [folder, setFolder] = useState<string>('INBOX');
   const [category, setCategory] = useState<MailCategory>('importanti');
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // ?msg=<id> apre un messaggio (link dalla scheda cliente, tab Comunicazioni).
+  const [selectedId, setSelectedId] = useState<string | null>(() => searchParams.get('msg'));
   const [search, setSearch] = useState('');
   const [composeOpen, setComposeOpen] = useState(false);
   const [composePrefill, setComposePrefill] = useState<ComposePrefill | undefined>();
