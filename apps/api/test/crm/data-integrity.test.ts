@@ -80,7 +80,7 @@ describe('/api/inbox', () => {
   test('conteggi reali oltre le 20 righe, task bloccati scaduti inclusi', async () => {
     const customer = await crm.customer();
     const [project] = await sql<Array<{ id: string }>>`
-      INSERT INTO client_projects ${sql({ customer_id: customer.id, name: 'Inbox', status: 'in_progress' })} RETURNING id
+      INSERT INTO client_projects ${sql({ customer_id: customer.id, name: 'Inbox', status: 'active' })} RETURNING id
     `;
     projectIds.push(project.id);
     const before = await api.get('/api/inbox', { auth: 'admin' });

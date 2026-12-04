@@ -7,7 +7,7 @@
  *  - piano ricavato dalla sezione "pagamento" dell'editor, stabile se non
  *    cambia, e piano strutturato che riscrive la sezione senza perdere le regole;
  *  - firma: solo inviati e validi, modalità obbligatoria se più di una,
- *    una volta sola; progetto 'approved' con le fasi delle tempistiche, rate
+ *    una volta sola; progetto 'active' con le fasi delle tempistiche, rate
  *    → crediti con cliente e preventivo, trattativa vinta;
  *  - dopo la firma contenuto, firma e piano non cambiano;
  *  - copia firmata: PDF con SHA-256 del file, email al firmatario con il PDF,
@@ -56,7 +56,7 @@ async function cleanup(): Promise<void> {
     await sql`DELETE FROM quotes WHERE id = ANY(${ids}::uuid[])`;
   }
   if (projectIds.length) {
-    await sql`DELETE FROM project_milestones WHERE project_id = ANY(${projectIds}::uuid[])`;
+    await sql`DELETE FROM project_phases WHERE project_id = ANY(${projectIds}::uuid[])`;
     await sql`DELETE FROM client_projects WHERE id = ANY(${projectIds}::uuid[])`;
   }
   await sql`DELETE FROM client_projects WHERE name LIKE ${like}`;
@@ -329,11 +329,13 @@ describe('firma', () => {
     assert.ok(quote.project_id, 'progetto creato');
 
     const [project] = await sql<Array<Record<string, any>>>`SELECT * FROM client_projects WHERE id = ${quote.project_id}`;
-    assert.equal(project.status, 'approved');
+    // Firmato: il progetto parte (il cliente lo vede nel portale), prima fase attiva.
+    assert.equal(project.status, 'active');
+    assert.ok(project.start_date, 'data di inizio alla firma');
     assert.equal(project.customer_id, q.customer.id);
     assert.equal(Number(project.budget_amount), 1490);
-    const phases = await sql<Array<{ name: string }>>`SELECT name FROM project_milestones WHERE project_id = ${quote.project_id} ORDER BY sort_order`;
-    assert.deepEqual(phases.map((p) => p.name), ['Design', 'Sviluppo']);
+    const phases = await sql<Array<{ name: string; status: string }>>`SELECT name, status FROM project_phases WHERE project_id = ${quote.project_id} ORDER BY position`;
+    assert.deepEqual(phases.map((p) => [p.name, p.status]), [['Design', 'active'], ['Sviluppo', 'pending']]);
 
     const schedules = await sql<Array<Record<string, any>>>`
       SELECT ps.*, r.amount_cents, r.customer_id AS r_customer, r.quote_id AS r_quote, r.project_id AS r_project, r.due_on::text AS r_due
@@ -512,7 +514,8 @@ describe('progetto dal preventivo, idempotente', () => {
     await sql`UPDATE quotes SET status = 'sent' WHERE id = ${draft.id}`;
     const first = await api.post(`/api/quotes-v2/${draft.id}/convert-to-project`, { auth: 'admin', body: { name: crm.name('progetto') } });
     assert.equal(first.status, 201, first.text);
-    assert.equal(first.json.project.status, 'approved');
+    // Non firmato: il progetto nasce in bozza (il sistema proporrà l'avvio alla firma).
+    assert.equal(first.json.project.status, 'draft');
     const second = await api.post(`/api/quotes-v2/${draft.id}/convert-to-project`, { auth: 'admin', body: {} });
     assert.equal(second.status, 409);
     assert.equal(second.json.project_id, first.json.project.id);

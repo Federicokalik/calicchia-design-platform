@@ -3,7 +3,8 @@
  *
  * - tax_rate: prima DEFAULT 22 sulle colonne e `?? 22` nelle route; in
  *   regime forfettario ora l'aliquota di default è 0 (lib/tax/default-rate.ts,
- *   migrazione 170). La fattura da milestone di progetto nasceva con imposta
+ *   migrazione 170). La fattura da milestone di progetto (rotta rimossa in
+ *   fase 7, ora 410) nasceva con imposta
  *   0 ma tax_rate 22.
  * - DatiBollo: l'XML FatturaPA non lo riportava mai. Sopra 77,47 € di
  *   operazioni senza IVA serve BolloVirtuale=SI / ImportoBollo 2.00; la
@@ -47,21 +48,18 @@ describe('aliquota di default', () => {
     }
   });
 
-  test('fattura da milestone di progetto: aliquota e imposta coerenti', async () => {
+  test('fattura da milestone di progetto: rimossa (410), non scrive nulla', async () => {
+    // Fase 7: le milestone sono diventate fasi e le fatture nascono dagli
+    // incassi (fatture elettroniche). La vecchia rotta scriveva in invoices.
     const c = await crm.customer();
     const [project] = await sql<Array<{ id: string }>>`
       INSERT INTO client_projects (name, customer_id) VALUES (${crm.name('progetto')}, ${c.id}) RETURNING id
     `;
     try {
       const res = await api.post(`/api/client-projects/${project.id}/create-invoice`, { auth: 'admin', body: { amount: 500, milestone_name: 'Acconto' } });
-      assert.equal(res.status, 201, res.text);
-      assert.equal(Number(res.json.invoice.tax_rate), 0);
-      assert.equal(Number(res.json.invoice.tax), 0);
-
-      const ord = await withSettings(ORDINARIO, () =>
-        api.post(`/api/client-projects/${project.id}/create-invoice`, { auth: 'admin', body: { amount: 500, milestone_name: 'Saldo' } }));
-      assert.equal(Number(ord.json.invoice.tax_rate), 22);
-      assert.equal(Number(ord.json.invoice.tax), 110);
+      assert.equal(res.status, 410, res.text);
+      const [{ n }] = await sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM invoices WHERE customer_id = ${c.id}`;
+      assert.equal(n, 0);
     } finally {
       await cleanupInvoices(c.id);
       await sql`DELETE FROM client_projects WHERE id = ${project.id}`;

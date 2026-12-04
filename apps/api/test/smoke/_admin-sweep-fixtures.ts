@@ -167,14 +167,14 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   });
   ids.domain = domain.id;
 
-  // ─── Progetto cliente con task, milestone, deliverable, commenti ───
+  // ─── Progetto cliente con fasi, task, deliverable, commenti ───
   const project = await insert('client_projects', {
     customer_id: customer.id,
     collaborator_id: collaborator.id,
     name: p('progetto'),
     description: 'Sito vetrina',
     project_type: 'website',
-    status: 'in_progress',
+    status: 'active',
     visible_to_client: true,
     budget_amount: 3000,
     hourly_rate: 50,
@@ -183,12 +183,12 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   });
   ids.project = project.id;
 
-  const milestone = await insert('project_milestones', { project_id: project.id, name: p('milestone'), status: 'pending', due_date: '2027-01-15' });
-  ids.milestone = milestone.id;
+  const phase = await insert('project_phases', { project_id: project.id, position: 0, name: p('fase'), status: 'active', due_on: '2027-01-15' });
+  ids.phase = phase.id;
 
   const task = await insert('project_tasks', {
     project_id: project.id,
-    milestone_id: milestone.id,
+    phase_id: phase.id,
     title: p('task'),
     status: 'todo',
     priority: 5,
@@ -209,7 +209,7 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   await insert('deliverable_feedback', { deliverable_id: deliverable.id, feedback_text: p('feedback'), author_type: 'client' });
 
   ids.comment = (await insert('project_comments', { project_id: project.id, task_id: task.id, user_id: TEST_ADMIN.id, content: p('commento'), sender_name: 'Admin' })).id;
-  ids.clientComment = (await insert('project_comments', { project_id: project.id, customer_id: customer.id, content: p('messaggio cliente'), sender_name: 'Cliente' })).id;
+  ids.clientComment = (await insert('project_comments', { project_id: project.id, customer_id: customer.id, content: p('messaggio cliente'), sender_name: 'Cliente', channel: 'client' })).id;
   ids.timelineEvent = (await insert('timeline_events', {
     project_id: project.id,
     customer_id: customer.id,

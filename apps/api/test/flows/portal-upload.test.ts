@@ -86,7 +86,7 @@ describe('upload dal portale', () => {
   test('con progetto: file completato, evento in timeline, notifica con link alla tab del progetto', async () => {
     const c = await portalCustomerWithSession();
     const [project] = await sql<Array<{ id: string }>>`
-      INSERT INTO client_projects ${sql({ customer_id: c.id, name: 'Sito web', visible_to_client: true, status: 'in_progress' })} RETURNING id
+      INSERT INTO client_projects ${sql({ customer_id: c.id, name: 'Sito web', visible_to_client: true, status: 'active' })} RETURNING id
     `;
 
     const { done, dbId } = await uploadViaPortal(c.cookie, PDF, project.id);
@@ -105,7 +105,7 @@ describe('upload dal portale', () => {
     `;
     assert.ok(n, 'notifica in-app creata');
     assert.equal(n.event_key, 'portal.upload');
-    assert.equal(n.action_url, `/progetti/${project.id}?tab=file-cliente`);
+    assert.equal(n.action_url, `/progetti/${project.id}?tab=file`);
     assert.match(n.title, /Upload Srl ha caricato un file/);
     assert.equal(n.channels.in_app, 'ok');
     assert.equal(n.channels.telegram, 'non configurato', 'senza bot si registra il motivo e si ripiega sull’email');
