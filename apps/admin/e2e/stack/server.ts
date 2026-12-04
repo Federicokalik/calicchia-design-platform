@@ -168,6 +168,23 @@ async function main(): Promise<void> {
           await syncAllCollections({ reason: 'manual' });
           return send(res, 200, { ok: true });
         }
+        // Progetto "di prima" (fase 7): passi e passo corrente come li lascia la
+        // migrazione 184 in project_phase_import. L'API non crea queste righe,
+        // servono agli scenari della proposta di fasi.
+        if (req.method === 'POST' && path === '/project-import') {
+          const { project_id: projectId, pipeline_steps: steps, current_step: current } = await readJson(req);
+          if (typeof projectId !== 'string' || !/^[0-9a-f-]{36}$/i.test(projectId)) return send(res, 400, { error: 'project_id (uuid) richiesto' });
+          if (!Array.isArray(steps) || !steps.every((s) => typeof s === 'string')) return send(res, 400, { error: 'pipeline_steps: elenco di nomi' });
+          const step = Number.isInteger(current) ? Number(current) : 0;
+          await sql`
+            INSERT INTO project_phase_import (project_id, pipeline_steps, current_step)
+            VALUES (${projectId}, ${sql.json(steps as string[])}, ${step})
+            ON CONFLICT (project_id) DO UPDATE SET
+              pipeline_steps = EXCLUDED.pipeline_steps, current_step = EXCLUDED.current_step,
+              applied_at = NULL, dismissed_at = NULL
+          `;
+          return send(res, 200, { ok: true });
+        }
         return send(res, 404, { error: 'non trovato' });
       } catch (err) {
         return send(res, 500, { error: (err as Error).message });
