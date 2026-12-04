@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Genera gli screenshot del README in docs/screenshots/.
- * Tutte e sole superfici pubbliche o pagine di login (no PII).
+ * Tutte e sole superfici pubbliche o pagine di login (no PII). Le pagine
+ * interne dell'admin, su dati dimostrativi, le genera apps/admin/e2e/readme/.
  *
  *   node scripts/readme-screenshots.mjs                       # dev locale (default)
  *   SITE_BASE=https://calicchia.design \
@@ -19,7 +20,8 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const outDir = resolve(__dirname, '..', 'docs', 'screenshots');
 mkdirSync(outDir, { recursive: true });
 
-const VIEWPORT = { width: 1440, height: 900 };
+// 2x: gli screenshot si guardano su schermi ad alta densità (come quelli dell'admin).
+const VIEWPORT = { width: 1440, height: 900, deviceScaleFactor: 2 };
 
 const SITE_BASE = (process.env.SITE_BASE ?? 'http://localhost:3000').replace(/\/$/, '');
 const ADMIN_BASE = (process.env.ADMIN_BASE ?? 'http://localhost:5173').replace(/\/$/, '');
@@ -47,6 +49,8 @@ const consentCookieValue = encodeURIComponent(
 
 const browser = await puppeteer.launch({
   headless: 'new',
+  // PUPPETEER_EXECUTABLE_PATH: un Chrome/Chromium già installato (CI, container).
+  ...(process.env.PUPPETEER_EXECUTABLE_PATH ? { executablePath: process.env.PUPPETEER_EXECUTABLE_PATH } : {}),
   defaultViewport: VIEWPORT,
   args: ['--no-sandbox', '--disable-dev-shm-usage'],
 });

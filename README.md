@@ -60,12 +60,32 @@
 
 ### Anteprime
 
-| Sito pubblico | Portale clienti | Admin |
-|---|---|---|
-| ![Home](docs/screenshots/sito-home.png) | ![Portal login](docs/screenshots/portal-login.png) | ![Admin login](docs/screenshots/admin-login.png) |
-| ![Lavori](docs/screenshots/sito-lavori.png) | ![Servizi](docs/screenshots/sito-servizi.png) | ![Contatti](docs/screenshots/sito-contatti.png) |
+**Sito pubblico e accessi** (dal sito live)
 
-> Screenshot reali del sito live, rigenerabili con `SITE_BASE=https://calicchia.design ADMIN_BASE=https://admin.calicchia.design node scripts/readme-screenshots.mjs` (senza variabili punta ai dev server locali su `:3000`/`:5173`).
+| Home | Lavori | Servizi |
+|---|---|---|
+| ![Home](docs/screenshots/sito-home.png) | ![Lavori](docs/screenshots/sito-lavori.png) | ![Servizi](docs/screenshots/sito-servizi.png) |
+
+| Contatti | Area clienti | Admin |
+|---|---|---|
+| ![Contatti](docs/screenshots/sito-contatti.png) | ![Accesso area clienti](docs/screenshots/portal-login.png) | ![Accesso admin](docs/screenshots/admin-login.png) |
+
+**Gestionale** (dati dimostrativi, aziende e persone inventate)
+
+| Dashboard | Pipeline delle trattative | Scheda cliente |
+|---|---|---|
+| ![Dashboard](docs/screenshots/admin-home.png) | ![Pipeline](docs/screenshots/admin-pipeline.png) | ![Scheda cliente 360°](docs/screenshots/admin-cliente.png) |
+
+| Preventivi | Piano dei pagamenti | Preventivo firmato |
+|---|---|---|
+| ![Preventivi](docs/screenshots/admin-preventivi.png) | ![Editor del piano rate](docs/screenshots/admin-piano-rate.png) | ![Firma, rate e copia firmata](docs/screenshots/admin-preventivo-firmato.png) |
+
+| Firma del cliente | Incassi | |
+|---|---|---|
+| ![Pagina di firma con scelta del pagamento](docs/screenshots/admin-firma-cliente.png) | ![Registro degli incassi](docs/screenshots/admin-incassi.png) | |
+
+> Sito e accessi: `SITE_BASE=https://calicchia.design ADMIN_BASE=https://admin.calicchia.design node scripts/readme-screenshots.mjs` (senza variabili punta ai dev server locali su `:3000`/`:5173`).
+> Gestionale: dati dimostrativi creati dai percorsi veri (firma con OTP, rate, incassi) da `apps/admin/e2e/readme/seed.ts` su un database dedicato, scatti con `apps/admin/e2e/readme/shots.ts`: istruzioni in testa ai due file.
 
 ### Setup
 
@@ -219,12 +239,32 @@ AGPL-3.0-or-later — vedi [LICENSE](LICENSE).
 
 ### Previews
 
-| Public site | Client portal | Admin |
-|---|---|---|
-| ![Home](docs/screenshots/sito-home-en.png) | ![Portal login](docs/screenshots/portal-login.png) | ![Admin login](docs/screenshots/admin-login.png) |
-| ![Works](docs/screenshots/sito-lavori.png) | ![Services](docs/screenshots/sito-servizi.png) | ![Contact](docs/screenshots/sito-contatti.png) |
+**Public site and sign-in pages** (from the live site)
 
-> Real screenshots of the live site. Regenerate with `SITE_BASE=https://calicchia.design ADMIN_BASE=https://admin.calicchia.design node scripts/readme-screenshots.mjs` (omit the vars to target the local dev servers on `:3000`/`:5173`).
+| Home | Works | Services |
+|---|---|---|
+| ![Home](docs/screenshots/sito-home-en.png) | ![Works](docs/screenshots/sito-lavori.png) | ![Services](docs/screenshots/sito-servizi.png) |
+
+| Contact | Client portal | Admin |
+|---|---|---|
+| ![Contact](docs/screenshots/sito-contatti.png) | ![Client portal sign-in](docs/screenshots/portal-login.png) | ![Admin sign-in](docs/screenshots/admin-login.png) |
+
+**Back-office** (demo data, fictional companies and people)
+
+| Dashboard | Deal pipeline | Customer 360° |
+|---|---|---|
+| ![Dashboard](docs/screenshots/admin-home.png) | ![Pipeline](docs/screenshots/admin-pipeline.png) | ![Customer 360°](docs/screenshots/admin-cliente.png) |
+
+| Quotes | Payment plan | Signed quote |
+|---|---|---|
+| ![Quotes](docs/screenshots/admin-preventivi.png) | ![Installment plan editor](docs/screenshots/admin-piano-rate.png) | ![Signature, installments and signed copy](docs/screenshots/admin-preventivo-firmato.png) |
+
+| Client signature | Payments ledger | |
+|---|---|---|
+| ![Signing page with payment choice](docs/screenshots/admin-firma-cliente.png) | ![Payments ledger](docs/screenshots/admin-incassi.png) | |
+
+> Site and sign-in pages: `SITE_BASE=https://calicchia.design ADMIN_BASE=https://admin.calicchia.design node scripts/readme-screenshots.mjs` (omit the vars to target the local dev servers on `:3000`/`:5173`).
+> Back-office: demo data created through the real flows (OTP signature, installments, payments) by `apps/admin/e2e/readme/seed.ts` on a dedicated database, captured by `apps/admin/e2e/readme/shots.ts`: see the header of both files.
 
 ### Setup
 
