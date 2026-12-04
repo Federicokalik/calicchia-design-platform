@@ -78,19 +78,32 @@ projectComments.post('/', async (c) => {
   return c.json({ comment }, 201);
 });
 
+// Modifica e cancellazione: solo note interne e commenti ai task, di un
+// progetto fuori dal cestino. Un messaggio del canale client è già arrivato
+// al cliente (anche per email): non si riscrive da qui.
+const editable = (id: string) => sql`
+  id = ${id}
+  AND (channel = 'internal' OR task_id IS NOT NULL)
+  AND project_id IN (SELECT cp.id FROM client_projects cp WHERE cp.deleted_at IS NULL)
+`;
+
 projectComments.put('/:id', async (c) => {
   const id = c.req.param('id');
+  if (!UUID_RE.test(id)) return c.json({ error: 'Commento non trovato' }, 404);
   const { content } = await c.req.json();
   if (typeof content !== 'string' || !content.trim()) return c.json({ error: 'content richiesto' }, 400);
   const [comment] = await sql`
     UPDATE project_comments SET content = ${content.trim()}, updated_at = NOW()
-    WHERE id = ${id} RETURNING *
+    WHERE ${editable(id)} RETURNING *
   `;
-  if (!comment) return c.json({ error: 'Commento non trovato' }, 404);
+  if (!comment) return c.json({ error: 'Commento non trovato o non modificabile' }, 404);
   return c.json({ comment });
 });
 
 projectComments.delete('/:id', async (c) => {
-  await sql`DELETE FROM project_comments WHERE id = ${c.req.param('id')}`;
+  const id = c.req.param('id');
+  if (!UUID_RE.test(id)) return c.json({ error: 'Commento non trovato' }, 404);
+  const [deleted] = await sql`DELETE FROM project_comments WHERE ${editable(id)} RETURNING id`;
+  if (!deleted) return c.json({ error: 'Commento non trovato o non eliminabile' }, 404);
   return c.json({ success: true });
 });

@@ -133,6 +133,11 @@ projectTasks.post('/', async (c) => {
   return c.json({ task }, 201);
 });
 
+/** Task di un progetto fuori dal cestino (le scritture su quelli nel cestino sono 404). */
+const liveTask = (id: string) => sql`
+  id = ${id} AND project_id IN (SELECT cp.id FROM client_projects cp WHERE cp.deleted_at IS NULL)
+`;
+
 projectTasks.put('/:id', async (c) => {
   const id = c.req.param('id');
   const body = pickAllowedFields(await c.req.json(), TASK_WRITABLE_FIELDS, { entity: 'il task' });
@@ -145,8 +150,9 @@ projectTasks.put('/:id', async (c) => {
   }
   const [task] = await sql`
     UPDATE project_tasks SET ${sql({ ...body, updated_at: new Date().toISOString() })}
-    WHERE id = ${id} RETURNING *
+    WHERE ${liveTask(id)} RETURNING *
   `;
+  if (!task) return c.json({ error: 'Task non trovato' }, 404);
   return c.json({ task });
 });
 
@@ -160,7 +166,7 @@ projectTasks.patch('/reorder', async (c) => {
     const update: Record<string, unknown> = { sort_order: t.sort_order };
     if (t.status) update.status = t.status;
     try {
-      await sql`UPDATE project_tasks SET ${sql(update)} WHERE id = ${t.id}`;
+      await sql`UPDATE project_tasks SET ${sql(update)} WHERE ${liveTask(t.id)}`;
     } catch {
       errors.push(t.id);
     }
@@ -179,11 +185,13 @@ projectTasks.patch('/:id/status', async (c) => {
   const update: Record<string, unknown> = { status, updated_at: new Date().toISOString() };
   if (sort_order !== undefined) update.sort_order = sort_order;
 
-  const [task] = await sql`UPDATE project_tasks SET ${sql(update)} WHERE id = ${id} RETURNING *`;
+  const [task] = await sql`UPDATE project_tasks SET ${sql(update)} WHERE ${liveTask(id)} RETURNING *`;
+  if (!task) return c.json({ error: 'Task non trovato' }, 404);
   return c.json({ task });
 });
 
 projectTasks.delete('/:id', async (c) => {
-  await sql`DELETE FROM project_tasks WHERE id = ${c.req.param('id')}`;
+  const [deleted] = await sql`DELETE FROM project_tasks WHERE ${liveTask(c.req.param('id'))} RETURNING id`;
+  if (!deleted) return c.json({ error: 'Task non trovato' }, 404);
   return c.json({ success: true });
 });

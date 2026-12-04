@@ -33,7 +33,9 @@ export interface TrashedProject {
   name: string;
   status: string;
   customer_id: string;
+  /** Come client_projects_view: referente e ragione sociale. */
   customer_name: string | null;
+  customer_company: string | null;
   deleted_at: string;
   purge_on: string;
 }
@@ -65,7 +67,7 @@ export async function restoreProject(projectId: string): Promise<void> {
 
 export async function listTrash(): Promise<TrashedProject[]> {
   const rows = await sql`
-    SELECT cp.id, cp.name, cp.status, cp.customer_id, COALESCE(c.company_name, c.contact_name) AS customer_name,
+    SELECT cp.id, cp.name, cp.status, cp.customer_id, c.contact_name AS customer_name, c.company_name AS customer_company,
            cp.deleted_at, cp.deleted_at + make_interval(days => ${TRASH_DAYS}) AS purge_on
     FROM client_projects cp LEFT JOIN customers c ON c.id = cp.customer_id
     WHERE cp.deleted_at IS NOT NULL
@@ -77,6 +79,7 @@ export async function listTrash(): Promise<TrashedProject[]> {
     status: String(r.status),
     customer_id: String(r.customer_id),
     customer_name: r.customer_name ?? null,
+    customer_company: r.customer_company ?? null,
     deleted_at: new Date(r.deleted_at).toISOString(),
     purge_on: new Date(r.purge_on).toISOString(),
   }));

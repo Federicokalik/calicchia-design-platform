@@ -350,6 +350,20 @@ describe('canali dei messaggi', () => {
     const notes = await api.get(`/api/project-comments?project_id=${id}&channel=internal`, { auth: 'admin' });
     assert.deepEqual(notes.json.comments.map((m: { content: string }) => m.content), ['Nota interna: margine basso']);
 
+    // Un messaggio già arrivato al cliente non si riscrive né si cancella da project-comments.
+    const clientMsgId = admin.json.message.id as string;
+    assert.equal((await api.put(`/api/project-comments/${clientMsgId}`, { auth: 'admin', body: { content: 'riscritto' } })).status, 404);
+    assert.equal((await api.delete(`/api/project-comments/${clientMsgId}`, { auth: 'admin' })).status, 404);
+    const edit = await api.put(`/api/project-comments/${internal.json.comment.id}`, { auth: 'admin', body: { content: 'Nota interna: margine basso (rivisto)' } });
+    assert.equal(edit.status, 200, edit.text);
+
+    // La timeline non accetta più eventi "message", né un cliente diverso da quello del progetto.
+    const legacyMsg = await api.post('/api/portal-admin/timeline-event', { auth: 'admin', body: { project_id: id, customer_id: c.id, type: 'message', title: 'x' } });
+    assert.equal(legacyMsg.status, 400, legacyMsg.text);
+    const other = await customer('Altro Srl');
+    const wrongCustomer = await api.post('/api/portal-admin/timeline-event', { auth: 'admin', body: { project_id: id, customer_id: other.id, type: 'note', title: 'x' } });
+    assert.equal(wrongCustomer.status, 422, wrongCustomer.text);
+
     const dash = await api.get('/api/portal/dashboard', { headers: { cookie } });
     assert.equal(dash.status, 200, dash.text);
     const messages = dash.json.recent_activity.filter((a: { type: string }) => a.type === 'message');
@@ -412,6 +426,8 @@ describe('cestino', () => {
   test('Elimina → cestino: sparisce ovunque, si ripristina', async () => {
     const c = await customer();
     const id = await project(c.id, { status: 'active' });
+    const trashedTask = await task(id);
+    await sql`INSERT INTO timeline_events ${sql({ project_id: id, customer_id: c.id, type: 'note', title: 'evento', actor_type: 'admin' })}`;
 
     const del = await api.delete(`/api/client-projects/${id}`, { auth: 'admin' });
     assert.equal(del.status, 200, del.text);
@@ -427,6 +443,9 @@ describe('cestino', () => {
     const days = (Date.parse(entry.purge_on) - Date.parse(entry.deleted_at)) / 86_400_000;
     assert.equal(Math.round(days), TRASH_DAYS);
     assert.equal((await api.delete(`/api/client-projects/${id}`, { auth: 'admin' })).status, 409, 'già nel cestino');
+    assert.equal((await api.put(`/api/project-tasks/${trashedTask}`, { auth: 'admin', body: { title: 'x' } })).status, 404, 'task di un progetto nel cestino');
+    assert.equal((await api.delete(`/api/project-tasks/${trashedTask}`, { auth: 'admin' })).status, 404);
+    assert.equal((await api.get(`/api/portal-admin/timeline/${id}`, { auth: 'admin' })).json.events.length, 0);
     assert.equal((await api.post(`/api/client-projects/${id}/status`, { auth: 'admin', body: { status: 'review' } })).status, 404);
 
     const [audit] = await sql`

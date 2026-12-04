@@ -162,11 +162,19 @@ portalAdmin.post('/timeline-event', async (c) => {
     fail('project_id, customer_id, type e title richiesti', 400);
   }
 
+  // 'message' non c'è più (fase 7): i messaggi stanno nei commenti, canale client.
   const validTypes = [
     'status_change', 'deliverable_added', 'deliverable_approved', 'deliverable_rejected',
-    'file_uploaded', 'file_requested', 'message', 'invoice_sent', 'invoice_paid', 'note',
+    'file_uploaded', 'file_requested', 'invoice_sent', 'invoice_paid', 'note',
   ];
   if (!validTypes.includes(type)) fail('Tipo evento non valido', 400);
+  if (!/^[a-f0-9-]{36}$/i.test(String(project_id))) fail('project_id non valido', 400);
+
+  const [project] = await sql`
+    SELECT customer_id FROM client_projects WHERE id = ${project_id} AND deleted_at IS NULL
+  ` as Array<{ customer_id: string }>;
+  if (!project) fail('Progetto non trovato', 404);
+  if (String(project.customer_id) !== String(customer_id)) fail('Il cliente non è quello del progetto', 422);
 
   const [event] = await sql`
     INSERT INTO timeline_events (project_id, customer_id, type, title, description, action_required, action_type, action_target_id, actor_type)
@@ -285,8 +293,9 @@ portalAdmin.get('/timeline/:projectId', async (c) => {
   const events = await sql`
     SELECT id, type, title, description, action_required, action_type,
            action_target_id, is_read, actor_type, created_at
-    FROM timeline_events
-    WHERE project_id = ${projectId}
+    FROM timeline_events te
+    WHERE te.project_id = ${projectId}
+      AND EXISTS (SELECT 1 FROM client_projects cp WHERE cp.id = te.project_id AND cp.deleted_at IS NULL)
     ORDER BY created_at DESC
     LIMIT ${limit}
   ` as Array<Record<string, unknown>>;
