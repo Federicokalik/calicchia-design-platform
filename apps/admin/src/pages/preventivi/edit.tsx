@@ -235,6 +235,26 @@ export default function PreventivoEditorPage() {
         const items: any[] = Array.isArray(rawItems) ? rawItems : [];
         const rawMaterials = typeof q.materials_checklist === 'string' ? JSON.parse(q.materials_checklist) : q.materials_checklist;
         loadedMaterialsRef.current = Array.isArray(rawMaterials) ? rawMaterials : [];
+        // Voci senza sezione "offerte" (generatore AI con sole voci, API/MCP,
+        // righe legacy, oppure un template che ha solo la sezione "pagamento"
+        // scritta dal piano strutturato): il salvataggio ricostruisce items
+        // dalle offerte, quindi senza questa sezione azzererebbe voci e totale.
+        // Stessa regola del template PDF (offerte sintetizzate dalle voci).
+        const offerteFromItems = (): Section => ({
+          id: uid(),
+          type: 'offerte',
+          data: {
+            offerte: items.map((i) => ({
+              id: uid(),
+              nome: i.description || '',
+              descrizione: '',
+              prezzo: Number(i.total) || Number(i.quantity) * Number(i.unit_price) || 0,
+              consigliata: false,
+              include: [],
+              esclude: [],
+            })),
+          },
+        });
         if (pt?.custom_html) {
           // Documento su misura: il contenuto è il file importato (l'import non
           // scrive sezioni). Le sezioni di default (pagamento, contratto…)
@@ -242,26 +262,11 @@ export default function PreventivoEditorPage() {
           // pagamenti e vessatorie del documento.
           setSections([]);
         } else if (Array.isArray(pt?.sections) && pt.sections.length) {
-          setSections(pt.sections);
+          const loaded = pt.sections as Section[];
+          setSections(items.length && !loaded.some((s) => s?.type === 'offerte') ? [offerteFromItems(), ...loaded] : loaded);
         } else if (items.length) {
-          // Preventivo senza sezioni (generatore AI con sole voci, API/MCP, righe
-          // legacy): le DEFAULT_SECTIONS hanno un'offerta vuota e il salvataggio
-          // ricostruirebbe items da lì, azzerando voci e totale.
-          setSections([{
-            id: uid(),
-            type: 'offerte',
-            data: {
-              offerte: items.map((i) => ({
-                id: uid(),
-                nome: i.description || '',
-                descrizione: '',
-                prezzo: Number(i.total) || Number(i.quantity) * Number(i.unit_price) || 0,
-                consigliata: false,
-                include: [],
-                esclude: [],
-              })),
-            },
-          }]);
+          // Preventivo senza sezioni: le DEFAULT_SECTIONS hanno un'offerta vuota.
+          setSections([offerteFromItems()]);
         }
         if (pt && typeof pt === 'object') {
           setAmountSummary(typeof pt.riepilogo_importo === 'string' ? pt.riepilogo_importo : '');

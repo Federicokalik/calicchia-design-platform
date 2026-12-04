@@ -169,7 +169,8 @@ export function PaymentModalitaEditor({ modalita, onChange, totalEuro, stamp, di
             {/* Rate */}
             <div className="space-y-1.5 pt-1">
               <div className="flex flex-wrap items-center gap-2">
-                <Label className="text-[10px]">Rate</Label>
+                {/* Non "Rate" da solo: il traduttore del DOM lo prende per l'inglese e lo cambia in "Tariffa". */}
+                <Label className="text-[10px]">Rate di pagamento</Label>
                 {!preview.single_payment && (
                   <span
                     className={cn(

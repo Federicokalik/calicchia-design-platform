@@ -30,7 +30,9 @@ export function PaymentPlanCard({ options, chosenOptionId, signed, editable, onE
         <span className="text-xs text-muted-foreground">
           {options.length === 0
             ? 'nessuna modalità'
-            : options.length === 1 ? '1 modalità' : `${options.length} modalità, il cliente ne sceglie una alla firma`}
+            : options.length === 1
+              ? '1 modalità'
+              : signed ? `${options.length} modalità proposte` : `${options.length} modalità, il cliente ne sceglie una alla firma`}
         </span>
         {editable && onEdit && (
           <button type="button" onClick={onEdit} className="ml-auto text-xs font-medium text-primary hover:underline">
