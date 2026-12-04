@@ -54,6 +54,8 @@ export interface WaConversationUpdatedEvent {
     | 'delete'
     | 'link'
     | 'ai-mode'
+    | 'media-download'
+    | 'media'
     | 'message';
 }
 

@@ -44,6 +44,8 @@ interface ConversationSummary {
   phone: string;
   contact_name: string | null;
   ai_mode: 'off' | 'triage' | 'auto_reply';
+  /** Scarica da solo i media in arrivo (default no: solo su richiesta). */
+  media_download?: boolean;
   customer_id: string | null;
   customer_name: string | null;
   lead_id: string | null;
@@ -582,6 +584,18 @@ export default function WhatsAppInboxPage() {
     },
   });
 
+  const mediaDownloadMutation = useMutation({
+    mutationFn: ({ id, enabled }: { id: string; enabled: boolean }) =>
+      apiFetch(`/api/whatsapp-admin/conversations/${id}/media-download`, {
+        method: 'POST',
+        body: JSON.stringify({ enabled }),
+      }),
+    onSuccess: (_res, { enabled }) => {
+      toast.success(enabled ? 'I media di questa chat si scaricano da soli' : 'Media scaricati solo su richiesta');
+      refetchConvs();
+    },
+  });
+
   const syncMutation = useMutation({
     mutationFn: () => apiFetch('/api/whatsapp-admin/sync', { method: 'POST' }),
     onSuccess: (data: { totalChats: number; createdConvs: number; createdMessages: number; errors: unknown[] }) => {
@@ -881,6 +895,7 @@ export default function WhatsAppInboxPage() {
               onTogglePanel={() => setPanelOpen((v) => !v)}
               onBack={() => navigate('/whatsapp')}
               onAiModeChange={(mode) => aiModeMutation.mutate({ id: selectedConv.id, mode })}
+              onMediaDownloadToggle={() => mediaDownloadMutation.mutate({ id: selectedConv.id, enabled: !selectedConv.media_download })}
               onArchive={() => archiveMutation.mutate({ id: selectedConv.id, archived: !selectedConv.archived })}
               onDelete={() => setConfirmDeleteId(selectedConv.id)}
               onCreateLead={() => setCreateLeadOpen(true)}
@@ -1392,6 +1407,7 @@ interface ThreadHeaderProps {
   onTogglePanel: () => void;
   onBack: () => void;
   onAiModeChange: (mode: string) => void;
+  onMediaDownloadToggle: () => void;
   onArchive: () => void;
   onDelete: () => void;
   onCreateLead: () => void;
@@ -1406,7 +1422,7 @@ interface ThreadHeaderProps {
 }
 
 function ThreadHeader({
-  conv, connected, searchOpen, onToggleSearch, onTogglePanel, onBack, onAiModeChange,
+  conv, connected, searchOpen, onToggleSearch, onTogglePanel, onBack, onAiModeChange, onMediaDownloadToggle,
   onArchive, onDelete, onCreateLead, onLinkCustomer, onPinToggle, onMute,
   onStatusChange, onOpenNoteDialog, onOpenAiInstructionsDialog, onOpenTagsDialog,
   typingState,
@@ -1525,6 +1541,11 @@ function ThreadHeader({
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="w-56">
+            <DropdownMenuItem onClick={onMediaDownloadToggle}>
+              {conv.media_download ? <Check className="h-3.5 w-3.5 mr-2" /> : <span className="mr-2 inline-block w-3.5" />}
+              Scarica automaticamente i media
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
             <DropdownMenuLabel>Stato</DropdownMenuLabel>
             <DropdownMenuItem onClick={() => onStatusChange('open')}>
               {conv.status === 'open' && <Check className="h-3.5 w-3.5 mr-2" />} <CircleDot className="h-3.5 w-3.5 mr-2 text-blue-500" /> Aperta
@@ -1899,8 +1920,38 @@ function MediaContent({ m }: { m: WaMessage }) {
       </a>
     );
   }
+  // Media non scaricato: le chat non vengono lette da sole (migrazione 183),
+  // il singolo media si scarica solo se lo chiedi.
+  if (['image', 'video', 'audio', 'document', 'sticker'].includes(m.type) && !m.media_url && m.direction === 'inbound' && m.external_id) {
+    return <MediaRequest m={m} />;
+  }
   // Unknown / unsupported type — placeholder.
   return <p className="italic opacity-70">[{m.type}]{m.body ? ` ${m.body}` : ''}</p>;
+}
+
+const MEDIA_LABEL: Record<string, string> = {
+  image: 'Foto', video: 'Video', audio: 'Vocale', document: 'Documento', sticker: 'Sticker',
+};
+
+function MediaRequest({ m }: { m: WaMessage }) {
+  const queryClient = useQueryClient();
+  const download = useMutation({
+    mutationFn: () => apiFetch(`/api/whatsapp-admin/messages/${m.id}/media`, { method: 'POST' }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['wa-messages', m.conversation_id] }),
+    onError: (err: Error) => toast.error(err.message || 'Download non riuscito'),
+  });
+  return (
+    <div className="space-y-1">
+      <div className="flex items-center gap-2 rounded-md bg-black/5 dark:bg-white/5 px-2 py-1.5">
+        <FileText className="h-4 w-4 shrink-0 opacity-60" />
+        <span className="text-xs opacity-80">{MEDIA_LABEL[m.type] ?? 'Media'} non scaricato</span>
+        <Button size="sm" variant="outline" className="ml-auto h-6 px-2 text-[11px]" disabled={download.isPending} onClick={() => download.mutate()}>
+          {download.isPending ? 'Scarico…' : 'Scarica'}
+        </Button>
+      </div>
+      {m.body && <MessageText text={m.body} />}
+    </div>
+  );
 }
 
 // ---------- dialogs: create lead / link customer ----------

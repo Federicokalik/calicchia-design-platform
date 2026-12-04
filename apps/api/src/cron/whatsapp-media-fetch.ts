@@ -2,9 +2,11 @@
  * Cron — scarica media dei messaggi WhatsApp inbound.
  *
  * Quando un webhook GOWA arriva per un messaggio non-text, salviamo subito la
- * riga in whatsapp_messages con meta.media_pending = true. Questo job poi
- * scarica il binario via GOWA /message/<id>/download e lo salva nello store
- * privato (SEC-10); l'admin lo vede via URL firmata /api/files/whatsapp/<name>.
+ * riga in whatsapp_messages. Questo job scarica il binario via GOWA
+ * /message/<id>/download e lo salva nello store privato (SEC-10) SOLO per le
+ * conversazioni con media_download = true (scelta esplicita, migrazione 183):
+ * le altre chat non vengono mai lette; il singolo media si chiede dall'admin
+ * (POST /api/whatsapp-admin/messages/:id/media).
  *
  * Strategia: max 20 per giro, ogni 30s. Fallimenti loggati, riproveremo nel
  * prossimo tick.
@@ -28,14 +30,16 @@ interface PendingRow {
 
 export async function runWhatsAppMediaFetch(): Promise<void> {
   const rows = await sql`
-    SELECT id, external_id, type, meta
-    FROM whatsapp_messages
-    WHERE media_path IS NULL
-      AND external_id IS NOT NULL
-      AND type IN ('image','document','audio','video','sticker')
-      AND COALESCE((meta->>'media_failed_attempts')::int, 0) < ${MAX_ATTEMPTS}
-      AND created_at > now() - interval '7 days'
-    ORDER BY created_at DESC
+    SELECT m.id, m.external_id, m.type, m.meta
+    FROM whatsapp_messages m
+    JOIN whatsapp_conversations c ON c.id = m.conversation_id AND c.media_download
+    WHERE m.media_path IS NULL
+      AND m.external_id IS NOT NULL
+      AND m.direction = 'inbound'
+      AND m.type IN ('image','document','audio','video','sticker')
+      AND COALESCE((m.meta->>'media_failed_attempts')::int, 0) < ${MAX_ATTEMPTS}
+      AND m.created_at > now() - interval '7 days'
+    ORDER BY m.created_at DESC
     LIMIT ${BATCH_SIZE}
   ` as PendingRow[];
 
