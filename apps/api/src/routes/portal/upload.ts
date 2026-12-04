@@ -129,11 +129,14 @@ uploadRoutes.post('/init', portalClientAuth, async (c) => {
     fail('Tipo file non supportato', 400);
   }
 
-  // Verify project belongs to customer (if provided)
+  // Verify project belongs to customer (if provided). Più largo della
+  // visibilità del portale: un link "richiesta materiali" può puntare a un
+  // progetto in bozza o in pausa. Mai però a uno nel cestino o annullato.
   if (projectId) {
     const [project] = await sql`
-      SELECT id FROM client_projects
-      WHERE id = ${projectId} AND customer_id = ${customerId} AND visible_to_client = true
+      SELECT cp.id FROM client_projects cp
+      WHERE cp.id = ${projectId} AND cp.customer_id = ${customerId}
+        AND cp.visible_to_client = true AND cp.deleted_at IS NULL AND cp.status <> 'cancelled'
       LIMIT 1
     ` as Array<{ id: string }>;
     if (!project) fail('Progetto non trovato', 404);

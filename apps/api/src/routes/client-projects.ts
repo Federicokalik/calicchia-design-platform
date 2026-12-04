@@ -1,9 +1,78 @@
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { sql } from '../db';
 import { pickAllowedFields } from '../lib/http/allowed-fields';
-import { defaultTaxRate } from '../lib/tax/default-rate';
+import type { Tx } from '../lib/money/ledger';
+import {
+  ProjectStatusError,
+  allowedTransitions,
+  changeProjectStatus,
+  isProjectStatus,
+  suggestTransition,
+  type ProjectStatus,
+} from '../lib/projects/status';
+import {
+  PhaseError,
+  applyPhaseProposal,
+  applyProposalSchema,
+  buildPhaseProposal,
+  createPhase,
+  deletePhase,
+  dismissPhaseProposal,
+  listPhases,
+  phaseInputSchema,
+  phasePatchSchema,
+  reorderPhases,
+  updatePhase,
+} from '../lib/projects/phases';
+import { TrashError, listTrash, purgeProject, restoreProject, trashProject } from '../lib/projects/trash';
 
 export const clientProjects = new Hono();
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function projectError(c: Context, err: unknown) {
+  if (err instanceof ProjectStatusError || err instanceof PhaseError || err instanceof TrashError) {
+    return c.json({ error: err.message }, err.status);
+  }
+  const e = err as { code?: string };
+  if (e?.code === '22P02') return c.json({ error: 'Id non valido' }, 400);
+  throw err;
+}
+
+function zodError(c: Context, err: { issues: Array<{ message: string; path: PropertyKey[] }> }) {
+  const issue = err.issues[0];
+  const where = issue?.path?.length ? ` (${issue.path.join('.')})` : '';
+  return c.json({ error: `${issue?.message ?? 'Dati non validi'}${where}` }, 400);
+}
+
+/** Dettaglio "vivo" del progetto: vista + transizioni ammesse + proposta del sistema. */
+async function projectState(id: string): Promise<Record<string, unknown> | null> {
+  const [row] = await sql`SELECT * FROM client_projects_view WHERE id = ${id}`;
+  if (!row) return null;
+  const status = String(row.status);
+  const [flags] = await sql`
+    SELECT EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id}) AS has_quote,
+           EXISTS (
+             SELECT 1 FROM project_phase_import i
+             WHERE i.project_id = ${id} AND i.applied_at IS NULL AND i.dismissed_at IS NULL
+               AND NOT EXISTS (SELECT 1 FROM project_phases ph WHERE ph.project_id = ${id})
+           ) AS has_phase_proposal
+  `;
+  return {
+    ...(row as Record<string, unknown>),
+    has_quote: Boolean(flags?.has_quote),
+    has_phase_proposal: Boolean(flags?.has_phase_proposal),
+    allowed_transitions: isProjectStatus(status) ? allowedTransitions(status) : [],
+    status_suggestion: await suggestTransition(id),
+  };
+}
+
+/** Progetto fuori dal cestino (404 altrimenti). */
+async function liveProject(id: string): Promise<{ id: string; customer_id: string; status: string } | null> {
+  if (!UUID_RE.test(id)) return null;
+  const [row] = await sql`SELECT id, customer_id, status FROM client_projects WHERE id = ${id} AND deleted_at IS NULL`;
+  return (row as { id: string; customer_id: string; status: string }) ?? null;
+}
 
 /** Data `YYYY-MM-DD` esistente nel calendario (2026-02-30 no): un valore non valido non filtra. */
 function validDay(value: string | undefined): value is string {
@@ -175,12 +244,16 @@ clientProjects.get('/', async (c) => {
   const count = projects[0]?._total_count ? parseInt(projects[0]._total_count as string) : 0;
   const cleaned = projects.map((p) => ({ ...p, _total_count: undefined }));
 
+  const by = (status: string) => allProjects.filter((p) => p.status === status).length;
   const stats = {
     total: allProjects.length,
-    in_progress: allProjects.filter((p) => p.status === 'in_progress').length,
-    // Attivi: contratto firmato e lavoro non chiuso (approvato, in corso, in revisione).
-    active: allProjects.filter((p) => ['approved', 'in_progress', 'review'].includes(String(p.status))).length,
-    completed: allProjects.filter((p) => p.status === 'completed').length,
+    // Attivi: in corso o in revisione (lo stesso conteggio di KPI e card).
+    active: by('active') + by('review'),
+    draft: by('draft'),
+    review: by('review'),
+    on_hold: by('on_hold'),
+    completed: by('completed'),
+    cancelled: by('cancelled'),
     overdue: allProjects.filter((p) => p.is_overdue).length,
   };
 
@@ -193,7 +266,7 @@ clientProjects.get('/:id/profitability', async (c) => {
   const projectRows = await sql`
     SELECT id, budget_amount, hourly_rate, currency
     FROM client_projects
-    WHERE id = ${id}
+    WHERE id = ${id} AND deleted_at IS NULL
   `;
   const project = projectRows[0];
   if (!project) return c.json({ error: 'Project not found' }, 404);
@@ -259,81 +332,14 @@ clientProjects.get('/:id/profitability', async (c) => {
   });
 });
 
-clientProjects.post('/:id/create-invoice', async (c) => {
-  const id = c.req.param('id');
-  const body = await c.req.json().catch(() => ({}));
-
-  if (
-    typeof body.amount !== 'number' ||
-    body.amount <= 0 ||
-    typeof body.milestone_name !== 'string' ||
-    !body.milestone_name.trim()
-  ) {
-    return c.json({ error: 'amount e milestone_name richiesti' }, 400);
-  }
-
-  const dueInDays =
-    Number.isInteger(body.due_in_days) && body.due_in_days >= 0 ? body.due_in_days : 30;
-
-  const result = await sql.begin(async (txSql: any) => {
-    const [project] = await txSql`SELECT * FROM client_projects WHERE id = ${id}`;
-    if (!project) return { __error: 'Progetto non trovato', __status: 404 };
-
-    if (!project.customer_id) {
-      return { __error: 'Progetto senza cliente', __status: 422 };
-    }
-
-    // Aliquota dal regime (lib/tax/default-rate.ts): prima l'imposta era 0 ma
-    // tax_rate restava al DEFAULT 22 della colonna, dati che si contraddicevano.
-    const taxRate = await defaultTaxRate();
-    const subtotal = body.amount;
-    const tax = Math.round(body.amount * taxRate) / 100;
-    const total = subtotal + tax;
-    const lineItems = [
-      {
-        description: body.milestone_name.trim(),
-        quantity: 1,
-        unit_price: body.amount,
-        amount: body.amount,
-      },
-    ];
-
-    const [invoice] = await txSql`
-      INSERT INTO invoices (
-        customer_id, project_id, subtotal, tax, tax_rate, total, amount_due,
-        currency, status, issue_date, due_date, line_items, notes
-      )
-      VALUES (
-        ${project.customer_id},
-        ${project.id},
-        ${subtotal},
-        ${tax},
-        ${taxRate},
-        ${total},
-        ${total},
-        COALESCE(${project.currency}, 'EUR'),
-        'draft',
-        CURRENT_DATE,
-        CURRENT_DATE + (${dueInDays}::int || ' days')::interval,
-        ${lineItems},
-        ${body.notes ?? null}
-      )
-      RETURNING *
-    `;
-
-    return { invoice };
-  });
-
-  if (result.__error) {
-    if (result.__status === 422) return c.json({ error: result.__error }, 422);
-    return c.json({ error: result.__error }, 404);
-  }
-  return c.json(result, 201);
-});
+// POST /:id/create-invoice (fattura "milestone" nella vecchia tabella invoices)
+// è sparita con le milestone: le fatture nascono dagli incassi (F4).
+clientProjects.post('/:id/create-invoice', (c) =>
+  c.json({ error: 'Rimossa: le fatture nascono dagli incassi (Fatture elettroniche)' }, 410));
 
 clientProjects.get('/:id/previews', async (c) => {
   const id = c.req.param('id');
-  const [project] = await sql`SELECT id FROM client_projects WHERE id = ${id} LIMIT 1`;
+  const project = await liveProject(id);
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const previews = await sql<ProjectPreviewRow[]>`
@@ -347,7 +353,7 @@ clientProjects.get('/:id/previews', async (c) => {
 
 clientProjects.post('/:id/previews', async (c) => {
   const id = c.req.param('id');
-  const [project] = await sql`SELECT id FROM client_projects WHERE id = ${id} LIMIT 1`;
+  const project = await liveProject(id);
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const body = await c.req.json().catch(() => ({})) as Record<string, unknown>;
@@ -393,38 +399,266 @@ clientProjects.delete('/:id/previews/:previewId', async (c) => {
   return c.json({ success: true });
 });
 
-clientProjects.get('/:id', async (c) => {
+// ─── Cestino ─────────────────────────────────────────────────────────
+// Registrato prima di /:id ("trash" non è un id).
+
+clientProjects.get('/trash', async (c) => c.json({ projects: await listTrash() }));
+
+clientProjects.post('/:id/restore', async (c) => {
+  try {
+    await restoreProject(c.req.param('id'));
+  } catch (err) {
+    return projectError(c, err);
+  }
+  return c.json({ project: await projectState(c.req.param('id')) });
+});
+
+// Eliminazione definitiva: solo dal cestino. Incassi, crediti, fatture,
+// spese e preventivi restano (scollegati dal progetto).
+clientProjects.delete('/:id/purge', async (c) => {
+  try {
+    return c.json({ purged: await purgeProject(c.req.param('id')) });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+// ─── Stato ───────────────────────────────────────────────────────────
+
+clientProjects.post('/:id/status', async (c) => {
   const id = c.req.param('id');
+  const body = await c.req.json().catch(() => ({})) as { status?: unknown };
+  if (!isProjectStatus(body.status)) return c.json({ error: 'Stato non valido' }, 400);
+  const to: ProjectStatus = body.status;
+  try {
+    const change = await sql.begin((tx) => changeProjectStatus(tx, id, to));
+    return c.json({ change, project: await projectState(id) });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
 
-  const projectRows = await sql`SELECT * FROM client_projects_view WHERE id = ${id}`;
-  if (!projectRows.length) return c.json({ error: 'Progetto non trovato' }, 404);
+// ─── Fasi ────────────────────────────────────────────────────────────
 
-  const [tasks, milestones, hasQuoteRows] = await Promise.all([
+clientProjects.get('/:id/phases', async (c) => {
+  const id = c.req.param('id');
+  if (!(await liveProject(id))) return c.json({ error: 'Progetto non trovato' }, 404);
+  return c.json({ phases: await listPhases(id) });
+});
+
+clientProjects.post('/:id/phases', async (c) => {
+  const parsed = phaseInputSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return zodError(c, parsed.error);
+  try {
+    const phase = await sql.begin((tx) => createPhase(tx, c.req.param('id'), parsed.data));
+    return c.json({ phase, phases: await listPhases(c.req.param('id')) }, 201);
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+// Nuovo ordine: tutte e sole le fasi del progetto.
+clientProjects.put('/:id/phases/order', async (c) => {
+  const body = await c.req.json().catch(() => ({})) as { ids?: unknown };
+  if (!Array.isArray(body.ids) || !body.ids.every((v) => typeof v === 'string' && UUID_RE.test(v))) {
+    return c.json({ error: 'ids: elenco degli id delle fasi nel nuovo ordine' }, 400);
+  }
+  try {
+    const phases = await sql.begin((tx) => reorderPhases(tx, c.req.param('id'), body.ids as string[]));
+    return c.json({ phases });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+// Proposta di fasi per i progetti di prima (passi e prefissi "M1:" dei task).
+clientProjects.get('/:id/phases/proposal', async (c) => {
+  const id = c.req.param('id');
+  if (!(await liveProject(id))) return c.json({ error: 'Progetto non trovato' }, 404);
+  return c.json({ proposal: await buildPhaseProposal(id) });
+});
+
+clientProjects.post('/:id/phases/proposal/apply', async (c) => {
+  const parsed = applyProposalSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return zodError(c, parsed.error);
+  try {
+    const phases = await sql.begin((tx) => applyPhaseProposal(tx, c.req.param('id'), parsed.data));
+    return c.json({ phases });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+clientProjects.post('/:id/phases/proposal/dismiss', async (c) => {
+  const id = c.req.param('id');
+  if (!(await liveProject(id))) return c.json({ error: 'Progetto non trovato' }, 404);
+  await dismissPhaseProposal(id);
+  return c.json({ success: true });
+});
+
+clientProjects.patch('/:id/phases/:phaseId', async (c) => {
+  const parsed = phasePatchSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) return zodError(c, parsed.error);
+  if (!Object.keys(parsed.data).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
+  if (!UUID_RE.test(c.req.param('phaseId'))) return c.json({ error: 'Fase non trovata' }, 404);
+  try {
+    const phases = await sql.begin((tx) => updatePhase(tx, c.req.param('id'), c.req.param('phaseId'), parsed.data));
+    return c.json({ phases });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+// I task della fase restano, senza fase.
+clientProjects.delete('/:id/phases/:phaseId', async (c) => {
+  if (!UUID_RE.test(c.req.param('phaseId'))) return c.json({ error: 'Fase non trovata' }, 404);
+  try {
+    const phases = await sql.begin((tx) => deletePhase(tx, c.req.param('id'), c.req.param('phaseId')));
+    return c.json({ phases });
+  } catch (err) {
+    return projectError(c, err);
+  }
+});
+
+// ─── File: una vista unica ───────────────────────────────────────────
+// Caricamenti del cliente, consegne (versione corrente), anteprime e report,
+// più i file dello stesso cliente non ancora associati a un progetto
+// (si associano con PATCH /api/portal-admin/uploads/:id).
+
+clientProjects.get('/:id/files', async (c) => {
+  const id = c.req.param('id');
+  const project = await liveProject(id);
+  if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
+
+  const [uploads, deliverables, previews, reports, unlinked] = await Promise.all([
     sql`
-      SELECT t.*,
-        p.email AS assignee_email,
-        m.name AS milestone_name
-      FROM project_tasks t
-      LEFT JOIN profiles p ON p.id = t.assigned_to
-      LEFT JOIN project_milestones m ON m.id = t.milestone_id
-      WHERE t.project_id = ${id}
-      ORDER BY t.sort_order ASC, t.created_at ASC
+      SELECT id, original_name, content_type, size, status, uploaded_at
+      FROM client_uploads
+      WHERE project_id = ${id} AND status = 'completed'
+      ORDER BY uploaded_at DESC
     `,
-    sql`SELECT * FROM project_milestones WHERE project_id = ${id} ORDER BY sort_order ASC, created_at ASC`,
     sql`
-      SELECT EXISTS (SELECT 1 FROM quotes WHERE project_id = ${id}) AS has_quote
+      SELECT d.id, d.title, d.status, d.quote_id, d.created_at,
+             v.id AS version_id, v.version_number, v.file_url, v.file_name, v.file_size, v.mime_type, v.preview_url,
+             v.created_at AS version_created_at,
+             (SELECT count(*)::int FROM deliverable_versions dv WHERE dv.deliverable_id = d.id) AS versions
+      FROM project_deliverables d
+      LEFT JOIN LATERAL (
+        SELECT * FROM deliverable_versions dv
+        WHERE dv.deliverable_id = d.id
+        ORDER BY dv.is_current DESC, dv.version_number DESC
+        LIMIT 1
+      ) v ON true
+      WHERE d.project_id = ${id}
+      ORDER BY d.created_at DESC
+    `,
+    sql`
+      SELECT id, title, url, provider, status, visible_to_client, created_at
+      FROM project_previews WHERE project_id = ${id}
+      ORDER BY sort_order ASC, created_at ASC
+    `,
+    sql`
+      SELECT id, title, month, year, pdf_url, published_at
+      FROM portal_reports WHERE project_id = ${id}
+      ORDER BY year DESC, month DESC
+    `,
+    sql`
+      SELECT id, original_name, content_type, size, status, uploaded_at
+      FROM client_uploads
+      WHERE customer_id = ${project.customer_id} AND project_id IS NULL AND status = 'completed'
+      ORDER BY uploaded_at DESC
+      LIMIT 200
     `,
   ]);
 
-  const has_quote = Boolean((hasQuoteRows[0] as { has_quote?: boolean })?.has_quote);
-  const project = { ...(projectRows[0] as Record<string, unknown>), has_quote };
+  return c.json({ uploads, deliverables, previews, reports, unlinked_uploads: unlinked });
+});
 
-  return c.json({ project, tasks, milestones });
+// ─── Soldi del progetto ──────────────────────────────────────────────
+// Crediti (residuo dal registro), incassi, fatture elettroniche, spese,
+// preventivi. La redditività per ore resta su /:id/profitability.
+
+clientProjects.get('/:id/money', async (c) => {
+  const id = c.req.param('id');
+  const project = await liveProject(id);
+  if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
+
+  const [receivables, payments, invoices, expenses, quotes, [project_row]] = await Promise.all([
+    sql`
+      SELECT r.id, r.description, r.amount_cents, r.due_on::text AS due_on, r.kind, r.quote_id, r.proforma_id,
+             b.allocated_cents, b.outstanding_cents, b.status
+      FROM receivables r JOIN receivable_balances b ON b.receivable_id = r.id
+      WHERE r.project_id = ${id} AND r.cancelled_at IS NULL
+      ORDER BY r.due_on NULLS LAST, r.created_at
+    `,
+    sql`
+      SELECT id, amount_cents, refunded_cents, (amount_cents - COALESCE(refunded_cents, 0)) AS net_cents,
+             received_on::text AS received_on, method, source, description
+      FROM payments
+      WHERE project_id = ${id} AND voided_at IS NULL
+      ORDER BY received_on DESC, created_at DESC
+    `,
+    sql`
+      SELECT id, document_type, status, number, issue_date::text AS issue_date, total_cents, sdi_state
+      FROM e_invoices WHERE project_id = ${id}
+      ORDER BY issue_date DESC NULLS FIRST, created_at DESC
+    `,
+    sql`
+      SELECT id, occurred_on::text AS occurred_on, vendor, amount, category, description
+      FROM expenses WHERE project_id = ${id}
+      ORDER BY occurred_on DESC
+    `,
+    sql`
+      SELECT id, title, status, total, signed_at, created_at
+      FROM quotes WHERE project_id = ${id}
+      ORDER BY created_at DESC
+    `,
+    sql`SELECT budget_amount, currency FROM client_projects WHERE id = ${id}`,
+  ]);
+
+  const sum = (rows: readonly Record<string, unknown>[], key: string) => rows.reduce((t, r) => t + Number(r[key] ?? 0), 0);
+  const open = receivables.filter((r) => ['open', 'partial', 'overdue'].includes(String(r.status)));
+  const summary = {
+    budget_cents: project_row?.budget_amount != null ? Math.round(Number(project_row.budget_amount) * 100) : null,
+    currency: project_row?.currency ?? 'EUR',
+    collected_cents: sum(payments, 'net_cents'),
+    outstanding_cents: sum(open, 'outstanding_cents'),
+    overdue_cents: sum(receivables.filter((r) => r.status === 'overdue'), 'outstanding_cents'),
+    invoiced_cents: sum(invoices.filter((i) => i.document_type !== 'TD04' && i.status !== 'draft'), 'total_cents'),
+    expenses_cents: Math.round(sum(expenses, 'amount') * 100),
+  };
+
+  return c.json({ summary, receivables, payments, invoices, expenses, quotes });
+});
+
+clientProjects.get('/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!UUID_RE.test(id)) return c.json({ error: 'Progetto non trovato' }, 404);
+
+  const project = await projectState(id);
+  if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
+
+  const [tasks, phases] = await Promise.all([
+    sql`
+      SELECT t.*,
+        p.email AS assignee_email,
+        ph.name AS phase_name
+      FROM project_tasks t
+      LEFT JOIN profiles p ON p.id = t.assigned_to
+      LEFT JOIN project_phases ph ON ph.id = t.phase_id
+      WHERE t.project_id = ${id}
+      ORDER BY ph.position ASC NULLS LAST, t.sort_order ASC, t.created_at ASC
+    `,
+    listPhases(id),
+  ]);
+
+  return c.json({ project, tasks, phases });
 });
 
 /**
  * Colonne di client_projects scrivibili dall'admin. Fuori: id, timestamp,
- * deleted_at, progress_percentage e actual_hours (calcolati dai trigger).
+ * deleted_at (cestino), progress_percentage e actual_hours (trigger).
+ * Lo stato passa da changeProjectStatus (solo transizioni ammesse).
  */
 const PROJECT_WRITABLE_FIELDS = [
   'customer_id', 'name', 'description', 'project_type', 'project_category', 'status', 'priority',
@@ -433,8 +667,10 @@ const PROJECT_WRITABLE_FIELDS = [
   'staging_url', 'production_url', 'repo_url', 'figma_url',
   'visible_to_client', 'client_notes', 'internal_notes', 'tags', 'metadata',
   'collaborator_id', 'referred_by', 'assigned_to', 'subscription_id',
-  'pipeline_steps', 'current_step',
 ] as const;
+
+/** Stati ammessi alla creazione: un progetto nasce in bozza o già avviato. */
+const CREATE_STATUSES: readonly ProjectStatus[] = ['draft', 'active'];
 
 clientProjects.post('/', async (c) => {
   const body = pickAllowedFields(await c.req.json(), PROJECT_WRITABLE_FIELDS, { entity: 'il progetto' });
@@ -442,24 +678,52 @@ clientProjects.post('/', async (c) => {
   if (!body.name || !body.customer_id) {
     return c.json({ error: 'Nome e cliente richiesti' }, 400);
   }
+  if (body.status !== undefined && !(isProjectStatus(body.status) && CREATE_STATUSES.includes(body.status))) {
+    return c.json({ error: 'Un progetto nasce in bozza o in corso' }, 400);
+  }
+  const status = (body.status as ProjectStatus | undefined) ?? 'draft';
 
-  const [project] = await sql`INSERT INTO client_projects ${sql(body)} RETURNING *`;
-  return c.json({ project }, 201);
+  const [project] = await sql`
+    INSERT INTO client_projects ${sql({
+      ...body,
+      status,
+      status_changed_at: new Date().toISOString(),
+      ...(status === 'active' && !body.start_date ? { start_date: new Date().toISOString().slice(0, 10) } : {}),
+    })}
+    RETURNING id
+  `;
+  return c.json({ project: await projectState(String(project.id)) }, 201);
 });
 
 clientProjects.put('/:id', async (c) => {
   const id = c.req.param('id');
-  const body = pickAllowedFields(await c.req.json(), PROJECT_WRITABLE_FIELDS, { entity: 'il progetto' });
-  if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
+  const { status, ...fields } = pickAllowedFields(await c.req.json(), PROJECT_WRITABLE_FIELDS, { entity: 'il progetto' });
+  if (!Object.keys(fields).length && status === undefined) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
+  if (status !== undefined && !isProjectStatus(status)) return c.json({ error: 'Stato non valido' }, 400);
+  if (!(await liveProject(id))) return c.json({ error: 'Progetto non trovato' }, 404);
 
-  const [project] = await sql`
-    UPDATE client_projects SET ${sql({ ...body, updated_at: new Date().toISOString() })}
-    WHERE id = ${id} RETURNING *
-  `;
-  return c.json({ project });
+  try {
+    await sql.begin(async (tx: Tx) => {
+      if (Object.keys(fields).length) {
+        await tx`
+          UPDATE client_projects SET ${sql({ ...fields, updated_at: new Date().toISOString() })}
+          WHERE id = ${id} AND deleted_at IS NULL
+        `;
+      }
+      if (status !== undefined) await changeProjectStatus(tx, id, status as ProjectStatus);
+    });
+  } catch (err) {
+    return projectError(c, err);
+  }
+  return c.json({ project: await projectState(id) });
 });
 
+// "Elimina" → cestino (ripristinabile per 30 giorni, poi definitivo).
 clientProjects.delete('/:id', async (c) => {
-  await sql`UPDATE client_projects SET status = 'cancelled' WHERE id = ${c.req.param('id')}`;
-  return c.json({ success: true });
+  try {
+    const trashed = await trashProject(c.req.param('id'));
+    return c.json({ success: true, ...trashed });
+  } catch (err) {
+    return projectError(c, err);
+  }
 });

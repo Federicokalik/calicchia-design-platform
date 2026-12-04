@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { sql } from '../../db';
 import { fail } from '../../lib/responses';
 import { portalClientAuth, type PortalEnv } from './auth';
+import { visibleProjects } from './project-access';
 import { logger } from '../../lib/logger';
 
 const log = logger.child({ scope: 'portal-deliverables' });
@@ -21,6 +22,7 @@ deliverableRoutes.post('/deliverables/:id/approve', portalClientAuth, async (c) 
     JOIN client_projects cp ON cp.id = pd.project_id
     WHERE pd.id = ${deliverableId}
       AND cp.customer_id = ${customerId}
+      AND ${visibleProjects(c)}
       AND pd.status = 'client_review'
     LIMIT 1
   ` as Array<Record<string, unknown>>;
@@ -86,6 +88,7 @@ deliverableRoutes.post('/deliverables/:id/reject', portalClientAuth, async (c) =
     JOIN client_projects cp ON cp.id = pd.project_id
     WHERE pd.id = ${deliverableId}
       AND cp.customer_id = ${customerId}
+      AND ${visibleProjects(c)}
       AND pd.status = 'client_review'
     LIMIT 1
   ` as Array<Record<string, unknown>>;

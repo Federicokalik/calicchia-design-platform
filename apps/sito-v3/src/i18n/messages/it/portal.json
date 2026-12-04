@@ -119,7 +119,8 @@
       }
     },
     "activity": {
-      "title": "Attività recente"
+      "title": "Attività recente",
+      "messageFrom": "Messaggio da {name}"
     }
   },
   "projects": {
@@ -139,27 +140,35 @@
         "description": "Quando avvieremo un nuovo lavoro insieme, lo troverai qui."
       }
     },
+    "status": {
+      "draft": "Bozza",
+      "active": "In corso",
+      "review": "In revisione",
+      "completed": "Concluso",
+      "on_hold": "In pausa",
+      "cancelled": "Annullato"
+    },
     "detail": {
       "metaLabels": {
         "type": "Tipo",
         "start": "Inizio",
         "due": "Consegna prevista",
-        "currentStep": "Step corrente"
+        "currentPhase": "Fase corrente"
       },
       "metaFallbacks": {
         "type": "Progetto",
-        "step": "Da definire"
+        "phase": "Da definire",
+        "allPhasesDone": "Tutte concluse"
       },
       "stats": {
         "label": "Snapshot",
         "progress": "Progresso",
-        "milestones": "Milestone",
+        "phases": "Fasi",
         "deliverables": "Deliverable",
         "daysToTarget": "Giorni al target"
       },
       "sections": {
-        "pipeline": "Pipeline",
-        "milestones": "Milestone",
+        "phases": "Fasi del progetto",
         "preview": "Anteprima sito",
         "deliverables": "Deliverable",
         "messages": "Messaggi"
@@ -171,11 +180,18 @@
         "loading": "Caricamento...",
         "blockedHint": "Se l'anteprima resta vuota, il sito potrebbe bloccare l'apertura in iframe. Aprila in una nuova scheda."
       },
-      "milestonesEmpty": {
+      "phasesEmpty": {
         "eyebrow": "Roadmap",
-        "title": "Milestone non ancora pubblicate.",
-        "description": "Appariranno qui quando la roadmap del progetto sarà visibile nel portale."
+        "title": "Fasi non ancora pubblicate.",
+        "description": "Appariranno qui quando le fasi del progetto saranno visibili nel portale."
       },
+      "phaseStatus": {
+        "pending": "Da iniziare",
+        "active": "In corso",
+        "completed": "Conclusa"
+      },
+      "phaseTasks": "{done} di {total} attività completate",
+      "phaseDue": "Entro il {date}",
       "openStaging": "Apri staging →",
       "daysNotDefined": "N/D",
       "uploadFiles": "Carica file per questo progetto"

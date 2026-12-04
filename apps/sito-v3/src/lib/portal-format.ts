@@ -71,6 +71,16 @@ export function formatPortalStatus(status: string | null | undefined, t: PortalT
   return translated;
 }
 
+/** Stati del progetto (fase 7): "active" è "In corso", non "Attivo" come un abbonamento. */
+export const PORTAL_PROJECT_STATUSES = ['draft', 'active', 'review', 'completed', 'on_hold', 'cancelled'] as const;
+
+export function formatProjectStatus(status: string | null | undefined, t: PortalT): string {
+  if (status && (PORTAL_PROJECT_STATUSES as readonly string[]).includes(status)) {
+    return t(`projects.status.${status}`);
+  }
+  return formatPortalStatus(status, t);
+}
+
 /**
  * Throw-redirect al login del portale.
  *

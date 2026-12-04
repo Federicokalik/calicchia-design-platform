@@ -21,6 +21,7 @@ reportsRoutes.get('/', portalClientAuth, async (c) => {
       LEFT JOIN client_projects cp ON cp.id = pr.project_id
       WHERE pr.customer_id = ${customerId}
         AND pr.published_at IS NOT NULL
+        AND (pr.project_id IS NULL OR cp.deleted_at IS NULL)
       ORDER BY pr.year DESC, pr.month DESC
     `) as Array<Record<string, unknown>>;
 
@@ -54,6 +55,7 @@ reportsRoutes.get('/:id', portalClientAuth, async (c) => {
     WHERE pr.id = ${reportId}
       AND pr.customer_id = ${customerId}
       AND pr.published_at IS NOT NULL
+      AND (pr.project_id IS NULL OR cp.deleted_at IS NULL)
     LIMIT 1
   `) as Array<Record<string, unknown>>;
 

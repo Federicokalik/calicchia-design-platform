@@ -18,6 +18,7 @@
 import { captureException } from '../lib/bugsink';
 import { runDomainAlerts } from './domain-alerts';
 import { runQuoteExpiry } from './quote-expiry';
+import { purgeExpiredProjects } from '../lib/projects/trash';
 import { runDailyDigest } from './daily-digest';
 import { runBrainAnalysis } from './brain-analysis';
 import { runWorkflowScheduler } from './workflow-scheduler';
@@ -170,6 +171,15 @@ const jobs: CronJob[] = [
     schedule: dailyAt(0),
     run: runQuoteExpiry,
     catchUp: { mode: 'if-no-success', note: 'Idempotente: segna scaduti i preventivi oltre la validità.' },
+  },
+  {
+    // Cestino dei progetti: definitivi dopo 30 giorni (task, fasi, messaggi,
+    // file su S4). Incassi, crediti e fatture restano, scollegati.
+    name: 'project-trash',
+    label: 'Cestino progetti',
+    schedule: dailyAt(3),
+    run: async () => { await purgeExpiredProjects(); },
+    catchUp: { mode: 'if-no-success', note: 'Idempotente: elimina i progetti nel cestino da oltre 30 giorni.' },
   },
   {
     name: 'daily-digest',

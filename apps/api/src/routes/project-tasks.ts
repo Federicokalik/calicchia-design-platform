@@ -45,12 +45,12 @@ projectTasks.get('/', async (c) => {
       p.name AS project_name,
       COALESCE(c.contact_name, c.company_name) AS customer_name,
       pr.email AS assignee_email,
-      m.name AS milestone_name
+      ph.name AS phase_name
     FROM project_tasks t
-    JOIN client_projects p ON p.id = t.project_id
+    JOIN client_projects p ON p.id = t.project_id AND p.deleted_at IS NULL
     LEFT JOIN customers c ON c.id = p.customer_id
     LEFT JOIN profiles pr ON pr.id = t.assigned_to
-    LEFT JOIN project_milestones m ON m.id = t.milestone_id
+    LEFT JOIN project_phases ph ON ph.id = t.phase_id
     WHERE 1=1 ${statusFilter} ${projectFilter} ${customerFilter} ${assignedFilter} ${searchFilter} ${dueFilter} ${dueFromFilter} ${dueToFilter}
     ${orderBy}
     LIMIT ${limit} OFFSET ${offset}
@@ -64,19 +64,23 @@ projectTasks.get('/', async (c) => {
 
 projectTasks.get('/by-project/:projectId', async (c) => {
   const projectId = c.req.param('projectId');
-  const milestoneId = c.req.query('milestone_id');
+  const phaseId = c.req.query('phase_id');
 
-  const milestoneFilter = milestoneId ? sql`AND t.milestone_id = ${milestoneId}` : sql``;
+  // phase_id=none: i task senza fase.
+  const phaseFilter = phaseId === 'none'
+    ? sql`AND t.phase_id IS NULL`
+    : phaseId ? sql`AND t.phase_id = ${phaseId}` : sql``;
 
   const tasks = await sql`
     SELECT t.*,
       pr.email AS assignee_email,
-      m.name AS milestone_name
+      ph.name AS phase_name
     FROM project_tasks t
+    JOIN client_projects p ON p.id = t.project_id AND p.deleted_at IS NULL
     LEFT JOIN profiles pr ON pr.id = t.assigned_to
-    LEFT JOIN project_milestones m ON m.id = t.milestone_id
-    WHERE t.project_id = ${projectId} ${milestoneFilter}
-    ORDER BY t.sort_order ASC, t.created_at ASC
+    LEFT JOIN project_phases ph ON ph.id = t.phase_id
+    WHERE t.project_id = ${projectId} ${phaseFilter}
+    ORDER BY ph.position ASC NULLS LAST, t.sort_order ASC, t.created_at ASC
   `;
 
   const grouped: Record<string, Record<string, unknown>[]> = { todo: [], in_progress: [], review: [], done: [], blocked: [] };
@@ -91,9 +95,22 @@ projectTasks.get('/by-project/:projectId', async (c) => {
 /** Colonne di project_tasks scrivibili dall'admin (source e timestamp restano al server). */
 const TASK_WRITABLE_FIELDS = [
   'title', 'description', 'status', 'priority', 'due_date', 'estimated_hours', 'actual_hours',
-  'milestone_id', 'parent_task_id', 'assigned_to', 'checklist', 'tags', 'visible_to_client',
+  'phase_id', 'parent_task_id', 'assigned_to', 'checklist', 'tags', 'visible_to_client',
   'sort_order', 'completed_at', 'request_category',
 ] as const;
+
+/**
+ * La fase (se data) deve essere dello stesso progetto del task, e il progetto
+ * non nel cestino. Restituisce un messaggio d'errore o null.
+ */
+async function checkTaskTarget(projectId: string, phaseId: unknown): Promise<string | null> {
+  const [project] = await sql`SELECT id FROM client_projects WHERE id = ${projectId} AND deleted_at IS NULL`;
+  if (!project) return 'Progetto non trovato';
+  if (phaseId === undefined || phaseId === null) return null;
+  if (typeof phaseId !== 'string' || !/^[0-9a-f-]{36}$/i.test(phaseId)) return 'Fase non valida';
+  const [phase] = await sql`SELECT 1 FROM project_phases WHERE id = ${phaseId} AND project_id = ${projectId}`;
+  return phase ? null : 'La fase non è di questo progetto';
+}
 
 projectTasks.post('/', async (c) => {
   const body = pickAllowedFields(await c.req.json(), [...TASK_WRITABLE_FIELDS, 'project_id'], { entity: 'il task' });
@@ -101,6 +118,8 @@ projectTasks.post('/', async (c) => {
   if (!body.title || !body.project_id) {
     return c.json({ error: 'Titolo e progetto richiesti' }, 400);
   }
+  const targetError = await checkTaskTarget(String(body.project_id), body.phase_id);
+  if (targetError) return c.json({ error: targetError }, targetError === 'Progetto non trovato' ? 404 : 400);
 
   const [maxRow] = await sql`
     SELECT COALESCE(MAX(sort_order), -1) AS max_order
@@ -118,6 +137,12 @@ projectTasks.put('/:id', async (c) => {
   const id = c.req.param('id');
   const body = pickAllowedFields(await c.req.json(), TASK_WRITABLE_FIELDS, { entity: 'il task' });
   if (!Object.keys(body).length) return c.json({ error: 'Nessun campo da aggiornare' }, 400);
+  if (body.phase_id !== undefined) {
+    const [current] = await sql`SELECT project_id FROM project_tasks WHERE id = ${id}`;
+    if (!current) return c.json({ error: 'Task non trovato' }, 404);
+    const targetError = await checkTaskTarget(String(current.project_id), body.phase_id);
+    if (targetError) return c.json({ error: targetError }, 400);
+  }
   const [task] = await sql`
     UPDATE project_tasks SET ${sql({ ...body, updated_at: new Date().toISOString() })}
     WHERE id = ${id} RETURNING *

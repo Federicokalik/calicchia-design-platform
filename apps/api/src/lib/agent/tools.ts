@@ -16,6 +16,8 @@ import { fromZonedTime } from 'date-fns-tz';
 import { z, type ZodTypeAny } from 'zod';
 import { sql, jsonb } from '../../db';
 import { ensureProjectForQuoteNow } from '../quotes/project';
+import { ProjectStatusError, changeProjectStatus, isProjectStatus, type ProjectStatus } from '../projects/status';
+import type { Tx } from '../money/ledger';
 import { logger } from '../logger';
 import { billingEmailsSchema, billingRecipients } from '../customer-recipients';
 import { mergePatch } from '../json-merge-patch';
@@ -376,7 +378,7 @@ export const tools: ToolDefinition[] = [
     parameters: {
       type: 'object',
       properties: {
-        status: { type: 'string', description: 'Filtra: draft, in_progress, review, completed, on_hold' },
+        status: { type: 'string', description: 'Filtra: draft (bozza), active (in corso), review (in revisione), completed, on_hold (in pausa), cancelled' },
         limit: { type: 'number' },
       },
     },
@@ -823,14 +825,14 @@ export const tools: ToolDefinition[] = [
         description: { type: 'string' },
         project_type: { type: 'string', enum: ['website', 'landing_page', 'ecommerce', 'maintenance', 'website_template', 'consulting', 'other'] },
         project_category: { type: 'string', enum: ['grafica', 'web', 'ecommerce', 'webapp', 'marketing', 'consulenza'] },
-        status: { type: 'string', enum: ['draft', 'proposal', 'approved', 'in_progress', 'review', 'completed', 'on_hold', 'cancelled'] },
+        status: { type: 'string', enum: ['draft', 'active'], description: 'draft (bozza, default: il cliente non lo vede) o active (in corso)' },
         budget_amount: { type: 'number', description: 'Budget in euro' },
         estimated_hours: { type: 'number' },
         start_date: { type: 'string', description: 'YYYY-MM-DD' },
         target_end_date: { type: 'string', description: 'YYYY-MM-DD' },
-        pipeline_steps: {
+        phases: {
           type: 'array', items: { type: 'string' },
-          description: 'Fasi del progetto visibili nel portale cliente (es. ["Brief", "Design", "Sviluppo", "Revisione", "Consegna"])',
+          description: 'Fasi del progetto, visibili nel portale cliente (es. ["Brief", "Design", "Sviluppo", "Revisione", "Consegna"])',
         },
       },
       required: ['name'],
@@ -844,26 +846,37 @@ export const tools: ToolDefinition[] = [
       }
       if (!customerId) return JSON.stringify({ error: 'customer_id o customer_email richiesto' });
 
-      const [row] = await sql`
-        INSERT INTO client_projects (
-          customer_id, name, description, project_type, project_category, status,
-          budget_amount, estimated_hours, start_date, target_end_date, pipeline_steps
-        ) VALUES (
-          ${customerId},
-          ${args.name as string},
-          ${(args.description as string) || null},
-          ${(args.project_type as string) || 'other'}::project_type,
-          ${(args.project_category as string) || null},
-          ${(args.status as string) || 'draft'}::project_status,
-          ${(args.budget_amount as number) || null},
-          ${(args.estimated_hours as number) || null},
-          ${(args.start_date as string) || null},
-          ${(args.target_end_date as string) || null},
-          ${jsonb((args.pipeline_steps as string[]) || [])}::jsonb
-        )
-        RETURNING id, name, status, customer_id
-      `;
-      return JSON.stringify({ created: row });
+      const status = args.status === 'active' ? 'active' : 'draft';
+      const phases = (Array.isArray(args.phases) ? args.phases : [])
+        .map((p) => String(p ?? '').trim()).filter(Boolean).slice(0, 30);
+      const row = await sql.begin(async (tx: Tx) => {
+        const [project] = await tx`
+          INSERT INTO client_projects (
+            customer_id, name, description, project_type, project_category, status, status_changed_at,
+            budget_amount, estimated_hours, start_date, target_end_date
+          ) VALUES (
+            ${customerId},
+            ${args.name as string},
+            ${(args.description as string) || null},
+            ${(args.project_type as string) || 'other'}::project_type,
+            ${(args.project_category as string) || null},
+            ${status}, now(),
+            ${(args.budget_amount as number) || null},
+            ${(args.estimated_hours as number) || null},
+            ${(args.start_date as string) || (status === 'active' ? new Date().toISOString().slice(0, 10) : null)},
+            ${(args.target_end_date as string) || null}
+          )
+          RETURNING id, name, status, customer_id
+        `;
+        for (const [i, name] of phases.entries()) {
+          await tx`
+            INSERT INTO project_phases (project_id, position, name, status)
+            VALUES (${project.id}, ${i}, ${name}, ${status === 'active' && i === 0 ? 'active' : 'pending'})
+          `;
+        }
+        return project;
+      });
+      return JSON.stringify({ created: { ...row, phases: phases.length } });
     },
   },
   {
@@ -1770,7 +1783,7 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
   },
   {
     name: 'update_project',
-    description: 'Aggiorna un progetto cliente (status, titolo, date, budget, descrizione). RICHIEDE CONFERMA. Passa project_id oppure project_name per risolvere.',
+    description: 'Aggiorna un progetto cliente (stato, titolo, date, budget, descrizione). Lo stato cambia solo lungo i passaggi ammessi (bozza→in corso→in revisione→concluso, pausa, annullato). RICHIEDE CONFERMA. Passa project_id oppure project_name per risolvere.',
     requiresConfirmation: true,
     parameters: {
       type: 'object',
@@ -1779,7 +1792,7 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
         project_name: { type: 'string', description: 'Alternativa: nome progetto' },
         name: { type: 'string' },
         description: { type: 'string' },
-        status: { type: 'string', enum: ['draft', 'proposal', 'approved', 'in_progress', 'review', 'completed', 'on_hold', 'cancelled'] },
+        status: { type: 'string', enum: ['draft', 'active', 'review', 'completed', 'on_hold', 'cancelled'] },
         priority: { type: 'number', description: '1 (urgente) - 5 (bassa)' },
         start_date: { type: 'string', description: 'YYYY-MM-DD' },
         target_end_date: { type: 'string', description: 'YYYY-MM-DD' },
@@ -1799,18 +1812,29 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
       const updates: Record<string, unknown> = {};
       if (args.name !== undefined) updates.name = args.name;
       if (args.description !== undefined) updates.description = args.description;
-      if (args.status !== undefined) updates.status = args.status;
+      if (args.status !== undefined && !isProjectStatus(args.status)) return JSON.stringify({ error: 'Stato non valido' });
       if (args.priority !== undefined) updates.priority = args.priority;
       if (args.start_date !== undefined) updates.start_date = args.start_date;
       if (args.target_end_date !== undefined) updates.target_end_date = args.target_end_date;
       if (args.budget_amount !== undefined) updates.budget_amount = args.budget_amount;
       if (args.estimated_hours !== undefined) updates.estimated_hours = args.estimated_hours;
+      if (!Object.keys(updates).length && args.status === undefined) return JSON.stringify({ error: 'Nessun campo da aggiornare' });
       updates.updated_at = new Date().toISOString();
-      if (Object.keys(updates).length === 1) return JSON.stringify({ error: 'Nessun campo da aggiornare' });
 
-      const [row] = await sql`UPDATE client_projects SET ${sql(updates)} WHERE id = ${projectId} AND deleted_at IS NULL RETURNING id, name, status`;
-      if (!row) return JSON.stringify({ error: 'Aggiornamento fallito' });
-      return JSON.stringify({ updated: row });
+      try {
+        const row = await sql.begin(async (tx: Tx) => {
+          const [updated] = await tx`UPDATE client_projects SET ${sql(updates)} WHERE id = ${projectId} AND deleted_at IS NULL RETURNING id`;
+          if (!updated) return null;
+          if (args.status !== undefined) await changeProjectStatus(tx, projectId!, args.status as ProjectStatus);
+          const [fresh] = await tx`SELECT id, name, status FROM client_projects WHERE id = ${projectId}`;
+          return fresh;
+        });
+        if (!row) return JSON.stringify({ error: 'Progetto non trovato' });
+        return JSON.stringify({ updated: row });
+      } catch (err) {
+        if (err instanceof ProjectStatusError) return JSON.stringify({ error: err.message });
+        throw err;
+      }
     },
   },
   {
@@ -2653,12 +2677,12 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
   // === LAVORI ESTERNI + LEDGER INCASSI/SPESE NON TRACCIATI ===
   {
     name: 'create_external_project',
-    description: 'Crea un lavoro esterno (senza preventivo), già in stato "in_progress". Per progetti off-platform, referral o pagamenti diretti. Passa customer_id oppure customer_email, oppure ometti entrambi per progetti senza cliente in CRM.',
+    description: 'Crea un lavoro esterno (senza preventivo), già in corso (stato active). Per progetti off-platform, referral o pagamenti diretti. Serve il cliente: customer_id oppure customer_email (se non è in CRM, crealo prima con create_customer).',
     requiresConfirmation: true,
     parameters: {
       type: 'object',
       properties: {
-        customer_id: { type: 'string', description: 'UUID cliente (opzionale)' },
+        customer_id: { type: 'string', description: 'UUID cliente' },
         customer_email: { type: 'string', description: 'Alternativa: email cliente da cui risalire all\'id' },
         name: { type: 'string', description: 'Nome del progetto' },
         description: { type: 'string' },
@@ -2679,18 +2703,20 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
         const [c] = await sql`SELECT id FROM customers WHERE email = ${(args.customer_email as string).toLowerCase().trim()} AND deleted_at IS NULL LIMIT 1`;
         if (c) customerId = c.id as string;
       }
+      // client_projects.customer_id è obbligatorio: senza cliente l'insert falliva.
+      if (!customerId) return JSON.stringify({ error: 'Cliente non trovato: crealo prima con create_customer e passa customer_id' });
       const [row] = await sql`
         INSERT INTO client_projects (
-          customer_id, name, description, project_type, status,
+          customer_id, name, description, project_type, status, status_changed_at,
           budget_amount, start_date, target_end_date
         ) VALUES (
-          ${customerId || null},
+          ${customerId},
           ${args.name as string},
           ${(args.description as string) || null},
           ${(args.project_type as string) || 'other'}::project_type,
-          'in_progress'::project_status,
+          'active', now(),
           ${(args.budget_amount as number) || null},
-          ${(args.start_date as string) || null},
+          ${(args.start_date as string) || new Date().toISOString().slice(0, 10)},
           ${(args.target_end_date as string) || null}
         )
         RETURNING id, name, status, customer_id

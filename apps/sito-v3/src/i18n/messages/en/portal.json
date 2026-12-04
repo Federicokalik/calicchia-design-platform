@@ -119,7 +119,8 @@
       }
     },
     "activity": {
-      "title": "Recent activity"
+      "title": "Recent activity",
+      "messageFrom": "Message from {name}"
     }
   },
   "projects": {
@@ -139,27 +140,35 @@
         "description": "When we start new work together, you'll find it here."
       }
     },
+    "status": {
+      "draft": "Draft",
+      "active": "In progress",
+      "review": "In review",
+      "completed": "Completed",
+      "on_hold": "On hold",
+      "cancelled": "Cancelled"
+    },
     "detail": {
       "metaLabels": {
         "type": "Type",
         "start": "Start",
         "due": "Expected delivery",
-        "currentStep": "Current step"
+        "currentPhase": "Current phase"
       },
       "metaFallbacks": {
         "type": "Project",
-        "step": "To be defined"
+        "phase": "To be defined",
+        "allPhasesDone": "All completed"
       },
       "stats": {
         "label": "Snapshot",
         "progress": "Progress",
-        "milestones": "Milestones",
+        "phases": "Phases",
         "deliverables": "Deliverables",
         "daysToTarget": "Days to target"
       },
       "sections": {
-        "pipeline": "Pipeline",
-        "milestones": "Milestones",
+        "phases": "Project phases",
         "preview": "Website preview",
         "deliverables": "Deliverables",
         "messages": "Messages"
@@ -171,11 +180,18 @@
         "loading": "Loading...",
         "blockedHint": "If the preview stays blank, the site may block iframe embedding. Open it in a new tab."
       },
-      "milestonesEmpty": {
+      "phasesEmpty": {
         "eyebrow": "Roadmap",
-        "title": "Milestones not yet published.",
-        "description": "They'll appear here once the project roadmap is visible in the portal."
+        "title": "Phases not yet published.",
+        "description": "They'll appear here once the project phases are visible in the portal."
       },
+      "phaseStatus": {
+        "pending": "Not started",
+        "active": "In progress",
+        "completed": "Completed"
+      },
+      "phaseTasks": "{done} of {total} tasks completed",
+      "phaseDue": "Due {date}",
       "openStaging": "Open staging →",
       "daysNotDefined": "N/A",
       "uploadFiles": "Upload files for this project"

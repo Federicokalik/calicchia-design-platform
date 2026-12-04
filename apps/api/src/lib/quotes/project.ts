@@ -47,16 +47,17 @@ function phasesFromTemplate(template: Record<string, unknown>): string[] {
  * bloccata, project_id già valorizzato → restituisce quello) e da qualunque
  * strada arrivi — firma, conversione manuale, materiali completi, tool MCP.
  *
- * Stato 'approved' (contratto firmato, lavori non iniziati), budget = totale
- * del preventivo, fasi dalle tempistiche del preventivo (project_milestones,
- * che F7 trasforma in fasi). Le rate del preventivo già create senza
- * progetto vengono agganciate.
+ * Stato: 'active' se il preventivo è firmato (il cliente lo vede subito nel
+ * portale), altrimenti 'draft' (conversione manuale, materiali completi:
+ * il sistema proporrà l'avvio alla firma). Budget = totale del preventivo,
+ * fasi dalle tempistiche del preventivo (la prima attiva se il progetto
+ * parte). Le rate del preventivo già create senza progetto vengono agganciate.
  *
  * null: preventivo senza cliente, o auto_create_project spento (senza force).
  */
 export async function ensureProjectForQuote(tx: Tx, quoteId: string, opts: EnsureProjectOptions = {}): Promise<QuoteProject | null> {
   const [quote] = await tx`
-    SELECT q.id, q.title, q.description, q.total, q.currency, q.customer_id, q.project_id,
+    SELECT q.id, q.title, q.description, q.total, q.currency, q.customer_id, q.project_id, q.status,
            q.auto_create_project, q.project_template, cp.name AS project_name
     FROM quotes q LEFT JOIN client_projects cp ON cp.id = q.project_id
     WHERE q.id = ${quoteId}
@@ -75,10 +76,12 @@ export async function ensureProjectForQuote(tx: Tx, quoteId: string, opts: Ensur
   const requestedType = String(opts.projectType ?? template.type ?? 'website');
   const projectType = PROJECT_TYPES.has(requestedType) ? requestedType : 'website';
 
+  const active = quote.status === 'signed';
   const [project] = await tx`
-    INSERT INTO client_projects (customer_id, name, description, project_type, status, priority, budget_amount, currency)
+    INSERT INTO client_projects (customer_id, name, description, project_type, status, status_changed_at, start_date, priority, budget_amount, currency)
     VALUES (
-      ${quote.customer_id}, ${name}, ${quote.description ?? null}, ${projectType}, 'approved', 5,
+      ${quote.customer_id}, ${name}, ${quote.description ?? null}, ${projectType}, ${active ? 'active' : 'draft'}, now(),
+      ${active ? sql`(now() AT TIME ZONE 'Europe/Rome')::date` : null}, 5,
       ${quote.total ?? null}, ${quote.currency || 'EUR'}
     )
     RETURNING id, name
@@ -87,8 +90,8 @@ export async function ensureProjectForQuote(tx: Tx, quoteId: string, opts: Ensur
   const phases = phasesFromTemplate(template);
   for (const [i, phase] of phases.entries()) {
     await tx`
-      INSERT INTO project_milestones (project_id, name, status, sort_order, visible_to_client)
-      VALUES (${project.id}, ${phase}, 'pending', ${i}, true)
+      INSERT INTO project_phases (project_id, position, name, status, visible_to_client)
+      VALUES (${project.id}, ${i}, ${phase}, ${active && i === 0 ? 'active' : 'pending'}, true)
     `;
   }
 

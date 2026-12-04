@@ -92,14 +92,17 @@ export interface PortalDashboard {
   recent_activity: PortalTimelineEvent[];
 }
 
-export interface PortalMilestone {
+/** Fase del progetto visibile al cliente (fase 7: sostituisce passi e milestone). */
+export interface PortalPhase {
   id: string;
+  position: number;
   name: string;
-  description: string | null;
-  status: string;
-  due_date: string | null;
+  status: 'pending' | 'active' | 'completed';
+  starts_on: string | null;
+  due_on: string | null;
   completed_at: string | null;
-  sort_order: number | null;
+  total_tasks: number;
+  done_tasks: number;
 }
 
 export interface PortalDeliverableVersion {
@@ -152,8 +155,10 @@ export interface PortalProject {
   project_type: string | null;
   staging_url: string | null;
   production_url?: string | null;
-  pipeline_steps: string[] | null;
-  current_step: string | null;
+  /** Elenco: fasi visibili (totali e concluse) e nome della fase corrente. */
+  total_phases?: number | null;
+  completed_phases?: number | null;
+  current_phase?: string | null;
   start_date: string | null;
   target_end_date: string | null;
   actual_end_date?: string | null;
@@ -161,7 +166,7 @@ export interface PortalProject {
   contact_name: string | null;
   pending_deliverables?: number;
   unread_messages?: number;
-  milestones?: PortalMilestone[];
+  phases?: PortalPhase[];
   deliverables?: PortalDeliverable[];
   previews?: PortalProjectPreview[];
 }
@@ -338,7 +343,6 @@ export interface PortalMessage {
   content: string;
   sender_name: string;
   sender_type: 'client' | 'admin' | 'collaborator';
-  is_internal?: boolean;
   attachments?: unknown;
   created_at: string;
   updated_at?: string | null;
@@ -426,14 +430,14 @@ export async function getProjects(): Promise<PortalProject[]> {
 export async function getProject(id: string): Promise<PortalProject | null> {
   const data = await authedFetchNullable<{
     project: PortalProject;
-    milestones: PortalMilestone[];
+    phases: PortalPhase[];
     deliverables: PortalDeliverable[];
     previews?: PortalProjectPreview[];
   }>(`/projects/${encodeURIComponent(id)}`);
   if (!data) return null;
   return {
     ...data.project,
-    milestones: data.milestones,
+    phases: data.phases ?? [],
     deliverables: data.deliverables,
     previews: data.previews ?? [],
   };

@@ -7,7 +7,7 @@ import { PortalTopbar } from '@/components/portal/PortalTopbar';
 import { PortalCard } from '@/components/portal/PortalCard';
 import { PortalStatBlock } from '@/components/portal/PortalStatBlock';
 import { PortalTimeline } from '@/components/portal/PortalTimeline';
-import { PipelineSteps } from '@/components/portal/PipelineSteps';
+import { ProjectPhases } from '@/components/portal/ProjectPhases';
 import { MessageThread } from '@/components/portal/MessageThread';
 import { DeliverableReview } from '@/components/portal/DeliverableReview';
 import { SitePreviewFrame } from '@/components/portal/SitePreviewFrame';
@@ -26,7 +26,7 @@ import {
 } from '@/lib/portal-api';
 import {
   formatPortalDate,
-  formatPortalStatus,
+  formatProjectStatus,
   getPortalCustomerLabel,
 } from '@/lib/portal-format';
 import type { Locale } from '@/lib/i18n';
@@ -55,11 +55,14 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
 
     if (!project) notFound();
 
-    const milestones = project.milestones ?? [];
+    const phases = project.phases ?? [];
     const deliverables = project.deliverables ?? [];
     const previews = project.previews ?? [];
-    const pipelineSteps = Array.isArray(project.pipeline_steps) ? project.pipeline_steps : [];
-    const completedMilestones = milestones.filter((milestone) => milestone.status === 'completed').length;
+    const completedPhases = phases.filter((phase) => phase.status === 'completed').length;
+    const currentPhase =
+      phases.find((phase) => phase.status === 'active') ??
+      phases.find((phase) => phase.status === 'pending') ??
+      null;
 
     return (
       <PortalShell userLabel={getPortalCustomerLabel(customer, t)} role={customer.role}>
@@ -73,7 +76,7 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
 
         <div className="flex flex-col gap-10 max-w-[1280px]">
           <header className="flex flex-col gap-3">
-            <PortalLabel>{formatPortalStatus(project.status, t)}</PortalLabel>
+            <PortalLabel>{formatProjectStatus(project.status, t)}</PortalLabel>
             <PortalDisplay>{project.name}</PortalDisplay>
             {customer.role === 'client' && (
               <Link
@@ -93,7 +96,13 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
                 [t('projects.detail.metaLabels.type'), project.project_type ?? t('projects.detail.metaFallbacks.type')],
                 [t('projects.detail.metaLabels.start'), formatPortalDate(project.start_date, locale)],
                 [t('projects.detail.metaLabels.due'), formatPortalDate(project.target_end_date, locale)],
-                [t('projects.detail.metaLabels.currentStep'), project.current_step ?? t('projects.detail.metaFallbacks.step')],
+                [
+                  t('projects.detail.metaLabels.currentPhase'),
+                  currentPhase?.name ??
+                    (phases.length > 0 && completedPhases === phases.length
+                      ? t('projects.detail.metaFallbacks.allPhasesDone')
+                      : t('projects.detail.metaFallbacks.phase')),
+                ],
               ].map(([label, value]) => (
                 <div key={label} className="flex flex-col gap-1">
                   <PortalLabel as="dt">{label}</PortalLabel>
@@ -108,8 +117,8 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
             stats={[
               { label: t('projects.detail.stats.progress'), value: `${project.progress_percentage ?? 0}%` },
               {
-                label: t('projects.detail.stats.milestones'),
-                value: `${completedMilestones}/${milestones.length}`,
+                label: t('projects.detail.stats.phases'),
+                value: `${completedPhases}/${phases.length}`,
               },
               { label: t('projects.detail.stats.deliverables'), value: deliverables.length },
               {
@@ -119,34 +128,27 @@ export default async function ProgettoDetailPage({ params }: PageProps) {
             ]}
           />
 
-          {pipelineSteps.length > 0 && (
-            <section className="flex flex-col gap-5">
-              <PortalH1>{t('projects.detail.sections.pipeline')}</PortalH1>
-              <PipelineSteps steps={pipelineSteps} currentStep={project.current_step} />
-            </section>
-          )}
-
           <section className="flex flex-col gap-5">
-            <PortalH1>{t('projects.detail.sections.milestones')}</PortalH1>
-            {milestones.length === 0 ? (
+            <PortalH1>{t('projects.detail.sections.phases')}</PortalH1>
+            {phases.length === 0 ? (
               <PortalCard
-                eyebrow={t('projects.detail.milestonesEmpty.eyebrow')}
-                title={t('projects.detail.milestonesEmpty.title')}
-                description={t('projects.detail.milestonesEmpty.description')}
+                eyebrow={t('projects.detail.phasesEmpty.eyebrow')}
+                title={t('projects.detail.phasesEmpty.title')}
+                description={t('projects.detail.phasesEmpty.description')}
               />
             ) : (
-              <PortalTimeline
-                items={milestones.map((milestone) => ({
-                  date: formatPortalDate(milestone.due_date, locale, { day: '2-digit', month: 'short' }),
-                  title: milestone.name,
-                  description: milestone.description,
-                  status:
-                    milestone.status === 'completed'
-                      ? 'done'
-                      : milestone.status === 'overdue'
-                        ? 'urgent'
-                        : 'default',
-                }))}
+              <ProjectPhases
+                phases={phases}
+                formatDate={(value) => formatPortalDate(value, locale, { day: '2-digit', month: 'short' })}
+                labels={{
+                  status: {
+                    pending: t('projects.detail.phaseStatus.pending'),
+                    active: t('projects.detail.phaseStatus.active'),
+                    completed: t('projects.detail.phaseStatus.completed'),
+                  },
+                  tasks: (done, total) => t('projects.detail.phaseTasks', { done, total }),
+                  due: (date) => t('projects.detail.phaseDue', { date }),
+                }}
               />
             )}
           </section>

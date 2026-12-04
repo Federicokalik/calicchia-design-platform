@@ -29,6 +29,7 @@ campaignRoutes.get('/campaigns', portalClientAuth, async (c) => {
     FROM marketing_campaigns mc
     LEFT JOIN client_projects cp ON cp.id = mc.project_id
     WHERE COALESCE(mc.customer_id, cp.customer_id) = ${customerId}
+      AND (mc.project_id IS NULL OR cp.deleted_at IS NULL)
     ORDER BY mc.created_at DESC
   ` as Array<Record<string, unknown>>;
 
@@ -47,6 +48,7 @@ campaignRoutes.get('/campaigns/:id', portalClientAuth, async (c) => {
     LEFT JOIN client_projects cp ON cp.id = mc.project_id
     WHERE mc.id = ${id}
       AND COALESCE(mc.customer_id, cp.customer_id) = ${customerId}
+      AND (mc.project_id IS NULL OR cp.deleted_at IS NULL)
     LIMIT 1
   ` as Array<Record<string, unknown>>;
 
@@ -83,6 +85,7 @@ async function loadOwnedAsset(assetId: string, customerId: string) {
     WHERE ca.id = ${assetId}
       AND ca.status = 'review'
       AND COALESCE(mc.customer_id, cp.customer_id) = ${customerId}
+      AND (mc.project_id IS NULL OR cp.deleted_at IS NULL)
     LIMIT 1
   ` as Array<Record<string, unknown>>;
   return row || null;

@@ -11,7 +11,7 @@ export async function runBrainAnalysis() {
   if (stale?.c > 0) lines.push(`📋 ${stale.c} lead fermi 5+gg`);
 
   // 2. Projects at risk
-  const [risky] = await sql`SELECT COUNT(*)::int AS c FROM client_projects WHERE status = 'in_progress' AND target_end_date < NOW() + INTERVAL '7 days' AND progress_percentage < 80`;
+  const [risky] = await sql`SELECT COUNT(*)::int AS c FROM client_projects WHERE status IN ('active', 'review') AND deleted_at IS NULL AND target_end_date < NOW() + INTERVAL '7 days' AND progress_percentage < 80`;
   if (risky?.c > 0) lines.push(`⚠️ ${risky.c} progetti a rischio`);
 
   // 3. Unseen quotes

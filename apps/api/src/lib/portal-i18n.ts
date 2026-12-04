@@ -34,7 +34,7 @@ export function getRequestLocale(c: Context): SupportedLocale {
 const PK_COLUMN: Record<TranslationTable, string> = {
   client_projects_translations: 'project_id',
   timeline_events_translations: 'event_id',
-  project_milestones_translations: 'milestone_id',
+  project_phases_translations: 'phase_id',
   project_deliverables_translations: 'deliverable_id',
   portal_reports_translations: 'report_id',
   subscriptions_translations: 'subscription_id',
@@ -43,7 +43,7 @@ const PK_COLUMN: Record<TranslationTable, string> = {
 export type TranslationTable =
   | 'client_projects_translations'
   | 'timeline_events_translations'
-  | 'project_milestones_translations'
+  | 'project_phases_translations'
   | 'project_deliverables_translations'
   | 'portal_reports_translations'
   | 'subscriptions_translations';
