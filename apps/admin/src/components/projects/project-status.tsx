@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Lightbulb, Loader2, X } from 'lucide-react';
 import { toast } from 'sonner';
-import { Badge } from '@/components/ui/badge';
+import { Badge, badgeVariants } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
@@ -61,12 +61,13 @@ export function ProjectStatusMenu({ project }: { project: ProjectDetail }) {
           type="button"
           disabled={change.isPending}
           aria-label={`Stato del progetto: ${projectStatusLabel(project.status)}. Cambia stato`}
-          className="rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-60"
+          className={cn(
+            badgeVariants({ variant: cfg?.variant ?? 'neutral' }),
+            'cursor-pointer gap-1 py-1 pl-2 pr-1.5 text-xs hover:brightness-95 disabled:cursor-default disabled:opacity-60',
+          )}
         >
-          <Badge variant={cfg?.variant ?? 'neutral'} className="cursor-pointer gap-1 py-1 pl-2 pr-1.5 text-xs">
-            {projectStatusLabel(project.status)}
-            {change.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <ChevronDown className="h-3 w-3" />}
-          </Badge>
+          {projectStatusLabel(project.status)}
+          {change.isPending ? <Loader2 className="h-3 w-3 animate-spin" /> : <ChevronDown className="h-3 w-3" />}
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">

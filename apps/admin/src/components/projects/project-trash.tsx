@@ -67,7 +67,7 @@ function PurgeDialog({ project, onClose }: { project: TrashedProject; onClose: (
           <div className="rounded-md border px-3 py-2">
             <p className="font-medium">Resta, scollegato dal progetto</p>
             <ul className="mt-1 list-disc space-y-0.5 pl-5 text-muted-foreground">
-              <li>incassi, crediti e fatture (i registri fiscali non si toccano);</li>
+              <li>incassi, crediti, fatture e proforma (i registri fiscali non si toccano);</li>
               <li>spese e preventivi;</li>
               <li>appunti e lavagne collegati.</li>
             </ul>

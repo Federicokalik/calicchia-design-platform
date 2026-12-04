@@ -32,15 +32,31 @@ async function createCustomer(request: APIRequestContext): Promise<string> {
   return (body.customer?.id ?? body.id)!;
 }
 
+/** Progetti creati dallo scenario in corso: a fine scenario si eliminano definitivamente. */
+let created: string[] = [];
+
 async function createProject(request: APIRequestContext, status: 'draft' | 'active' = 'active'): Promise<{ id: string; name: string }> {
   const customerId = await createCustomer(request);
   const name = uniq('Progetto e2e');
+  // Date lontane: un progetto in corso senza date partirebbe oggi e
+  // affollerebbe la riga "tutto il giorno" degli scenari del calendario.
   const { project } = await json<{ project: { id: string; name: string } }>(
-    await request.post('/api/client-projects', { data: { name, customer_id: customerId, status, project_type: 'website' } }),
+    await request.post('/api/client-projects', {
+      data: { name, customer_id: customerId, status, project_type: 'website', start_date: '2020-01-06', target_end_date: '2020-02-28' },
+    }),
     'progetto',
   );
+  created.push(project.id);
   return project;
 }
+
+test.afterEach(async ({ request }) => {
+  for (const id of created) {
+    await request.delete(`/api/client-projects/${id}`); // 409 se già nel cestino, 404 se già eliminato
+    await request.delete(`/api/client-projects/${id}/purge`);
+  }
+  created = [];
+});
 
 async function createTask(request: APIRequestContext, projectId: string, title: string, status = 'todo'): Promise<string> {
   const { task } = await json<{ task: { id: string } }>(
