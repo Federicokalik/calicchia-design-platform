@@ -41,11 +41,21 @@ interface PaymentOption {
   }>;
 }
 
-/** Risposta della firma: le rate create per la modalità scelta. */
+/** Risposta della firma: le rate della modalità scelta, con importi e scadenze reali. */
 interface SignResult {
   signed_at: string;
   payment_option_id: string | null;
-  installments: Array<{ title: string; amount_cents: number; due_date: string | null }>;
+  total_cents: number | null;
+  installments: Array<{
+    label: string;
+    percent: number;
+    amount_cents: number;
+    due_rule: DueRule;
+    due_days: number | null;
+    milestone: string | null;
+    due_date: string | null;
+    schedule_id: string | null;
+  }>;
 }
 
 /**
@@ -254,6 +264,7 @@ export default function QuoteSignPage() {
       setSignResult({
         signed_at: data.signed_at,
         payment_option_id: data.payment_option_id ?? chosenOption?.id ?? null,
+        total_cents: typeof data.total_cents === 'number' ? data.total_cents : null,
         installments: Array.isArray(data.installments) ? data.installments : [],
       });
       setStep('done');
@@ -283,10 +294,6 @@ export default function QuoteSignPage() {
   if (step === 'done') {
     const doneOption = options.find((o) => o.id === signResult?.payment_option_id) ?? chosenOption;
     const created = signResult?.installments ?? [];
-    // Il titolo della rata del progetto finisce con " — <modalità>": qui è già detto sopra.
-    const suffix = doneOption ? ` — ${doneOption.label}` : '';
-    const rataTitle = (title: string) => (suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title);
-    const sameCount = !!doneOption && created.length === doneOption.installments.length;
     return (
       <div className="min-h-screen bg-gray-50 text-gray-900 px-4 py-12">
         <div className="w-full max-w-md mx-auto">
@@ -301,20 +308,19 @@ export default function QuoteSignPage() {
               <p className="text-xs text-gray-500 uppercase font-medium">Pagamento scelto</p>
               <div className="mt-1 flex items-baseline justify-between gap-3">
                 <span className="font-semibold">{doneOption.label}</span>
-                <span className="font-semibold text-orange-600 tabular-nums">{formatEuroCents(doneOption.total_cents)}</span>
+                <span className="font-semibold text-orange-600 tabular-nums">{formatEuroCents(signResult?.total_cents ?? doneOption.total_cents)}</span>
               </div>
               {doneOption.method && <p className="text-xs text-gray-500 mt-0.5">Via {doneOption.method}</p>}
               <ul className="mt-3 divide-y text-sm">
                 {created.length > 0
                   ? created.map((r, i) => {
-                      const planned = sameCount ? doneOption.installments[i] : null;
                       const due = r.due_date
                         ? `Scadenza ${formatPlanDate(r.due_date)}`
-                        : planned?.milestone ? planned.milestone : 'Alla fase del lavoro indicata';
+                        : r.milestone || 'Alla fase del lavoro indicata';
                       return (
                         <li key={i} className="flex items-baseline justify-between gap-3 py-2">
                           <span className="min-w-0">
-                            <span className="block text-gray-800">{rataTitle(r.title)}</span>
+                            <span className="block text-gray-800">{r.label} · {formatPercent(r.percent)}%</span>
                             <span className="block text-xs text-gray-500">{due}</span>
                           </span>
                           <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>

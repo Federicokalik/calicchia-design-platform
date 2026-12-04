@@ -15,7 +15,7 @@ import {
 } from '../lib/signing';
 import { decodeEntities, escapeHtml, quoteCustomAmountSummary, quoteDisplayTitle } from '../lib/quotes/format';
 import { quotePdfAvailable, quotePdfName } from '../lib/quotes/pdf';
-import { getPaymentPlan, optionAmounts, quoteStampSettings } from '../lib/quotes/plan';
+import { getPaymentPlan, installmentDueDate, optionAmounts, quoteStampSettings } from '../lib/quotes/plan';
 import {
   EXPIRED_SQL,
   SignError,
@@ -539,10 +539,27 @@ quotePublic.post('/:token/sign', async (c) => {
     fireEvent('preventivo_firmato', { quote_id: quote.id, title: quote.title, total: quote.total, signer_name: signerName, customer_email: quote.customer_email });
   }).catch((err) => log.error({ err }, 'Workflow trigger failed'));
 
+  // Tutte le rate della modalità scelta (anche quelle a una fase, senza data),
+  // nello stesso ordine della pagina; schedule_id = la rata del progetto nata dalla firma.
+  const signedOn = result.signedOn;
+  const installments = option && amounts
+    ? option.installments.map((inst, i) => ({
+        label: inst.label,
+        percent: inst.percent,
+        amount_cents: amounts.installments[i].amount_cents,
+        due_rule: inst.due_rule,
+        due_days: inst.due_days,
+        milestone: inst.milestone,
+        due_date: installmentDueDate(inst, signedOn),
+        schedule_id: schedules.find((s) => s.installment_id === inst.id)?.id ?? null,
+      }))
+    : [];
+
   return c.json({
     success: true,
     signed_at: signedAtIso,
     payment_option_id: option?.id ?? null,
-    installments: schedules.map((s) => ({ title: s.title, amount_cents: s.amount_cents, due_date: s.due_date })),
+    total_cents: amounts?.base_cents ?? null,
+    installments,
   });
 });

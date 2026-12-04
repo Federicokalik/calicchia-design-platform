@@ -40,6 +40,16 @@ export async function runQuoteScheduledSend(): Promise<void> {
           .catch((err) => log.error({ err }, 'telegram notify failed'));
         continue;
       }
+      if (result.refused) {
+        // Scaduto, annullato, firmato o piano da sistemare: ritentare non serve.
+        await sql`
+          UPDATE quotes SET scheduled_send_at = NULL, scheduled_send_channels = NULL, updated_at = now()
+          WHERE id = ${quote.id}
+        `;
+        notifyTelegram('⚠️ Invio programmato annullato', `Preventivo "${quote.title}": ${result.error ?? 'non inviabile'}.`)
+          .catch((e) => log.error({ err: e }, 'telegram notify failed'));
+        continue;
+      }
       throw new Error(result.error || 'invio fallito');
     } catch (err) {
       const attempts = Number(quote.scheduled_send_attempts || 0) + 1;

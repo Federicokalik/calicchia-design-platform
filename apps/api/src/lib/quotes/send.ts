@@ -29,6 +29,8 @@ export interface QuoteSendResult {
   failed: Record<string, string>;
   signUrl?: string;
   error?: string;
+  /** Rifiutato prima di provare a inviare (stato o piano): non è un errore dei canali, riprovare non serve. */
+  refused?: boolean;
 }
 
 export async function sendQuote(quoteId: string, channels: string[]): Promise<QuoteSendResult> {
@@ -42,22 +44,17 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
   if (!rows.length) return { ok: false, sentVia: [], failed: {}, error: 'Preventivo non trovato' };
 
   const quote = rows[0];
-  if (quote.status === 'signed') {
-    return { ok: false, sentVia: [], failed: {}, error: 'Preventivo già firmato' };
-  }
-  if (['cancelled', 'rejected'].includes(quote.status)) {
-    return { ok: false, sentVia: [], failed: {}, error: 'Preventivo annullato: non si invia' };
-  }
+  const refuse = (error: string): QuoteSendResult => ({ ok: false, sentVia: [], failed: {}, error, refused: true });
+  if (quote.status === 'signed') return refuse('Preventivo già firmato');
+  if (quote.status === 'cancelled') return refuse('Preventivo annullato: non si invia');
+  if (quote.status === 'rejected') return refuse('Preventivo rifiutato dal cliente: non si invia');
   if (quote.status === 'expired' || quote.is_expired) {
-    return { ok: false, sentVia: [], failed: {}, error: 'Preventivo scaduto: riattivalo con una nuova validità prima di inviarlo' };
+    return refuse('Preventivo scaduto: riattivalo con una nuova validità prima di inviarlo');
   }
   // Una modalità senza rate valide farebbe firmare un piano che non crea crediti.
   const broken = (await getPaymentPlan(quoteId)).filter((o) => !o.installments.length);
   if (broken.length) {
-    return {
-      ok: false, sentVia: [], failed: {},
-      error: `Piano dei pagamenti da sistemare: ${broken.map((o) => `"${o.label}"`).join(', ')} senza rate che sommano al 100%`,
-    };
+    return refuse(`Piano dei pagamenti da sistemare: ${broken.map((o) => `"${o.label}"`).join(', ')} senza rate che sommano al 100%`);
   }
 
   const signUrl = quoteSignUrl(quote.signature_token);

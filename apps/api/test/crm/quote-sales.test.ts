@@ -256,6 +256,35 @@ describe('piano dei pagamenti nell\'admin', () => {
   });
 });
 
+describe('import HTML su misura', () => {
+  test('le modalità importate conservano rate e regole', async () => {
+    const customer = await crm.customer({ phone: null });
+    const html = `<!doctype html><html><head><title>${crm.name('su misura')}</title></head><body>${'<p>Documento su misura di prova.</p>'.repeat(10)}</body></html>`;
+    const res = await api.post('/api/quotes-v2/import-html', {
+      auth: 'admin',
+      body: {
+        html, title: crm.name('su-misura'), totale: 2748, customer_id: customer.id,
+        pagamento: [
+          { nome: 'Saldo anticipato unico', importo: 2500 },
+          { nome: '3 rate', importo: 2748, metodo: 'bonifico', rate: [
+            { percentuale: 34, momento: 'Alla firma', scadenza: 'on_sign' },
+            { percentuale: 33, momento: 'Dopo 30 giorni', scadenza: 'days_after_sign', giorni: 30 },
+            { percentuale: 33, momento: 'Dopo 60 giorni', scadenza: 'days_after_sign', giorni: 60 },
+          ] },
+        ],
+      },
+    });
+    assert.equal(res.status, 201, res.text);
+    const plan = await api.get(`/api/quotes-v2/${res.json.quote_id}/payment-plan`, { auth: 'admin' });
+    assert.deepEqual(plan.json.payment_plan.map((o: { label: string; total_cents: number; method: string | null }) => [o.label, o.total_cents, o.method]), [
+      ['Saldo anticipato unico', 250_000, null], ['3 rate', 274_800, 'bonifico'],
+    ]);
+    assert.deepEqual(plan.json.payment_plan[1].installments.map((i: { due_rule: string; due_days: number | null }) => [i.due_rule, i.due_days]), [
+      ['on_sign', null], ['days_after_sign', 30], ['days_after_sign', 60],
+    ]);
+  });
+});
+
 describe('firma', () => {
   test('bozza: niente OTP né firma', async () => {
     const q = await createQuote();
@@ -287,7 +316,11 @@ describe('firma', () => {
     const res = await sign(q.signature_token, { payment_option_id: chosen.id });
     assert.equal(res.status, 200, res.text);
     assert.equal(res.json.payment_option_id, chosen.id);
-    assert.equal(res.json.installments.length, 2);
+    assert.equal(res.json.total_cents, 149_200);
+    assert.deepEqual(
+      res.json.installments.map((i: Record<string, unknown>) => [i.label, i.amount_cents, i.due_rule, i.milestone, Boolean(i.schedule_id)]),
+      [['Alla firma', 44_760, 'on_sign', null, true], ['Alla consegna', 104_440, 'milestone', 'Alla consegna', true]],
+    );
 
     const [quote] = await sql<Array<Record<string, any>>>`SELECT * FROM quotes WHERE id = ${q.id}`;
     assert.equal(quote.status, 'signed');
@@ -406,11 +439,17 @@ describe('scaduti, riattivazione, annullamento', () => {
     await armOtp(q.id);
     const page = await api.get(`/api/quote-sign/${q.signature_token}`);
     assert.equal(page.json.quote.is_expired, true);
+    const list = await api.get('/api/quotes-v2', { auth: 'admin' });
+    assert.equal(list.json.quotes.find((r: { id: string }) => r.id === q.id)?.is_expired, true, 'anche l\'elenco lo sa');
     assert.equal((await api.post(`/api/quote-sign/${q.signature_token}/otp`, { body: {} })).status, 410);
     assert.equal((await sign(q.signature_token, { payment_option_id: page.json.payment_options[0].id })).status, 410);
     const send = await api.post(`/api/quotes-v2/${q.id}/send`, { auth: 'admin', body: { channels: ['email'] } });
-    assert.equal(send.status, 502);
+    assert.equal(send.status, 409, 'rifiuto, non errore del server');
     assert.match(send.json.error, /scaduto/);
+    const scheduled = await api.post(`/api/quotes-v2/${q.id}/schedule-send`, {
+      auth: 'admin', body: { send_at: new Date(Date.now() + 3_600_000).toISOString(), channels: ['email'] },
+    });
+    assert.equal(scheduled.status, 409);
 
     assert.equal((await api.post(`/api/quotes-v2/${q.id}/reactivate`, { auth: 'admin', body: { valid_until: '2021-01-01' } })).status, 400);
     const re = await api.post(`/api/quotes-v2/${q.id}/reactivate`, { auth: 'admin', body: { valid_until: '2099-01-31' } });
@@ -442,7 +481,10 @@ describe('scaduti, riattivazione, annullamento', () => {
     assert.equal(res.json.quote.status, 'cancelled');
     await armOtp(q.id);
     assert.equal((await sign(q.signature_token)).status, 410);
-    assert.equal((await api.post(`/api/quotes-v2/${q.id}/send`, { auth: 'admin', body: { channels: ['email'] } })).status, 502);
+    assert.equal((await api.post(`/api/quotes-v2/${q.id}/send`, { auth: 'admin', body: { channels: ['email'] } })).status, 409);
+    await sql`UPDATE quotes SET valid_until = '2020-01-01' WHERE id = ${q.id}`;
+    const reactivated = await api.post(`/api/quotes-v2/${q.id}/reactivate`, { auth: 'admin', body: { valid_until: '2099-01-31' } });
+    assert.equal(reactivated.status, 409, 'un annullato non si riattiva');
 
     const signed = await createQuote({ status: 'sent', sections: [{ ...PAGAMENTO, data: { modalita: [PAGAMENTO.data.modalita[0]] } }] });
     await armOtp(signed.id);
@@ -454,7 +496,7 @@ describe('scaduti, riattivazione, annullamento', () => {
     const broken = { ...PAGAMENTO, data: { modalita: [{ nome: 'Rotta', rate: [{ percentuale: 40, momento: 'Alla firma' }] }] } };
     const q = await createQuote({ sections: [broken] });
     const send = await api.post(`/api/quotes-v2/${q.id}/send`, { auth: 'admin', body: { channels: ['email'] } });
-    assert.equal(send.status, 502);
+    assert.equal(send.status, 409);
     assert.match(send.json.error, /Piano dei pagamenti/);
   });
 });

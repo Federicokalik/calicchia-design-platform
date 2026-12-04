@@ -83,7 +83,7 @@ export interface CommitInput {
 
 export interface CommitResult {
   project: QuoteProject | null;
-  schedules: Array<{ id: string; title: string; amount_cents: number; due_date: string | null }>;
+  schedules: Array<{ id: string; installment_id: string; title: string; amount_cents: number; due_date: string | null }>;
   signedOn: string;
   warnings: string[];
 }

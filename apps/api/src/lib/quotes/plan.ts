@@ -454,10 +454,10 @@ export async function createSchedulesForSignedQuote(
   option: PaymentOption,
   signedOn: string,
   stamp: StampSettings,
-): Promise<Array<{ id: string; title: string; amount_cents: number; due_date: string | null }>> {
+): Promise<Array<{ id: string; installment_id: string; title: string; amount_cents: number; due_date: string | null }>> {
   const amounts = optionAmounts(quote, option, stamp);
   const n = option.installments.length;
-  const created: Array<{ id: string; title: string; amount_cents: number; due_date: string | null }> = [];
+  const created: Array<{ id: string; installment_id: string; title: string; amount_cents: number; due_date: string | null }> = [];
   for (const [i, inst] of option.installments.entries()) {
     const amount = amounts.installments[i].amount_cents;
     if (amount <= 0) continue;
@@ -482,7 +482,7 @@ export async function createSchedulesForSignedQuote(
       ON CONFLICT (quote_installment_id) DO NOTHING
       RETURNING id, title, due_date::text AS due_date
     `;
-    if (rows[0]) created.push({ id: String(rows[0].id), title: String(rows[0].title), amount_cents: amount, due_date: rows[0].due_date ?? null });
+    if (rows[0]) created.push({ id: String(rows[0].id), installment_id: inst.id, title: String(rows[0].title), amount_cents: amount, due_date: rows[0].due_date ?? null });
   }
   return created;
 }

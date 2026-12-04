@@ -77,6 +77,7 @@ quotesV2.get('/', async (c) => {
 
   const rows = await sql`
     SELECT q.*,
+      ${EXPIRED_SQL()} AS is_expired,
       c.contact_name AS customer_name,
       c.company_name,
       c.email AS customer_email,
@@ -260,10 +261,35 @@ quotesV2.post('/import-html', async (c) => {
     || /<title>([^<]{1,200})<\/title>/i.exec(html)?.[1]?.trim()
     || 'Preventivo su misura';
 
+  // Stessa forma della sezione "pagamento" (vedi lib/quotes/plan.ts): le rate
+  // e le loro regole restano, così il piano strutturato nasce completo.
+  const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : undefined);
   const pagamento = Array.isArray(body.pagamento)
     ? body.pagamento
         .filter((p: unknown) => p && typeof p === 'object')
-        .map((p: Record<string, unknown>) => ({ nome: String(p.nome ?? '').slice(0, 200), importo: Number(p.importo) || 0 }))
+        .map((p: Record<string, unknown>) => {
+          const rate = Array.isArray(p.rate)
+            ? (p.rate as Array<Record<string, unknown>>)
+                .filter((r) => r && typeof r === 'object' && Number(r.percentuale) > 0)
+                .slice(0, 12)
+                .map((r) => ({
+                  percentuale: Number(r.percentuale),
+                  momento: text(r.momento, 200) ?? '',
+                  ...(['on_sign', 'days_after_sign', 'date', 'milestone'].includes(String(r.scadenza)) ? { scadenza: r.scadenza } : {}),
+                  ...(Number.isInteger(Number(r.giorni)) && Number(r.giorni) >= 0 ? { giorni: Number(r.giorni) } : {}),
+                  ...(typeof r.data === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(r.data) ? { data: r.data } : {}),
+                  ...(text(r.fase, 200) ? { fase: text(r.fase, 200) } : {}),
+                }))
+            : [];
+          return {
+            nome: String(p.nome ?? '').slice(0, 200),
+            importo: Number(p.importo) || 0,
+            ...(Number(p.sconto_percentuale) > 0 ? { sconto_percentuale: Math.min(Number(p.sconto_percentuale), 99.99) } : {}),
+            ...(text(p.metodo, 100) ? { metodo: text(p.metodo, 100) } : {}),
+            ...(text(p.nota, 1000) ? { nota: text(p.nota, 1000) } : {}),
+            ...(rate.length ? { rate } : {}),
+          };
+        })
         .filter((p: { nome: string }) => p.nome)
     : [];
 
@@ -464,7 +490,7 @@ quotesV2.post('/:id/send', async (c) => {
 
   const result = await sendQuote(id, Array.isArray(channels) ? channels : []);
   if (!result.ok) {
-    const status = result.error === 'Preventivo non trovato' ? 404 : 502;
+    const status = result.error === 'Preventivo non trovato' ? 404 : result.refused ? 409 : 502;
     return c.json({ error: result.error, failed: result.failed }, status);
   }
   return c.json({
@@ -489,6 +515,12 @@ quotesV2.post('/:id/schedule-send', async (c) => {
     ? body.channels.filter((ch: unknown) => ch === 'email' || ch === 'whatsapp')
     : [];
   if (!channels.length) return c.json({ error: 'Seleziona almeno un canale' }, 400);
+
+  const [current] = await sql`SELECT status, ${EXPIRED_SQL('quotes')} AS is_expired FROM quotes WHERE id = ${id}`;
+  if (!current) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (['signed', 'cancelled', 'rejected', 'expired'].includes(current.status) || current.is_expired) {
+    return c.json({ error: current.status === 'signed' ? 'Preventivo già firmato' : 'Preventivo scaduto o annullato: riattivalo prima di programmare l\'invio' }, 409);
+  }
 
   const rows = await sql`
     UPDATE quotes SET
@@ -607,6 +639,9 @@ quotesV2.post('/:id/reactivate', async (c) => {
 
   const [quote] = await sql`SELECT id, status, sent_at, viewed_at, ${EXPIRED_SQL('quotes')} AS is_expired FROM quotes WHERE id = ${id}`;
   if (!quote) return c.json({ error: 'Preventivo non trovato' }, 404);
+  if (!['draft', 'sent', 'viewed', 'expired'].includes(quote.status)) {
+    return c.json({ error: quote.status === 'signed' ? 'Preventivo già firmato' : 'Preventivo annullato o rifiutato: non si riattiva' }, 409);
+  }
   if (quote.status !== 'expired' && !quote.is_expired) {
     return c.json({ error: 'Il preventivo non è scaduto' }, 409);
   }
@@ -619,7 +654,8 @@ quotesV2.post('/:id/reactivate', async (c) => {
       status = ${nextStatus}, valid_until = ${validUntil}, reactivated_at = now(),
       otp_code = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0,
       updated_at = now()
-    WHERE id = ${id} AND (status = 'expired' OR ${EXPIRED_SQL('quotes')})
+    WHERE id = ${id} AND status IN ('draft', 'sent', 'viewed', 'expired')
+      AND (status = 'expired' OR ${EXPIRED_SQL('quotes')})
     RETURNING *
   `;
   if (!row) return c.json({ error: 'Il preventivo non è scaduto' }, 409);
