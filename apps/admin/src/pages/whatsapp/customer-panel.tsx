@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { formatPhoneE164 } from '@/lib/format';
 import { cn } from '@/lib/utils';
+import { QUOTE_STATUS_META, effectiveQuoteStatus } from '@/lib/quote-status';
 
 interface Customer {
   id: string;
@@ -38,6 +39,7 @@ interface Quote {
   title: string | null;
   status: string;
   total: number | null;
+  valid_until?: string | null;
   issue_date?: string | null;
   created_at?: string | null;
 }
@@ -68,15 +70,6 @@ function fmtDate(s: string | null | undefined) {
   return new Date(s).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-const QUOTE_STATUS_BADGE: Record<string, string> = {
-  draft: 'bg-muted text-muted-foreground',
-  sent: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
-  viewed: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
-  accepted: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
-  rejected: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
-  expired: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
-  converted: 'bg-violet-100 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300',
-};
 
 const INVOICE_STATUS_BADGE: Record<string, string> = {
   draft: 'bg-muted text-muted-foreground',
@@ -210,8 +203,8 @@ function CustomerBody({ customer, quotes, invoices }: { customer: Customer | und
                         <p className="text-xs text-muted-foreground truncate">{q.title}</p>
                       )}
                     </div>
-                    <Badge variant="outline" className={cn('text-[10px]', QUOTE_STATUS_BADGE[q.status] || '')}>
-                      {q.status}
+                    <Badge variant={QUOTE_STATUS_META[effectiveQuoteStatus(q)].variant} className="text-[10px]">
+                      {QUOTE_STATUS_META[effectiveQuoteStatus(q)].label}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs text-muted-foreground">

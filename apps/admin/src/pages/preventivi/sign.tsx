@@ -1,10 +1,11 @@
 import { useState, useRef, useEffect } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Download, FileText, Loader2, Send, PenTool } from 'lucide-react';
+import { Ban, CalendarX2, CheckCircle2, Download, FileText, Loader2, Mail, Send, PenTool } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { API_BASE } from '@/lib/api';
+import { dueHint, formatPercent, formatPlanDate, type DueRule } from '@/lib/payment-plan';
 
 interface VessatoriaClause {
   numero: number;
@@ -12,11 +13,39 @@ interface VessatoriaClause {
   testo: string;
 }
 
+/** Formato legacy (API senza piano strutturato): solo per compatibilità. */
 interface PagamentoOption {
   nome: string;
   importo: number | null;
   sconto_percentuale: number | null;
   rate: Array<{ percentuale: number; momento: string }>;
+}
+
+/** Modalità del piano strutturato, con gli importi già calcolati dall'API. */
+interface PaymentOption {
+  id: string;
+  label: string;
+  method: string | null;
+  note: string | null;
+  is_recommended: boolean;
+  discount_percent: number;
+  total_cents: number;
+  installments: Array<{
+    label: string;
+    percent: number;
+    amount_cents: number;
+    due_rule: DueRule;
+    due_days: number | null;
+    due_date: string | null;
+    milestone: string | null;
+  }>;
+}
+
+/** Risposta della firma: le rate create per la modalità scelta. */
+interface SignResult {
+  signed_at: string;
+  payment_option_id: string | null;
+  installments: Array<{ title: string; amount_cents: number; due_date: string | null }>;
 }
 
 /**
@@ -31,10 +60,35 @@ function formatEuro(value: unknown, decimals = 2): string {
   return `${n < 0 ? '-' : ''}€${grouped}${dec ? `,${dec}` : ''}`;
 }
 
+function formatEuroCents(cents: number): string {
+  return formatEuro((Number(cents) || 0) / 100);
+}
+
+function capitalize(text: string): string {
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : text;
+}
+
+/** Perché il preventivo non si può firmare (null = firmabile). */
+function unavailableReason(quote: any, goneMessage: string): 'expired' | 'cancelled' | 'rejected' | 'draft' | 'gone' | null {
+  if (!quote || quote.status === 'signed') return null;
+  if (quote.status === 'cancelled') return 'cancelled';
+  if (quote.status === 'rejected') return 'rejected';
+  if (quote.status === 'expired' || quote.is_expired === true) return 'expired';
+  if (quote.status === 'draft') return 'draft';
+  if (goneMessage) return 'gone';
+  return null;
+}
+
 export default function QuoteSignPage() {
   const { token } = useParams();
   const [quote, setQuote] = useState<any>(null);
   const [pagamento, setPagamento] = useState<PagamentoOption[]>([]);
+  // null: l'API non manda il piano strutturato (resta il riquadro legacy).
+  const [paymentOptions, setPaymentOptions] = useState<PaymentOption[] | null>(null);
+  const [chosenOptionId, setChosenOptionId] = useState<string | null>(null);
+  const [signResult, setSignResult] = useState<SignResult | null>(null);
+  // 410 durante il flusso: scaduto o ritirato mentre il cliente era sulla pagina.
+  const [goneMessage, setGoneMessage] = useState('');
   const [vessatorie, setVessatorie] = useState<VessatoriaClause[]>([]);
   const [vessatorieApproved, setVessatorieApproved] = useState(false);
   const [expandedClause, setExpandedClause] = useState<number | null>(null);
@@ -62,6 +116,17 @@ export default function QuoteSignPage() {
           setQuote(data.quote);
           setPagamento(Array.isArray(data.pagamento) ? data.pagamento : []);
           setVessatorie(Array.isArray(data.vessatorie) ? data.vessatorie : []);
+          if (Array.isArray(data.payment_options)) {
+            const options = data.payment_options as PaymentOption[];
+            setPaymentOptions(options);
+            // Una sola modalità: è quella. Più modalità: nessuna preselezione,
+            // salvo quella consigliata.
+            setChosenOptionId(
+              options.length === 1
+                ? options[0].id
+                : options.find((o) => o.is_recommended)?.id ?? null,
+            );
+          }
         }
       })
       .catch(() => setError('Errore nel caricamento'))
@@ -134,6 +199,7 @@ export default function QuoteSignPage() {
         body: JSON.stringify({ channel }),
       });
       const data = await res.json();
+      if (res.status === 410) { setGoneMessage(data.error || 'Preventivo non più valido'); return; }
       if (data.error) { setError(data.error); return; }
       setEmailHint(data.hint || data.email_hint);
       setOtpChannel(channel);
@@ -150,11 +216,23 @@ export default function QuoteSignPage() {
     setStep('sign');
   };
 
+  const options = paymentOptions ?? [];
+  const needsChoice = options.length > 1;
+  const chosenOption = options.find((o) => o.id === chosenOptionId) ?? null;
+  const scrollToOptions = () => {
+    document.getElementById('modalita-pagamento')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   // Submit signature
   const submitSignature = async () => {
     if (!hasSignature || !otpInput) return;
     if (vessatorie.length && !vessatorieApproved) return;
+    if (needsChoice && !chosenOption) {
+      setError('Scegli la modalità di pagamento');
+      return;
+    }
     setIsSubmitting(true);
+    setError('');
     const signatureImage = canvasRef.current?.toDataURL('image/png') || '';
 
     try {
@@ -167,10 +245,17 @@ export default function QuoteSignPage() {
           signature_image: signatureImage,
           signer_name: signerName,
           vessatorie_approved: vessatorie.length ? vessatorieApproved : undefined,
+          payment_option_id: chosenOption?.id ?? undefined,
         }),
       });
       const data = await res.json();
+      if (res.status === 410) { setGoneMessage(data.error || 'Preventivo non più valido'); setIsSubmitting(false); return; }
       if (data.error) { setError(data.error); setIsSubmitting(false); return; }
+      setSignResult({
+        signed_at: data.signed_at,
+        payment_option_id: data.payment_option_id ?? chosenOption?.id ?? null,
+        installments: Array.isArray(data.installments) ? data.installments : [],
+      });
       setStep('done');
     } catch { setError('Errore durante la firma'); }
     finally { setIsSubmitting(false); }
@@ -196,16 +281,78 @@ export default function QuoteSignPage() {
   }
 
   if (step === 'done') {
+    const doneOption = options.find((o) => o.id === signResult?.payment_option_id) ?? chosenOption;
+    const created = signResult?.installments ?? [];
+    // Il titolo della rata del progetto finisce con " — <modalità>": qui è già detto sopra.
+    const suffix = doneOption ? ` — ${doneOption.label}` : '';
+    const rataTitle = (title: string) => (suffix && title.endsWith(suffix) ? title.slice(0, -suffix.length) : title);
+    const sameCount = !!doneOption && created.length === doneOption.installments.length;
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <div className="text-center max-w-md mx-auto px-4">
-          <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto mb-4" />
-          <h1 className="text-2xl font-bold text-gray-900 mb-2">Preventivo firmato!</h1>
-          <p className="text-gray-600">Grazie per aver firmato il preventivo. Riceverai una conferma via email.</p>
+      <div className="min-h-screen bg-gray-50 text-gray-900 px-4 py-12">
+        <div className="w-full max-w-md mx-auto">
+          <div className="text-center">
+            <CheckCircle2 className="h-16 w-16 text-green-500 mx-auto mb-4" />
+            <h1 className="text-2xl font-bold text-gray-900 mb-2">Preventivo firmato!</h1>
+            <p className="text-gray-600">Grazie, la tua firma è registrata.</p>
+          </div>
+
+          {doneOption && (
+            <div className="mt-6 bg-white rounded-xl border p-5">
+              <p className="text-xs text-gray-500 uppercase font-medium">Pagamento scelto</p>
+              <div className="mt-1 flex items-baseline justify-between gap-3">
+                <span className="font-semibold">{doneOption.label}</span>
+                <span className="font-semibold text-orange-600 tabular-nums">{formatEuroCents(doneOption.total_cents)}</span>
+              </div>
+              {doneOption.method && <p className="text-xs text-gray-500 mt-0.5">Via {doneOption.method}</p>}
+              <ul className="mt-3 divide-y text-sm">
+                {created.length > 0
+                  ? created.map((r, i) => {
+                      const planned = sameCount ? doneOption.installments[i] : null;
+                      const due = r.due_date
+                        ? `Scadenza ${formatPlanDate(r.due_date)}`
+                        : planned?.milestone ? planned.milestone : 'Alla fase del lavoro indicata';
+                      return (
+                        <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                          <span className="min-w-0">
+                            <span className="block text-gray-800">{rataTitle(r.title)}</span>
+                            <span className="block text-xs text-gray-500">{due}</span>
+                          </span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                        </li>
+                      );
+                    })
+                  : doneOption.installments.map((r, i) => {
+                      const hint = dueHint(r.label, r);
+                      return (
+                        <li key={i} className="flex items-baseline justify-between gap-3 py-2">
+                          <span className="min-w-0">
+                            <span className="block text-gray-800">{r.label}</span>
+                            {hint && <span className="block text-xs text-gray-500">{capitalize(hint)}</span>}
+                          </span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                        </li>
+                      );
+                    })}
+              </ul>
+            </div>
+          )}
+
+          <div className="mt-4 flex items-start gap-2 rounded-lg bg-orange-50 px-4 py-3 text-sm text-gray-700">
+            <Mail className="h-4 w-4 mt-0.5 shrink-0 text-orange-600" />
+            <span>
+              Ti arriva via email la copia firmata del preventivo in PDF
+              {doneOption ? ', con le rate e le coordinate per il pagamento' : ''}.
+              Se non la trovi, controlla anche nello spam.
+            </span>
+          </div>
         </div>
       </div>
     );
   }
+
+  // Scaduto, annullato, bozza: niente OTP né firma. Più modalità: si sceglie.
+  const unavailable = unavailableReason(quote, goneMessage);
+  const choosable = !unavailable && quote?.status !== 'signed' && needsChoice;
 
   // items can arrive double-encoded from legacy rows (jsonb holding a JSON
   // string) — never call .map on a non-array or the whole page error-boundaries.
@@ -306,9 +453,94 @@ export default function QuoteSignPage() {
             </div>
           )}
 
-          {/* Payment options — the customer must see "anticipato €549" etc.
-              BEFORE signing, not only inside the document/PDF. */}
-          {pagamento.length > 0 && (
+          {/* Modalità di pagamento: il cliente le vede (e ne sceglie una) PRIMA
+              di firmare, non solo dentro il documento. */}
+          {paymentOptions !== null ? (
+            options.length > 0 && (
+              <fieldset id="modalita-pagamento" className="mt-4 border rounded-lg p-4 scroll-mt-4">
+                <legend className="px-1 text-xs text-gray-500 uppercase font-medium">
+                  {choosable ? 'Scegli come pagare' : 'Modalità di pagamento'}
+                </legend>
+                {choosable && (
+                  <p className="text-sm text-gray-600 mb-3">
+                    Scegli la modalità che preferisci: vale insieme alla firma.
+                  </p>
+                )}
+                <div className="space-y-3" role={choosable ? 'radiogroup' : undefined} aria-required={choosable || undefined}>
+                  {options.map((o) => {
+                    const selected = quote.status === 'signed'
+                      ? o.id === quote.chosen_payment_option_id
+                      : o.id === chosenOptionId;
+                    const single = o.installments.length === 1;
+                    const body = (
+                      <div className="flex-1 min-w-0">
+                        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                          <span className="font-semibold text-gray-900">
+                            {o.label}
+                            {o.is_recommended && (
+                              <span className="ml-2 inline-block rounded bg-orange-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-orange-700">Consigliata</span>
+                            )}
+                            {o.discount_percent > 0 && (
+                              <span className="ml-2 inline-block rounded bg-green-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-green-700">-{formatPercent(o.discount_percent)}%</span>
+                            )}
+                            {quote.status === 'signed' && selected && (
+                              <span className="ml-2 inline-block rounded bg-green-100 px-1.5 py-0.5 align-middle text-[11px] font-medium text-green-700">Scelta</span>
+                            )}
+                          </span>
+                          <span className="font-semibold text-orange-600 tabular-nums">{formatEuroCents(o.total_cents)}</span>
+                        </div>
+                        {(o.method || o.note) && (
+                          <p className="text-xs text-gray-500 mt-0.5">
+                            {[o.method ? `Via ${o.method}` : '', o.note ?? ''].filter(Boolean).join(' · ')}
+                          </p>
+                        )}
+                        {o.installments.length > 0 && (
+                          <ul className="mt-2 space-y-1 text-sm">
+                            {o.installments.map((r, i) => {
+                              const hint = dueHint(r.label, r);
+                              return (
+                                <li key={i} className="flex items-baseline justify-between gap-3">
+                                  <span className="min-w-0 text-gray-700">
+                                    {r.label}
+                                    {!single && <span className="text-gray-400"> · {formatPercent(r.percent)}%</span>}
+                                    {hint && <span className="block text-xs text-gray-500">{capitalize(hint)}</span>}
+                                  </span>
+                                  <span className="shrink-0 tabular-nums text-gray-900">{formatEuroCents(r.amount_cents)}</span>
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        )}
+                      </div>
+                    );
+                    return choosable ? (
+                      <label
+                        key={o.id}
+                        className={`flex items-start gap-3 rounded-lg border p-3 cursor-pointer transition-colors ${selected ? 'border-orange-500 bg-orange-50/60 ring-1 ring-orange-500' : 'hover:border-gray-300'}`}
+                      >
+                        <input
+                          type="radio"
+                          name="payment_option"
+                          value={o.id}
+                          checked={selected}
+                          onChange={() => { setChosenOptionId(o.id); setError(''); }}
+                          className="mt-1 h-4 w-4 shrink-0 accent-orange-500"
+                        />
+                        {body}
+                      </label>
+                    ) : (
+                      <div
+                        key={o.id}
+                        className={`flex items-start gap-3 rounded-lg border p-3 ${quote.status === 'signed' && quote.chosen_payment_option_id && !selected ? 'opacity-50' : ''} ${quote.status === 'signed' && selected ? 'border-green-300 bg-green-50/50' : ''}`}
+                      >
+                        {body}
+                      </div>
+                    );
+                  })}
+                </div>
+              </fieldset>
+            )
+          ) : pagamento.length > 0 && (
             <div className="mt-4 border rounded-lg p-4">
               <p className="text-xs text-gray-500 uppercase font-medium mb-2">Modalità di pagamento</p>
               <ul className="space-y-2">
@@ -345,12 +577,36 @@ export default function QuoteSignPage() {
           )}
         </div>
 
-        {/* Already signed */}
-        {quote.status === 'signed' ? (
+        {/* Not signable (expired, cancelled, draft) / already signed / sign flow */}
+        {unavailable ? (
+          <div className="bg-white rounded-xl border p-6 text-center">
+            {unavailable === 'cancelled' || unavailable === 'rejected'
+              ? <Ban className="h-10 w-10 text-gray-400 mx-auto mb-3" />
+              : <CalendarX2 className="h-10 w-10 text-amber-500 mx-auto mb-3" />}
+            <h2 className="text-lg font-semibold text-gray-900">
+              {unavailable === 'expired'
+                ? 'Preventivo scaduto'
+                : unavailable === 'draft'
+                  ? 'Preventivo non ancora disponibile'
+                  : unavailable === 'gone'
+                    ? 'Preventivo non più firmabile'
+                    : 'Preventivo non più disponibile'}
+            </h2>
+            <p className="text-sm text-gray-500 mt-1 max-w-md mx-auto">
+              {unavailable === 'expired'
+                ? `${quote.valid_until ? `La validità è terminata il ${formatPlanDate(String(quote.valid_until).slice(0, 10))}` : 'La validità è terminata'}: non si può più firmare. Contattaci per ricevere una versione aggiornata.`
+                : unavailable === 'cancelled' || unavailable === 'rejected'
+                  ? 'Questo preventivo è stato ritirato e non si può più firmare. Contattaci se hai domande.'
+                  : unavailable === 'draft'
+                    ? 'Il preventivo è ancora in preparazione: riceverai il link per firmarlo appena sarà pronto.'
+                    : `${goneMessage.replace(/[.\s]+$/, '')}. Contattaci per ricevere una versione aggiornata.`}
+            </p>
+          </div>
+        ) : quote.status === 'signed' ? (
           <div className="bg-green-50 border border-green-200 rounded-xl p-6 text-center">
             <CheckCircle2 className="h-10 w-10 text-green-500 mx-auto mb-2" />
             <p className="font-semibold text-green-800">Questo preventivo è già stato firmato</p>
-            <p className="text-sm text-green-600 mt-1">Firmato da {quote.signer_name} il {new Date(quote.signed_at).toLocaleDateString('it-IT')}</p>
+            <p className="text-sm text-green-600 mt-1">Firmato da {quote.signer_name || 'il cliente'} il {new Date(quote.signed_at).toLocaleDateString('it-IT')}</p>
           </div>
         ) : (
           <>
@@ -436,6 +692,31 @@ export default function QuoteSignPage() {
                 </div>
 
                 {/* Artt. 1341-1342 c.c. — specific approval of vessatorie clauses */}
+                {/* Modalità di pagamento: scelta sopra, riepilogata qui. */}
+                {options.length > 0 && (
+                  <div className={`rounded-lg border p-3 text-sm ${needsChoice && !chosenOption ? 'border-red-200 bg-red-50' : 'bg-gray-50'}`}>
+                    {chosenOption ? (
+                      <div className="flex flex-wrap items-baseline justify-between gap-2">
+                        <span>
+                          <span className="text-gray-500">Pagamento: </span>
+                          <b>{chosenOption.label}</b> · <span className="tabular-nums">{formatEuroCents(chosenOption.total_cents)}</span>
+                        </span>
+                        {needsChoice && (
+                          <button type="button" onClick={scrollToOptions} className="text-xs font-medium text-orange-600 hover:text-orange-700">
+                            Cambia
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="text-red-700">
+                        Scegli la modalità di pagamento{' '}
+                        <button type="button" onClick={scrollToOptions} className="font-medium underline">qui sopra</button>{' '}
+                        prima di firmare.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {vessatorie.length > 0 && (
                   <div className="border border-orange-200 bg-orange-50/50 rounded-lg p-4 space-y-3">
                     <p className="text-sm font-semibold text-gray-900">Clausole che richiedono approvazione specifica</p>
@@ -477,7 +758,7 @@ export default function QuoteSignPage() {
 
                 <Button
                   onClick={submitSignature}
-                  disabled={!hasSignature || isSubmitting || (vessatorie.length > 0 && !vessatorieApproved)}
+                  disabled={!hasSignature || isSubmitting || (vessatorie.length > 0 && !vessatorieApproved) || (needsChoice && !chosenOption)}
                   className="w-full bg-orange-500 hover:bg-orange-600"
                 >
                   {isSubmitting ? <Loader2 className="h-4 w-4 animate-spin mr-2" /> : <PenTool className="h-4 w-4 mr-2" />}
