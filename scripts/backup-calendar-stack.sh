@@ -111,7 +111,22 @@ notify_failure() {
   fi
 }
 now_iso() { date -u +%Y-%m-%dT%H:%M:%SZ; }
-now_ms() { date +%s%3N; }
+# Millisecondi per misurare le attese (non un'ora): orologio monotono
+# (/proc/uptime), così una correzione dell'ora di sistema non dà attese
+# negative; senza /proc, EPOCHREALTIME di bash. Prima `date +%s%3N`: sui
+# runner Ubuntu 26.04 (coreutils in Rust) l'attesa del lock risultava negativa.
+now_ms() {
+  local up
+  if read -r up _ </proc/uptime 2>/dev/null; then
+    # "12345.67" → 1234567 centesimi → millisecondi
+    echo $(( 10#${up/./} * 10 ))
+  elif [[ -n "${EPOCHREALTIME:-}" ]]; then
+    local t="${EPOCHREALTIME/[.,]/}"
+    echo $(( 10#$t / 1000 ))
+  else
+    date +%s%3N
+  fi
+}
 
 usage() {
   sed -n '2,/^set -Eeuo/p' "${BASH_SOURCE[0]}" | sed '$d; s/^# \{0,1\}//'
