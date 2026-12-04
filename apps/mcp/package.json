@@ -8,8 +8,8 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "dev": "tsx --env-file=../../.env src/index.ts",
-    "dev:http": "tsx --env-file=../../.env src/index.ts http",
+    "dev": "tsx --env-file-if-exists=../../.env src/index.ts",
+    "dev:http": "tsx --env-file-if-exists=../../.env src/index.ts http",
     "build": "tsc",
     "start": "node dist/index.js",
     "start:http": "node dist/index.js http",
