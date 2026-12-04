@@ -26,7 +26,7 @@ export function WidgetProjects() {
 
   // Filtra prima di tagliare: con limit=5 lato API, se i 5 più recenti erano
   // conclusi il widget restava vuoto pur con progetti attivi.
-  const projects = (data?.projects || []).filter((p: any) => p.status !== 'completed' && p.status !== 'cancelled').slice(0, 5);
+  const projects = (data?.projects || []).filter((p: any) => ['approved', 'in_progress', 'review'].includes(p.status)).slice(0, 5);
 
   return (
     <div className="flex flex-col h-full">

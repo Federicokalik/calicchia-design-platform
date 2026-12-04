@@ -66,7 +66,7 @@ dashboard.get('/counts', async (c) => {
     sql`SELECT COUNT(*) AS count FROM customers WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM invoices WHERE status NOT IN ('paid', 'void')`,
     sql`SELECT COUNT(*) AS count FROM quotes WHERE status IN ('draft', 'sent', 'viewed')`,
-    sql`SELECT COUNT(*) AS count FROM client_projects WHERE status = 'in_progress'`,
+    sql`SELECT COUNT(*) AS count FROM client_projects WHERE status IN ('approved', 'in_progress', 'review') AND deleted_at IS NULL`,
     sql`SELECT COUNT(*) AS count FROM domains WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM subscriptions WHERE status = 'active'`,
     sql`SELECT COUNT(*) AS count FROM blog_posts`,

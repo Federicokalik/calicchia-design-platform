@@ -41,8 +41,10 @@ export function WidgetKpi() {
   const domains = domainsData?.domains || [];
 
   const activeLeads = leads.filter((l: any) => !['won', 'lost'].includes(l.status)).length;
-  // stats.in_progress è calcolato su tutti i progetti, la lista solo sui primi 100
-  const activeProjects = projectsData?.stats?.in_progress ?? projects.filter((p: any) => p.status === 'in_progress').length;
+  // stats.active è calcolato su tutti i progetti, la lista solo sui primi 100.
+  // Attivi = approvati (contratto firmato), in corso, in revisione: come la card "Progetti attivi".
+  const activeProjects = projectsData?.stats?.active
+    ?? projects.filter((p: any) => ['approved', 'in_progress', 'review'].includes(p.status)).length;
   const expiringDomains = domains.filter((d: any) => {
     if (!d.expiration_date) return false;
     const days = Math.ceil((new Date(d.expiration_date).getTime() - Date.now()) / (1000 * 60 * 60 * 24));

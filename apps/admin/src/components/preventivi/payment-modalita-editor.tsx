@@ -202,7 +202,7 @@ export function PaymentModalitaEditor({ modalita, onChange, totalEuro, stamp, di
                   const setRata = (next: TemplateRata) => setRate(mi, m.rate.map((x, j) => (j === ri ? next : x)));
                   return (
                     <div key={ri} className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
+                      <div className="flex items-center gap-1.5">
                         <div className="relative w-[4.5rem] shrink-0">
                           <Input
                             className={cn('h-7 pr-5 text-[11px] tabular-nums', !preview.sum_ok && 'border-destructive/60')}
@@ -266,7 +266,7 @@ export function PaymentModalitaEditor({ modalita, onChange, totalEuro, stamp, di
                         )}
                         {shownRule === 'milestone' && (
                           <Input
-                            className={cn('h-7 w-40 shrink-0 text-[11px]', row.problem && 'border-destructive')}
+                            className={cn('h-7 min-w-[7rem] flex-1 text-[11px]', row.problem && 'border-destructive')}
                             value={r.scadenza ? String(r.fase ?? '') : (rule.milestone ?? '')}
                             disabled={disabled}
                             placeholder="Alla consegna"
@@ -274,18 +274,10 @@ export function PaymentModalitaEditor({ modalita, onChange, totalEuro, stamp, di
                             onChange={(e) => setRata(updateRataRule(r, row.position, { fase: e.target.value }))}
                           />
                         )}
-                        <Input
-                          className="h-7 min-w-[8rem] flex-1 text-[11px]"
-                          value={r.momento ?? ''}
-                          disabled={disabled}
-                          placeholder="Testo nel documento (es. Alla firma)"
-                          aria-label={`Testo della rata ${ri + 1} nel documento`}
-                          title="Testo mostrato nel PDF accanto alla rata"
-                          onChange={(e) => setRata(updateRataMomento(r, row.position, e.target.value))}
-                        />
+                        {shownRule !== 'milestone' && <span className="flex-1" aria-hidden />}
                         <span
                           className={cn(
-                            'w-[5.5rem] shrink-0 text-right text-[11px] font-medium tabular-nums',
+                            'ml-auto w-[5.5rem] shrink-0 text-right text-[11px] font-medium tabular-nums',
                             (!preview.sum_ok || row.amount_cents == null) && 'text-muted-foreground',
                           )}
                         >
@@ -301,6 +293,18 @@ export function PaymentModalitaEditor({ modalita, onChange, totalEuro, stamp, di
                         >
                           <Trash2 className="h-2.5 w-2.5" />
                         </Button>
+                      </div>
+                      <div className="flex items-center gap-1.5 pl-[5rem]">
+                        <span className="shrink-0 text-[10px] text-muted-foreground">Nel documento</span>
+                        <Input
+                          className="h-7 flex-1 text-[11px]"
+                          value={r.momento ?? ''}
+                          disabled={disabled}
+                          placeholder="es. Alla firma"
+                          aria-label={`Testo della rata ${ri + 1} nel documento`}
+                          title="Testo mostrato nel PDF accanto alla rata"
+                          onChange={(e) => setRata(updateRataMomento(r, row.position, e.target.value))}
+                        />
                       </div>
                       {row.problem && <p className="pl-1 text-[10px] text-destructive">{row.problem}</p>}
                     </div>

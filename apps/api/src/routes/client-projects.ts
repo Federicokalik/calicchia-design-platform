@@ -178,6 +178,8 @@ clientProjects.get('/', async (c) => {
   const stats = {
     total: allProjects.length,
     in_progress: allProjects.filter((p) => p.status === 'in_progress').length,
+    // Attivi: contratto firmato e lavoro non chiuso (approvato, in corso, in revisione).
+    active: allProjects.filter((p) => ['approved', 'in_progress', 'review'].includes(String(p.status))).length,
     completed: allProjects.filter((p) => p.status === 'completed').length,
     overdue: allProjects.filter((p) => p.is_overdue).length,
   };
