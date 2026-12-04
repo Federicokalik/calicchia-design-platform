@@ -26,7 +26,7 @@ Importi (centesimi): base = importo fisso, oppure totale scontato + bollo, oppur
 2. Con più modalità il cliente deve sceglierne una (`payment_option_id`); con una sola è implicita.
 3. In un'unica transazione, con la riga del preventivo bloccata:
    - il preventivo passa a `signed` con firma, modalità scelta e hash probatorio (contenuto + piano scelto + firmatario + firma);
-   - nasce il progetto (`approved`, budget = totale, fasi dalle tempistiche del preventivo), se il preventivo ha un cliente e la creazione automatica è attiva;
+   - nasce il progetto (`active` dalla fase 7, prima `approved`; budget = totale, fasi dalle tempistiche del preventivo con la prima attiva), se il preventivo ha un cliente e la creazione automatica è attiva;
    - le rate della modalità scelta diventano rate del progetto e quindi crediti (`receivables`, con cliente, progetto e preventivo);
    - la trattativa d'origine passa a vinta, con cliente e progetto.
 
