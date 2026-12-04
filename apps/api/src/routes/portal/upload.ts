@@ -280,7 +280,7 @@ uploadRoutes.post('/done', portalClientAuth, async (c) => {
       title: `${who} ha caricato un file`,
       body: `${uploadName} (${formatBytes(uploadSize)})${projectName ? `\nProgetto: ${projectName}` : '\nSenza progetto: associalo dalla scheda del progetto'}`,
       entity: { type: 'client_upload', id: String(upload.id) },
-      url: uploadProjectId ? `/progetti/${uploadProjectId}?tab=file-cliente` : `/clienti/${customerId}?tab=files`,
+      url: uploadProjectId ? `/progetti/${uploadProjectId}?tab=file` : `/clienti/${customerId}?tab=files`,
       metadata: { customer_id: customerId, project_id: uploadProjectId },
     });
   }

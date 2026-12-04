@@ -33,7 +33,7 @@ export interface NotifyInput {
   body?: string | null;
   /** Elemento a cui si riferisce (per filtri e link). */
   entity?: { type: string; id: string | null | undefined } | null;
-  /** Percorso dell'admin da aprire (es. /progetti/<id>?tab=file-cliente). */
+  /** Percorso dell'admin da aprire (es. /progetti/<id>?tab=file). */
   url?: string | null;
   severity?: NotifySeverity;
   /** Stesso evento una volta sola: es. `quote:<id>:viewed`. */

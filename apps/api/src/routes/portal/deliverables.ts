@@ -63,7 +63,7 @@ deliverableRoutes.post('/deliverables/:id/approve', portalClientAuth, async (c) 
     body: `Progetto: ${projectName}${comment ? '\nCommento: ' + comment : ''}`,
     severity: 'success',
     entity: { type: 'project', id: projectId },
-    url: `/progetti/${projectId}?tab=consegne`,
+    url: `/progetti/${projectId}?tab=file`,
     metadata: { deliverable_id: deliverableId, outcome: 'approved' },
   });
 
@@ -137,7 +137,7 @@ deliverableRoutes.post('/deliverables/:id/reject', portalClientAuth, async (c) =
     body: `Progetto: ${projectName}\nCommento: ${comment}`,
     severity: 'warning',
     entity: { type: 'project', id: projectId },
-    url: `/progetti/${projectId}?tab=consegne`,
+    url: `/progetti/${projectId}?tab=file`,
     metadata: { deliverable_id: deliverableId, outcome: 'revision_requested' },
   });
 
