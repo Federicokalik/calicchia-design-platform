@@ -54,14 +54,14 @@ function day(offset: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-async function ok<T = any>(res: { status: number; json: T; text: string }, what: string): Promise<T> { // eslint-disable-line @typescript-eslint/no-explicit-any
+async function ok<T = any>(res: { status: number; json: T; text: string }, what: string): Promise<T> {
   if (res.status >= 300) throw new Error(`${what}: ${res.status} ${res.text.slice(0, 300)}`);
   return res.json;
 }
 
 // ─── Pulizia (rilanciabile) ───────────────────────────────
 await sql`ALTER TABLE e_invoices DISABLE TRIGGER e_invoices_immutable`.catch(() => undefined);
-await sql.begin(async (tx: any) => { // eslint-disable-line @typescript-eslint/no-explicit-any
+await sql.begin(async (tx: any) => {
   await tx`DELETE FROM e_invoices`.catch(() => undefined);
   await tx`DELETE FROM payment_allocations`;
   await tx`DELETE FROM payments`;
