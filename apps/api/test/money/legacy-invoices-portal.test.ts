@@ -27,6 +27,8 @@ import { withEnv } from '../helpers/env';
 import { api } from '../helpers/http';
 import { purgeEInvoices } from '../helpers/einvoices';
 import { savePrivateFile } from '../../src/lib/private-files';
+import { addCustomerPerson } from '../../src/lib/people/service';
+import { executeTool } from '../../src/lib/agent/tools';
 
 useTestDatabase();
 const crm = useCrmFixtures('legacy-invoices-f8');
@@ -48,6 +50,8 @@ onBeforeDatabaseClose(async () => {
   await sql`DELETE FROM subscriptions WHERE customer_id = ANY(${customerIds}::uuid[])`;
   await sql`DELETE FROM proformas WHERE customer_id = ANY(${customerIds}::uuid[])`;
   await sql`DELETE FROM invoices WHERE customer_id = ANY(${customerIds}::uuid[])`;
+  await sql`DELETE FROM client_projects WHERE customer_id = ANY(${customerIds}::uuid[])`;
+  await sql`DELETE FROM people WHERE email_norm LIKE ${'%@f8-people.example.test'}`;
 });
 
 async function customer(overrides: Record<string, unknown> = {}) {
@@ -270,5 +274,20 @@ describe('retention e GDPR', () => {
     assert.equal(res.status, 200, res.text);
     const hit = res.json.results.invoices.find((r: { id: string }) => r.id === inv.id);
     assert.equal(hit?.source, 'einvoice');
+  });
+});
+
+describe('assistente: cliente trovato da una qualunque sua persona', () => {
+  test('l’email di chi riceve le fatture (non referente) porta al cliente', async () => {
+    const c = await customer();
+    const billing = `amministrazione-${randomUUID().slice(0, 8)}@f8-people.example.test`;
+    await addCustomerPerson(c.id, { full_name: 'Ufficio amministrazione', email: billing, roles: ['billing'] });
+
+    const res = JSON.parse(await executeTool('create_project', { customer_email: billing.toUpperCase(), name: crm.name('progetto da MCP') }));
+    assert.equal(res.created?.customer_id, c.id, JSON.stringify(res));
+
+    const dup = JSON.parse(await executeTool('create_customer', { contact_name: 'Doppione', email: billing }));
+    assert.match(String(dup.error), /già esistente/);
+    assert.equal(dup.existing?.id, c.id);
   });
 });

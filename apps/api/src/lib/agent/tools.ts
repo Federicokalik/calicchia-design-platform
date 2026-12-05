@@ -16,6 +16,7 @@ import { fromZonedTime } from 'date-fns-tz';
 import { z, type ZodTypeAny } from 'zod';
 import { sql, jsonb } from '../../db';
 import { ensureProjectForQuoteNow } from '../quotes/project';
+import { customerIdByEmail } from '../people/service';
 import { ProjectStatusError, changeProjectStatus, isProjectStatus, type ProjectStatus } from '../projects/status';
 import type { Tx } from '../money/ledger';
 import { logger } from '../logger';
@@ -789,9 +790,11 @@ export const tools: ToolDefinition[] = [
       // P.IVA & co. nelle colonne (169), anche se passate dentro billing_address.
       const { addressPatch, fiscal } = resolveFiscalInput(parsedBilling);
       const billingAddress = addressPatch ?? {};
-      const existing = await sql`SELECT id, contact_name FROM customers WHERE email = ${email} AND deleted_at IS NULL LIMIT 1`;
-      if (existing.length > 0) {
-        return JSON.stringify({ error: 'Cliente con questa email già esistente', existing: existing[0] });
+      // Una qualunque persona del cliente, non solo il referente principale (fase 8).
+      const existingId = await customerIdByEmail(email);
+      if (existingId) {
+        const [existing] = await sql`SELECT id, contact_name FROM customers WHERE id = ${existingId}`;
+        return JSON.stringify({ error: 'Cliente con questa email già esistente', existing });
       }
       const [row] = await sql`
         INSERT INTO customers (contact_name, email, company_name, phone, notes, tags, billing_emails, billing_address,
@@ -840,7 +843,8 @@ export const tools: ToolDefinition[] = [
     execute: async (args) => {
       let customerId = args.customer_id as string | undefined;
       if (!customerId && args.customer_email) {
-        const [c] = await sql`SELECT id FROM customers WHERE email = ${(args.customer_email as string).toLowerCase().trim()} AND deleted_at IS NULL LIMIT 1`;
+        const found = await customerIdByEmail(args.customer_email as string);
+        const c = found ? { id: found } : undefined;
         if (!c) return JSON.stringify({ error: 'Cliente non trovato per email; crealo prima con create_customer' });
         customerId = c.id as string;
       }
@@ -941,7 +945,8 @@ export const tools: ToolDefinition[] = [
       let customerId = args.customer_id as string | undefined;
       let customerEmail = (args.customer_email as string | undefined)?.toLowerCase().trim();
       if (!customerId && customerEmail) {
-        const [c] = await sql`SELECT id FROM customers WHERE email = ${customerEmail} AND deleted_at IS NULL LIMIT 1`;
+        const found = await customerIdByEmail(customerEmail);
+        const c = found ? { id: found } : undefined;
         if (!c) return JSON.stringify({ error: 'Cliente non trovato per email' });
         customerId = c.id as string;
       }
@@ -1731,7 +1736,8 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
     execute: async (args) => {
       let customerId = args.customer_id as string | undefined;
       if (!customerId && args.customer_email) {
-        const [c] = await sql`SELECT id FROM customers WHERE email = ${(args.customer_email as string).toLowerCase().trim()} AND deleted_at IS NULL LIMIT 1`;
+        const found = await customerIdByEmail(args.customer_email as string);
+        const c = found ? { id: found } : undefined;
         if (!c) return JSON.stringify({ error: 'Cliente non trovato per email' });
         customerId = c.id as string;
       }
@@ -2700,7 +2706,8 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
     execute: async (args) => {
       let customerId = args.customer_id as string | undefined;
       if (!customerId && args.customer_email) {
-        const [c] = await sql`SELECT id FROM customers WHERE email = ${(args.customer_email as string).toLowerCase().trim()} AND deleted_at IS NULL LIMIT 1`;
+        const found = await customerIdByEmail(args.customer_email as string);
+        const c = found ? { id: found } : undefined;
         if (c) customerId = c.id as string;
       }
       // client_projects.customer_id è obbligatorio: senza cliente l'insert falliva.
@@ -2754,7 +2761,8 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
       }
       let customerId = args.customer_id as string | undefined;
       if (!customerId && args.customer_email) {
-        const [c] = await sql`SELECT id FROM customers WHERE email = ${(args.customer_email as string).toLowerCase().trim()} AND deleted_at IS NULL LIMIT 1`;
+        const found = await customerIdByEmail(args.customer_email as string);
+        const c = found ? { id: found } : undefined;
         if (c) customerId = c.id as string;
       }
       const paidDate = (args.paid_date as string) || new Date().toISOString().slice(0, 10);
