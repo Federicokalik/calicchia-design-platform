@@ -57,7 +57,7 @@ INSERT INTO workflows (name, description, status, trigger_type, trigger_config, 
   '[
     {"id":"t1","type":"trigger_cron","position":{"x":50,"y":200},"data":{"label":"Ogni venerdì ore 17"}},
     {"id":"q1","type":"tool_db_query","position":{"x":300,"y":150},"data":{"label":"Stats lead","query":"SELECT COUNT(*) as new_leads FROM leads WHERE created_at >= date_trunc(''week'', CURRENT_DATE)"}},
-    {"id":"q2","type":"tool_db_query","position":{"x":300,"y":300},"data":{"label":"Stats revenue","query":"SELECT COALESCE(SUM(amount),0) as revenue FROM payment_tracker WHERE status=''pagata'' AND paid_date >= date_trunc(''week'', CURRENT_DATE)"}},
+    {"id":"q2","type":"tool_db_query","position":{"x":300,"y":300},"data":{"label":"Stats revenue","query":"SELECT ROUND(COALESCE(SUM(amount_cents - COALESCE(refunded_cents, 0)), 0) / 100.0, 2) as revenue FROM payments WHERE voided_at IS NULL AND received_on >= date_trunc(''week'', CURRENT_DATE)"}},
     {"id":"s1","type":"llm_summarize","position":{"x":600,"y":200},"data":{"label":"Genera report","max_length":300,"style":"narrativo, con emoji"}},
     {"id":"n1","type":"tool_send_telegram","position":{"x":850,"y":200},"data":{"label":"Invia report","message":"📊 Report Settimanale\n\n{{summary}}"}},
     {"id":"b1","type":"output_brain_fact","position":{"x":1100,"y":200},"data":{"label":"Salva in memoria","entity_type":"general","fact":"Report settimana: {{summary}}"}}

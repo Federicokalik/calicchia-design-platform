@@ -333,10 +333,13 @@ export const NODE_TYPES: Record<string, NodeTypeDefinition> = {
       // which are bound as $1..$n. See validateReadOnlyQuery above.
       const query = String(config.query || '');
 
+      // Query rifiutata o in errore: il nodo fallisce. Prima restituiva
+      // { rows: [], error } e il workflow proseguiva come riuscito: i nodi
+      // dopo (es. il riassunto LLM dei digest) lavoravano su dati vuoti e
+      // workflows.last_error restava NULL. Lanciando, l'engine segna
+      // l'esecuzione 'failed', scrive last_error e lo segnala al job.
       const rejection = validateReadOnlyQuery(query);
-      if (rejection) {
-        return { rows: [], count: 0, error: rejection };
-      }
+      if (rejection) throw new Error(rejection);
 
       // Only the params array is interpolated — safe, since params are bound,
       // not concatenated into SQL.
@@ -345,20 +348,21 @@ export const NODE_TYPES: Record<string, NodeTypeDefinition> = {
         typeof p === 'string' ? interpolate(p, input) : p
       );
 
+      const text = query.trim().replace(/;\s*$/, '');
+      let rows: unknown;
       try {
-        const text = query.trim().replace(/;\s*$/, '');
         // Transazione di sola lettura: nessuna scrittura né set_config persistente sulla connessione condivisa.
         // eslint-disable-next-line @typescript-eslint/no-explicit-any -- tx di postgres-js
-        const rows = await sql.begin(async (tx: any) => {
+        rows = await sql.begin(async (tx: any) => {
           await tx`SET TRANSACTION READ ONLY`;
           return tx.unsafe(text, params);
         });
-        const list = Array.isArray(rows) ? rows : [];
-        const capped = list.slice(0, QUERY_MAX_ROWS);
-        return { rows: capped, count: capped.length, truncated: list.length > QUERY_MAX_ROWS };
       } catch (err) {
-        return { rows: [], count: 0, error: err instanceof Error ? err.message : 'Query error' };
+        throw new Error(`Query DB fallita: ${err instanceof Error ? err.message : String(err)}`);
       }
+      const list = Array.isArray(rows) ? rows : [];
+      const capped = list.slice(0, QUERY_MAX_ROWS);
+      return { rows: capped, count: capped.length, truncated: list.length > QUERY_MAX_ROWS };
     },
   },
   tool_send_email: {

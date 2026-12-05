@@ -16,6 +16,7 @@
  *   pnpm --filter @calicchia/api seed:workflows
  */
 import postgres from 'postgres';
+import { DAILY_DIGEST_QUERY, WEEKLY_DIGEST_QUERY } from '../src/lib/workflow/default-queries';
 
 const DATABASE_URL = process.env.DATABASE_URL;
 if (!DATABASE_URL) {
@@ -190,12 +191,8 @@ const TEMPLATES: WorkflowTemplate[] = [
         id: 'q',
         type: 'tool_db_query',
         data: {
-          query:
-            'SELECT ' +
-            "(SELECT COUNT(*) FROM leads WHERE created_at > NOW() - INTERVAL '24 hours') AS leads_24h, " +
-            "(SELECT COUNT(*) FROM calendar_bookings WHERE created_at > NOW() - INTERVAL '24 hours') AS bookings_24h, " +
-            "(SELECT COUNT(*) FROM payments WHERE created_at > NOW() - INTERVAL '24 hours' AND status = 'completed') AS payments_24h, " +
-            "(SELECT COALESCE(SUM(amount), 0) FROM payments WHERE created_at > NOW() - INTERVAL '24 hours' AND status = 'completed') AS revenue_24h",
+          // Registro incassi (fase 3): vedi src/lib/workflow/default-queries.ts.
+          query: DAILY_DIGEST_QUERY,
           params: [],
         },
       },
@@ -266,13 +263,7 @@ const TEMPLATES: WorkflowTemplate[] = [
         id: 'q',
         type: 'tool_db_query',
         data: {
-          query:
-            'SELECT ' +
-            "(SELECT COUNT(*) FROM leads WHERE created_at > NOW() - INTERVAL '7 days') AS leads_7d, " +
-            "(SELECT COUNT(*) FROM calendar_bookings WHERE created_at > NOW() - INTERVAL '7 days') AS bookings_7d, " +
-            "(SELECT COUNT(*) FROM payments WHERE created_at > NOW() - INTERVAL '7 days' AND status = 'completed') AS payments_7d, " +
-            "(SELECT COALESCE(SUM(amount), 0) FROM payments WHERE created_at > NOW() - INTERVAL '7 days' AND status = 'completed') AS revenue_7d, " +
-            "(SELECT COUNT(*) FROM client_projects WHERE created_at > NOW() - INTERVAL '7 days') AS new_projects_7d",
+          query: WEEKLY_DIGEST_QUERY,
           params: [],
         },
       },
