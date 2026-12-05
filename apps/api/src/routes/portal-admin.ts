@@ -8,6 +8,7 @@ import { Hono } from 'hono';
 import { sql, jsonb } from '../db';
 import { fail } from '../lib/responses';
 import { logger } from '../lib/logger';
+import { customerEInvoices, customerLegacyInvoices } from '../lib/einvoice/portal';
 
 const log = logger.child({ scope: 'portal-admin' });
 
@@ -96,14 +97,13 @@ portalAdmin.get('/preview/:customer_id', async (c) => {
     ORDER BY ps.due_date ASC NULLS LAST
   ` as Array<Record<string, unknown>>;
 
-  const invoiceRows = await sql`
-    SELECT id, invoice_number, status, subtotal, tax_amount, total,
-           issue_date, due_date, payment_status, line_items, created_at,
-           sdi_status, sdi_xml_generated_at, sdi_xml_filename
-    FROM invoices
-    WHERE customer_id = ${customerId}
-    ORDER BY issue_date DESC NULLS LAST
-  ` as Array<Record<string, unknown>>;
+  // Le stesse fatture del portale (fase 8): elettroniche emesse + storico.
+  const [einvoiceRows, legacyInvoiceRows] = await Promise.all([
+    customerEInvoices(customerId),
+    customerLegacyInvoices(customerId),
+  ]);
+  const invoiceRows = [...einvoiceRows, ...legacyInvoiceRows]
+    .sort((a, b) => String(b.issue_date ?? '').localeCompare(String(a.issue_date ?? ''))) as Array<Record<string, unknown>>;
 
   const numberOrNull = (value: unknown): number | null => (
     value === null || value === undefined ? null : Number(value)

@@ -9,8 +9,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { formatPhoneE164 } from '@/lib/format';
-import { cn } from '@/lib/utils';
 import { QUOTE_STATUS_META, effectiveQuoteStatus } from '@/lib/quote-status';
+import { STATUS_INFO, type EInvoice } from '@/lib/einvoices';
 
 interface Customer {
   id: string;
@@ -44,14 +44,7 @@ interface Quote {
   created_at?: string | null;
 }
 
-interface Invoice {
-  id: string;
-  invoice_number: string | null;
-  status: string;
-  total: number | null;
-  issue_date: string | null;
-  due_date: string | null;
-}
+type Invoice = Pick<EInvoice, 'id' | 'number' | 'status' | 'document_type' | 'issue_date' | 'total'>;
 
 interface CustomerPanelProps {
   open: boolean;
@@ -71,13 +64,6 @@ function fmtDate(s: string | null | undefined) {
 }
 
 
-const INVOICE_STATUS_BADGE: Record<string, string> = {
-  draft: 'bg-muted text-muted-foreground',
-  open: 'bg-blue-100 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
-  paid: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300',
-  void: 'bg-rose-100 text-rose-700 dark:bg-rose-950/40 dark:text-rose-300',
-  overdue: 'bg-amber-100 text-amber-700 dark:bg-amber-950/40 dark:text-amber-300',
-};
 
 export function CustomerPanel({ open, onOpenChange, customerId, leadId }: CustomerPanelProps) {
   const isCustomer = Boolean(customerId);
@@ -114,7 +100,8 @@ export function CustomerPanel({ open, onOpenChange, customerId, leadId }: Custom
 
   const { data: invoicesData } = useQuery<{ invoices: Invoice[] }>({
     queryKey: ['wa-panel-invoices', customerId],
-    queryFn: () => apiFetch(`/api/invoices?customer_id=${customerId}`),
+    // Fatture elettroniche (fase 8): la tabella di prima è solo storico.
+    queryFn: () => apiFetch(`/api/einvoices?customer_id=${customerId}&limit=5`),
     enabled: open && Boolean(customerId),
   });
   const invoices = (invoicesData?.invoices ?? []).slice(0, 5);
@@ -225,14 +212,14 @@ function CustomerBody({ customer, quotes, invoices }: { customer: Customer | und
           <ul className="space-y-2">
             {invoices.map((i) => (
               <li key={i.id} className="rounded-md border bg-card p-2.5">
-                <Link to={`/fatturazione?invoice=${i.id}`} className="block hover:underline">
+                <Link to={`/fatture?id=${i.id}`} className="block hover:underline">
                   <div className="flex items-center justify-between gap-2">
                     <p className="text-sm font-medium truncate">
                       <Receipt className="h-3.5 w-3.5 inline mr-1 opacity-50" />
-                      {i.invoice_number || i.id.slice(0, 8)}
+                      {i.document_type === 'TD04' ? 'Nota di credito ' : ''}{i.number || 'Bozza'}
                     </p>
-                    <Badge variant="outline" className={cn('text-[10px]', INVOICE_STATUS_BADGE[i.status] || '')}>
-                      {i.status}
+                    <Badge variant={STATUS_INFO[i.status]?.variant ?? 'outline'} className="text-[10px]">
+                      {STATUS_INFO[i.status]?.label ?? i.status}
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs text-muted-foreground">

@@ -175,6 +175,9 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
     geoAudits,
     quotes,
     invoices,
+    einvoices,
+    proformas,
+    payments,
   ] = await Promise.all([
     sql`SELECT name, email, phone, company, message, services, sectors, wants_call, wants_meet, source_page, brand_palette, created_at FROM contacts WHERE LOWER(email) = ${email}`,
     sql`SELECT email, name, status, confirmed_at, created_at FROM newsletter_subscribers WHERE LOWER(email) = ${email}`,
@@ -237,6 +240,24 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
       ? sql`SELECT id, invoice_number, issue_date, total, status FROM invoices
             WHERE customer_id = ANY(${customerIds as any}) ORDER BY issue_date`
       : Promise.resolve([] as any[]),
+    // Fase 8: le fatture vere (elettroniche) e la loro copia dei dati del
+    // cliente, le proforma e gli incassi: prima l'export li ometteva.
+    customerIds.length
+      ? sql`SELECT id, document_type, number, issue_date, status, total_cents, customer_snapshot, sdi_state
+            FROM e_invoices WHERE customer_id = ANY(${customerIds as any}) AND status <> 'draft'
+            ORDER BY issue_date`
+      : Promise.resolve([] as any[]),
+    customerIds.length
+      ? sql`SELECT id, number, issue_date, due_date, status, total_cents, customer_snapshot, paid_at
+            FROM proformas WHERE customer_id = ANY(${customerIds as any}) AND status <> 'draft'
+            ORDER BY issue_date`
+      : Promise.resolve([] as any[]),
+    customerIds.length
+      ? sql`SELECT id, amount_cents, refunded_cents, currency, received_on, method, payer_name, payer_email, description, voided_at
+            FROM payments WHERE customer_id = ANY(${customerIds as any}) OR LOWER(payer_email) = ${email}
+            ORDER BY received_on`
+      : sql`SELECT id, amount_cents, refunded_cents, currency, received_on, method, payer_name, payer_email, description, voided_at
+            FROM payments WHERE LOWER(payer_email) = ${email} ORDER BY received_on`,
   ]);
 
   return c.json({
@@ -251,6 +272,9 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
     geo_audits: geoAudits,
     quotes,
     invoices,
+    e_invoices: einvoices,
+    proformas,
+    payments,
     whatsapp_conversations: waConvs,
     whatsapp_messages: waMessages,
     communication_preferences: commPrefs,
@@ -276,7 +300,8 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
 //      fiscal links survive in anonymized form.
 //
 //  • RETAINED / MANUAL — not touched here, surfaced in the response:
-//      invoices/payments/quotes (legal retention), email_messages (mailbox
+//      invoices/e_invoices/proformas/payments/quotes (legal retention: le
+//      fatture elettroniche tengono la loro copia dei dati), email_messages (mailbox
 //      correspondence — controller's business record, manual review),
 //      client_uploads files on storage, and the Stripe customer (separate
 //      processor). cookie_consents/analytics hold no person-linkable PII.

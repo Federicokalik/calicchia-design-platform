@@ -14,7 +14,7 @@ export const DOMAIN_NOTES: Readonly<Record<string, string>> = {
   '/api/quotes': 'Preventivi v1 (legacy) e piani di pagamento da preventivo.',
   '/api/quotes-v2': 'Preventivi correnti: CRUD, invio al cliente (send), invio programmato, import HTML/markdown.',
   '/api/signables': 'Documenti da firmare (contratti, NDA): CRUD e invio per firma.',
-  '/api/invoices': 'Fatture: CRUD e cambio stato (emessa, pagata, ...).',
+  '/api/invoices': 'Fatture di prima della fatturazione elettronica: storico in sola lettura (GET elenco e dettaglio). Le scritture rispondono 410: le fatture si emettono da /api/einvoices.',
   '/api/payments': 'Pagamenti e scadenzari (schedules), anche da preventivo.',
   '/api/payment-tracker': 'Monitoraggio incassi e scadenze.',
   '/api/subscriptions': 'Abbonamenti ricorrenti dei clienti.',

@@ -26,7 +26,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { useTopbar } from '@/hooks/use-topbar';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { apiFetch } from '@/lib/api';
-import { downloadSdiXml } from '@/lib/sdi';
+import { downloadWithToast } from '@/lib/einvoices';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
 import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
@@ -44,6 +44,15 @@ import {
   PORTAL_PROJECT_STATUSES, PROJECT_CATEGORY_LABELS, PROJECT_TYPE_LABELS, projectStatusLabel, type ProjectCategory, type ProjectType,
 } from '@/types/projects';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
+
+/** Stati delle fatture nell'anteprima del portale (come le vede il cliente). */
+const PREVIEW_INVOICE_STATUS: Record<string, string> = {
+  paid: 'Pagata',
+  open: 'Da pagare',
+  credit_note: 'Nota di credito',
+  void: 'Annullata',
+  overdue: 'Scaduta',
+};
 
 // key per id: gli input non controllati (defaultValue + salvataggio su blur)
 // riusati passando da un record all'altro mostravano, e al blur salvavano,
@@ -138,9 +147,9 @@ function ClienteDetailPage() {
       id: string; invoice_number: string | null; status: string;
       total: number | string; issue_date: string | null;
       due_date: string | null; payment_status: string | null;
-      sdi_status: 'pending' | 'generated' | 'sent' | 'accepted' | 'rejected' | null;
-      sdi_xml_generated_at: string | null;
-      sdi_xml_filename: string | null;
+      /** Fase 8: 'einvoice' = fattura elettronica (PDF di cortesia), 'legacy' = storico. */
+      source: 'einvoice' | 'legacy';
+      document_type: string;
     }>;
     summary: {
       projects_total: number; projects_visible: number;
@@ -1021,48 +1030,36 @@ function ClienteDetailPage() {
                     <p className="text-xs text-muted-foreground px-4 py-3">Nessuna fattura.</p>
                   ) : (
                     <div className="divide-y">
-                      {portalPreviewData.invoices.map((i) => {
-                        const sdiGenerated = i.sdi_status && i.sdi_status !== 'pending';
-                        const sdiTitle = i.status === 'draft'
-                          ? 'Emetti la fattura prima di generare XML SDI'
-                          : sdiGenerated
-                            ? `XML SDI già generato${i.sdi_xml_generated_at ? ` il ${new Date(i.sdi_xml_generated_at).toLocaleDateString('it-IT')}` : ''} · clicca per riscaricare`
-                            : 'Scarica XML FatturaPA';
-
-                        return (
-                          <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate">{i.invoice_number || 'Bozza'}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {i.issue_date ? new Date(i.issue_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
-                              </p>
-                            </div>
-                            <Badge variant="outline" className="text-[10px] shrink-0">{i.status}</Badge>
-                            <span className="text-sm font-semibold tabular-nums shrink-0">
-                              €{Number(i.total || 0).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
-                            </span>
+                      {portalPreviewData.invoices.map((i) => (
+                        <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium truncate">
+                              {i.document_type === 'TD04' ? 'Nota di credito ' : ''}{i.invoice_number || '—'}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {i.issue_date ? new Date(i.issue_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
+                              {i.source === 'legacy' ? ' · storico' : ''}
+                            </p>
+                          </div>
+                          <Badge variant="outline" className="text-[10px] shrink-0">{PREVIEW_INVOICE_STATUS[i.status] ?? i.status}</Badge>
+                          <span className="text-sm font-semibold tabular-nums shrink-0">
+                            €{Number(i.total || 0).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                          </span>
+                          {i.source === 'einvoice' && (
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 shrink-0"
-                              disabled={i.status === 'draft'}
-                              title={sdiTitle}
-                              onClick={async () => {
-                                try {
-                                  await downloadSdiXml(i.id);
-                                  toast.success('XML SDI scaricato');
-                                  queryClient.invalidateQueries({ queryKey: ['portal-preview', id] });
-                                } catch (err) {
-                                  toast.error(err instanceof Error ? err.message : 'Errore generazione XML');
-                                }
-                              }}
+                              title="Scarica il PDF di cortesia (quello che vede il cliente)"
+                              aria-label="Scarica il PDF di cortesia"
+                              onClick={() => void downloadWithToast(i.id, 'pdf')}
                             >
-                              <FileCode2 className={cn('h-3.5 w-3.5', sdiGenerated && 'text-emerald-600')} />
+                              <FileCode2 className="h-3.5 w-3.5" />
                             </Button>
-                          </div>
-                        );
-                      })}
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

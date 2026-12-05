@@ -19,9 +19,13 @@ search.get('/', async (c) => {
       WHERE contact_name ILIKE ${searchTerm} OR email ILIKE ${searchTerm} OR company_name ILIKE ${searchTerm}
       LIMIT ${limit}
     `,
+    // Fatture elettroniche (fase 8) prima, poi lo storico di prima.
     sql`
-      SELECT id, invoice_number, customer_id, status FROM invoices
-      WHERE invoice_number ILIKE ${searchTerm}
+      (SELECT id, number AS invoice_number, customer_id, status, 'einvoice' AS source FROM e_invoices
+       WHERE number ILIKE ${searchTerm} ORDER BY issue_date DESC NULLS LAST LIMIT ${limit})
+      UNION ALL
+      (SELECT id, invoice_number, customer_id, status::text, 'legacy' AS source FROM invoices
+       WHERE invoice_number ILIKE ${searchTerm} AND deleted_at IS NULL LIMIT ${limit})
       LIMIT ${limit}
     `,
     sql`

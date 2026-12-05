@@ -14,7 +14,7 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import { sql, useTestDatabase } from '../helpers/db';
-import { TEST_BUSINESS_PROFILE, useCrmFixtures, withSettings } from '../helpers/crm';
+import { useCrmFixtures, withSettings } from '../helpers/crm';
 import { api } from '../helpers/http';
 import { defaultTaxRate } from '../../src/lib/tax/default-rate';
 import { generateFatturaPAXml, type FatturaPALineItem } from '../../src/lib/sdi/xml';
@@ -34,15 +34,18 @@ describe('aliquota di default', () => {
     assert.equal(await withSettings(ORDINARIO, () => defaultTaxRate()), 22);
   });
 
-  test('POST /api/invoices senza tax_rate → 0 in forfettario (prima 22)', async () => {
+  test('POST /api/invoices: le fatture di prima sono storico (410), niente righe nuove', async () => {
+    // Fase 8: le fatture si emettono da Fatture elettroniche, dove l'aliquota
+    // è quella del regime (test/money/einvoices.test.ts).
     const c = await crm.customer();
     try {
       const res = await api.post('/api/invoices', {
         auth: 'admin',
         body: { customer_id: c.id, subtotal: 100, total: 100, line_items: [{ description: 'Sito', quantity: 1, unit_price: 100, amount: 100 }] },
       });
-      assert.equal(res.status, 201, res.text);
-      assert.equal(Number(res.json.invoice.tax_rate), 0);
+      assert.equal(res.status, 410, res.text);
+      const [{ n }] = await sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM invoices WHERE customer_id = ${c.id}`;
+      assert.equal(n, 0);
     } finally {
       await cleanupInvoices(c.id);
     }
@@ -127,31 +130,18 @@ describe('XML SDI: DatiBollo e rivalsa', () => {
     assert.doesNotMatch(below, /DatiBollo/);
   });
 
-  test('GET /api/invoices/:id/sdi-xml: dati fiscali dalle colonne del cliente e DatiBollo', async () => {
-    const c = await crm.customer({
-      company_name: 'Crimatek Srl',
-      vat_number: '12345678903',
-      sdi_code: 'M5UXCR1',
-      billing_address: { street: 'Via Roma 1', postal_code: '00100', city: 'Roma', province: 'RM', country: 'IT' },
-    });
+  test('GET /api/invoices/:id/sdi-xml: XML fatto a mano dalle fatture di prima eliminato (410)', async () => {
+    // L'XML con DatiBollo e dati fiscali del cliente lo producono le fatture
+    // elettroniche numerate (test/money/einvoices.test.ts), non più le righe
+    // della tabella di prima senza numerazione né trasmissione.
+    const c = await crm.customer({ company_name: 'Crimatek Srl', vat_number: '12345678903', sdi_code: 'M5UXCR1' });
     const [inv] = await sql<Array<{ id: string }>>`
-      INSERT INTO invoices ${sql({
-        customer_id: c.id, status: 'open', invoice_number: `T-${crm.prefix}`, subtotal: 102, total: 102, amount_due: 102, tax_rate: 0,
-        issue_date: '2026-11-05',
-        line_items: sql.json([
-          { description: 'Rinnovo dominio crimatek.com', quantity: 1, unit_price: 100, amount: 100 },
-          { description: 'Rivalsa imposta di bollo', quantity: 1, unit_price: 2, amount: 2, kind: 'stamp_duty' },
-        ]),
-      })}
+      INSERT INTO invoices ${sql({ customer_id: c.id, status: 'open', invoice_number: `T-${crm.prefix}`, subtotal: 102, total: 102, amount_due: 102, tax_rate: 0, issue_date: '2026-11-05' })}
       RETURNING id
     `;
     try {
-      const res = await withSettings({ 'business.profile': TEST_BUSINESS_PROFILE }, () => api.get(`/api/invoices/${inv.id}/sdi-xml`, { auth: 'admin' }));
-      assert.equal(res.status, 200, res.text);
-      assert.match(res.text, /<CodiceDestinatario>M5UXCR1<\/CodiceDestinatario>/);
-      assert.match(res.text, /<CessionarioCommittente>[\s\S]*<IdCodice>12345678903<\/IdCodice>/);
-      assert.match(res.text, /<DatiBollo>/);
-      assert.match(res.text, /<Natura>N1<\/Natura>/);
+      const res = await api.get(`/api/invoices/${inv.id}/sdi-xml`, { auth: 'admin' });
+      assert.equal(res.status, 410, res.text);
     } finally {
       await cleanupInvoices(c.id);
     }

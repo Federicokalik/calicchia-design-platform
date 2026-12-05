@@ -99,7 +99,7 @@ describe('task', () => {
 });
 
 describe('fatture', () => {
-  test('PUT non cambia stato né pagamenti; i campi descrittivi sì', async () => {
+  test('fatture di prima: PUT non scrive più nulla (410)', async () => {
     const customer = await crm.customer();
     const [inv] = await sql<Array<{ id: string }>>`
       INSERT INTO invoices ${sql({ customer_id: customer.id, subtotal: 100, total: 100, status: 'draft', line_items: jsonb([]) })}
@@ -107,14 +107,14 @@ describe('fatture', () => {
     `;
     invoiceIds.push(inv.id);
 
-    for (const field of ['status', 'amount_paid', 'paid_at', 'sdi_status', 'public_token']) {
+    // Fase 8: le fatture di prima sono uno storico in sola lettura: nessun
+    // campo si scrive più, né lo stato né quelli descrittivi.
+    for (const field of ['status', 'amount_paid', 'paid_at', 'sdi_status', 'public_token', 'notes']) {
       const res = await api.put(`/api/invoices/${inv.id}`, { auth: 'admin', body: { [field]: field === 'amount_paid' ? 100 : 'x' } });
-      assert.equal(res.status, 400, `${field}: ${res.text}`);
+      assert.equal(res.status, 410, `${field}: ${res.text}`);
     }
-    const ok = await api.put(`/api/invoices/${inv.id}`, { auth: 'admin', body: { notes: 'Nota aggiornata' } });
-    assert.equal(ok.status, 200, ok.text);
-    assert.equal(ok.json.invoice.notes, 'Nota aggiornata');
-    assert.equal(ok.json.invoice.status, 'draft');
+    const [row] = await sql`SELECT status, notes FROM invoices WHERE id = ${inv.id}`;
+    assert.deepEqual({ ...row }, { status: 'draft', notes: null });
   });
 });
 

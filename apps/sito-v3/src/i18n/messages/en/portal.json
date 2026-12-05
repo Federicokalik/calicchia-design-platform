@@ -336,11 +336,14 @@
         "tax": "VAT",
         "total": "Total",
         "paid": "Paid",
-        "due": "Due"
+        "due": "Due",
+        "stampDuty": "Stamp duty"
       },
       "paymentPlan": "Payment plan",
       "stripeInvoice": "Open Stripe invoice",
-      "stripePdf": "Download Stripe PDF"
+      "stripePdf": "Download Stripe PDF",
+      "pdf": "Download PDF",
+      "courtesyNote": "Courtesy copy. The tax document is the XML file sent to the Italian e-invoicing system (SDI)."
     },
     "empty": {
       "eyebrow": "No invoices",
@@ -472,6 +475,7 @@
     "deposit": "Deposit",
     "milestone": "Milestone",
     "balance": "Balance",
-    "installment": "Installment"
+    "installment": "Installment",
+    "credit_note": "Credit note"
   }
 }

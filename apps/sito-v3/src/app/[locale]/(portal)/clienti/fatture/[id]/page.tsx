@@ -148,6 +148,12 @@ export default async function FatturaDetailPage({ params }: PageProps) {
               <span>{t('invoices.detail.totals.subtotal')}</span>
               <span className="tabular-nums">{formatPortalCurrency(invoice.subtotal, locale, currency)}</span>
             </div>
+            {Number(invoice.stamp_duty ?? 0) > 0 && (
+              <div className="flex justify-between text-muted-foreground">
+                <span>{t('invoices.detail.totals.stampDuty')}</span>
+                <span className="tabular-nums">{formatPortalCurrency(invoice.stamp_duty ?? 0, locale, currency)}</span>
+              </div>
+            )}
             {Number(invoice.tax_amount ?? 0) > 0 && (
               <div className="flex justify-between text-muted-foreground">
                 <span>{t('invoices.detail.totals.tax')}</span>
@@ -203,6 +209,19 @@ export default async function FatturaDetailPage({ params }: PageProps) {
                     );
                   })}
               </ul>
+            </section>
+          )}
+
+          {/* Fattura elettronica: PDF di cortesia (il documento fiscale è l'XML allo SDI) */}
+          {invoice.source === 'einvoice' && (
+            <section className="flex flex-col gap-2">
+              <Button asChild variant="outline" size="sm" className="self-start">
+                <a href={`/api/portal/invoices/${encodeURIComponent(invoice.id)}/pdf`}>
+                  <Download aria-hidden />
+                  {t('invoices.detail.pdf')}
+                </a>
+              </Button>
+              <p className="text-sm text-muted-foreground max-w-[60ch]">{t('invoices.detail.courtesyNote')}</p>
             </section>
           )}
 

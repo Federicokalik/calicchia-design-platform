@@ -22,8 +22,17 @@ dashboardRoutes.get('/', portalClientAuth, async (c) => {
        FROM receivables r JOIN receivable_balances b ON b.receivable_id = r.id
        WHERE r.customer_id = ${customerId} AND b.status IN ('open', 'partial', 'overdue')
       ) AS total_pending,
-      (SELECT COUNT(*) FROM invoices
-       WHERE customer_id = ${customerId} AND status = 'open') AS open_invoices
+      -- Fatture da pagare: elettroniche non coperte dagli incassi abbinati
+      -- (fase 8) più le vecchie ancora aperte.
+      ((SELECT COUNT(*) FROM e_invoices ei
+        WHERE ei.customer_id = ${customerId} AND ei.document_type = 'TD01'
+          AND ei.status IN ('issued', 'sent', 'delivered', 'not_delivered', 'imported')
+          AND ei.total_cents > COALESCE((
+            SELECT SUM(eip.amount_cents) FROM e_invoice_payments eip
+            JOIN payments p ON p.id = eip.payment_id AND p.voided_at IS NULL
+            WHERE eip.invoice_id = ei.id), 0))
+       + (SELECT COUNT(*) FROM invoices
+          WHERE customer_id = ${customerId} AND status = 'open' AND deleted_at IS NULL)) AS open_invoices
   ` as Array<Record<string, unknown>>;
 
   // Pending actions: timeline events requiring client action
