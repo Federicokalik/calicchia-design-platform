@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import { sql } from '../../db';
 import { applyTranslations, getRequestLocale } from '../../lib/portal-i18n';
 import { portalAuth, type PortalEnv } from './auth';
+import { visibleProjects } from './project-access';
 
 export const projectsRoutes = new Hono<PortalEnv>();
 
@@ -41,11 +42,8 @@ function legacyPreview(project: Record<string, unknown>) {
 // ── List all projects for this customer ──────────────────
 projectsRoutes.get('/', portalAuth, async (c) => {
   const role = c.get('actor_role');
-  const actorId = c.get('actor_id');
   const locale = getRequestLocale(c);
-  const accessFilter = role === 'collaborator'
-    ? sql`cp.collaborator_id = ${actorId}`
-    : sql`cp.customer_id = ${c.get('customer_id') as string} AND cp.visible_to_client = true`;
+  const accessFilter = visibleProjects(c);
 
   // client_notes are the customer's PRIVATE annotations to their own project —
   // a collaborator working on the project does not need (and should not see)
@@ -59,22 +57,30 @@ projectsRoutes.get('/', portalAuth, async (c) => {
     SELECT
       cp.id, cp.name, cp.status, cp.progress_percentage,
       ${clientNotesExpr}, cp.project_type, cp.staging_url,
-      cp.pipeline_steps, cp.current_step,
       cp.start_date, cp.target_end_date,
       cu.company_name, cu.contact_name,
+      ph.total_phases, ph.completed_phases, ph.current_phase_id, ph.current_phase,
       (SELECT COUNT(*) FROM project_deliverables pd
        WHERE pd.project_id = cp.id AND pd.status = 'client_review') AS pending_deliverables,
       (SELECT COUNT(*) FROM project_comments pc
        WHERE pc.project_id = cp.id AND pc.is_read = false
-       AND pc.customer_id IS NULL AND pc.is_internal = false AND pc.task_id IS NULL) AS unread_messages
+       AND pc.customer_id IS NULL AND pc.channel = 'client' AND pc.task_id IS NULL) AS unread_messages
     FROM client_projects cp
     JOIN customers cu ON cu.id = cp.customer_id
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS total_phases,
+             count(*) FILTER (WHERE status = 'completed')::int AS completed_phases,
+             (array_agg(id ORDER BY (status = 'active') DESC, (status = 'pending') DESC, position)
+               FILTER (WHERE status <> 'completed'))[1] AS current_phase_id,
+             (array_agg(name ORDER BY (status = 'active') DESC, (status = 'pending') DESC, position)
+               FILTER (WHERE status <> 'completed'))[1] AS current_phase
+      FROM project_phases WHERE project_id = cp.id AND visible_to_client = true
+    ) ph ON true
     WHERE ${accessFilter}
     ORDER BY
       CASE cp.status
-        WHEN 'in_progress' THEN 1 WHEN 'review' THEN 2
-        WHEN 'approved' THEN 3 WHEN 'proposal' THEN 4
-        WHEN 'completed' THEN 5 ELSE 6
+        WHEN 'active' THEN 1 WHEN 'review' THEN 2 WHEN 'on_hold' THEN 3
+        WHEN 'draft' THEN 4 WHEN 'completed' THEN 5 ELSE 6
       END,
       cp.created_at DESC
   `) as Array<Record<string, unknown>>;
@@ -92,6 +98,15 @@ projectsRoutes.get('/', portalAuth, async (c) => {
     translatableFields,
     locale
   );
+  // Nome della fase corrente nella lingua del cliente.
+  const phaseNames = projects
+    .filter((p) => p.current_phase_id)
+    .map((p) => ({ id: p.current_phase_id as string, name: p.current_phase as string }));
+  await applyTranslations(phaseNames, 'project_phases_translations', 'id', ['name'], locale);
+  const phaseName = new Map(phaseNames.map((p) => [p.id, p.name]));
+  for (const p of projects) {
+    if (p.current_phase_id) p.current_phase = phaseName.get(String(p.current_phase_id)) ?? p.current_phase;
+  }
 
   return c.json({ projects });
 });
@@ -99,12 +114,10 @@ projectsRoutes.get('/', portalAuth, async (c) => {
 // ── Project detail ───────────────────────────────────────
 projectsRoutes.get('/:id', portalAuth, async (c) => {
   const role = c.get('actor_role');
-  const actorId = c.get('actor_id');
   const id = c.req.param('id');
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return c.json({ error: 'Progetto non trovato' }, 404);
   const locale = getRequestLocale(c);
-  const accessFilter = role === 'collaborator'
-    ? sql`cp.id = ${id} AND cp.collaborator_id = ${actorId}`
-    : sql`cp.id = ${id} AND cp.customer_id = ${c.get('customer_id') as string} AND cp.visible_to_client = true`;
+  const accessFilter = sql`cp.id = ${id} AND ${visibleProjects(c)}`;
 
   // Same B-015 gate as in the list endpoint — NULL client_notes for collab.
   const clientNotesExpr = role === 'collaborator'
@@ -115,7 +128,6 @@ projectsRoutes.get('/:id', portalAuth, async (c) => {
     SELECT
       cp.id, cp.name, cp.description, cp.status, cp.progress_percentage,
       ${clientNotesExpr}, cp.project_type, cp.staging_url, cp.production_url,
-      cp.pipeline_steps, cp.current_step,
       cp.start_date, cp.target_end_date, cp.actual_end_date,
       cu.company_name, cu.contact_name
     FROM client_projects cp
@@ -138,20 +150,19 @@ projectsRoutes.get('/:id', portalAuth, async (c) => {
   );
   const [project] = projectRows;
 
-  // Milestones
-  const milestones = (await sql`
-    SELECT id, name, description, status, due_date, completed_at, sort_order
-    FROM project_milestones
-    WHERE project_id = ${id} AND visible_to_client = true
-    ORDER BY sort_order ASC, created_at ASC
+  // Fasi visibili al cliente, con l'avanzamento dei task visibili.
+  const phases = (await sql`
+    SELECT ph.id, ph.position, ph.name, ph.status,
+           ph.starts_on::text AS starts_on, ph.due_on::text AS due_on, ph.completed_at,
+           (SELECT count(*)::int FROM project_tasks t
+            WHERE t.phase_id = ph.id AND t.visible_to_client = true) AS total_tasks,
+           (SELECT count(*)::int FROM project_tasks t
+            WHERE t.phase_id = ph.id AND t.visible_to_client = true AND t.status = 'done') AS done_tasks
+    FROM project_phases ph
+    WHERE ph.project_id = ${id} AND ph.visible_to_client = true
+    ORDER BY ph.position ASC
   `) as Array<Record<string, unknown>>;
-  await applyTranslations(
-    milestones,
-    'project_milestones_translations',
-    'id',
-    ['name', 'description'],
-    locale
-  );
+  await applyTranslations(phases, 'project_phases_translations', 'id', ['name'], locale);
 
   // Deliverables (all statuses visible to client, not just approved)
   const deliverables = (await sql`
@@ -200,5 +211,5 @@ projectsRoutes.get('/:id', portalAuth, async (c) => {
     if (fallback) previews = [fallback];
   }
 
-  return c.json({ project, milestones, deliverables, previews });
+  return c.json({ project, phases, deliverables, previews });
 });

@@ -2,29 +2,18 @@ import { Hono } from 'hono';
 import { sql } from '../../db';
 import { applyTranslations, getRequestLocale } from '../../lib/portal-i18n';
 import { portalAuth, type PortalEnv } from './auth';
+import { visibleProject } from './project-access';
 
 export const timelineRoutes = new Hono<PortalEnv>();
 
 // ── Timeline events for a project (paginated) ────────────
 timelineRoutes.get('/projects/:id/timeline', portalAuth, async (c) => {
-  const role = c.get('actor_role');
-  const actorId = c.get('actor_id');
-  const customerId = c.get('customer_id') as string | undefined;
   const projectId = c.req.param('id');
   const page = Math.max(1, Number(c.req.query('page') || '1'));
   const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') || '20')));
   const offset = (page - 1) * limit;
 
-  const accessFilter = role === 'collaborator'
-    ? sql`id = ${projectId} AND collaborator_id = ${actorId}`
-    : sql`id = ${projectId} AND customer_id = ${customerId as string} AND visible_to_client = true`;
-
-  const [project] = await sql`
-    SELECT id, customer_id FROM client_projects
-    WHERE ${accessFilter}
-    LIMIT 1
-  ` as Array<{ id: string; customer_id: string }>;
-
+  const project = await visibleProject(c, projectId);
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const events = (await sql`

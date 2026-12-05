@@ -54,11 +54,16 @@ describe('progetti', () => {
     const id = await newProject();
     const ok = await api.put(`/api/client-projects/${id}`, {
       auth: 'admin',
-      body: { status: 'in_progress', visible_to_client: false, internal_notes: 'nota', pipeline_steps: ['Analisi', 'Sviluppo'], current_step: 1 },
+      body: { status: 'active', visible_to_client: false, internal_notes: 'nota' },
     });
     assert.equal(ok.status, 200, ok.text);
-    assert.equal(ok.json.project.status, 'in_progress');
-    assert.deepEqual(ok.json.project.pipeline_steps, ['Analisi', 'Sviluppo']);
+    assert.equal(ok.json.project.status, 'active');
+    assert.equal(ok.json.project.visible_to_client, false);
+
+    // pipeline_steps e current_step non esistono più (fase 7: le fasi hanno la loro API).
+    const gone = await api.put(`/api/client-projects/${id}`, { auth: 'admin', body: { pipeline_steps: ['Analisi'] } });
+    assert.equal(gone.status, 400, gone.text);
+    assert.match(gone.json.error, /pipeline_steps/);
 
     const ko = await api.put(`/api/client-projects/${id}`, { auth: 'admin', body: { deleted_at: new Date().toISOString() } });
     assert.equal(ko.status, 400, ko.text);

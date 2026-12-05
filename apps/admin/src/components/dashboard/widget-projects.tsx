@@ -6,15 +6,8 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { apiFetch } from '@/lib/api';
-import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks/use-i18n';
-
-const statusColors: Record<string, string> = {
-  in_progress: 'bg-emerald-500/10 text-emerald-600 border-emerald-500/20',
-  review: 'bg-amber-500/10 text-amber-600 border-amber-500/20',
-  on_hold: 'bg-zinc-500/10 text-zinc-500 border-zinc-500/20',
-  draft: 'bg-blue-500/10 text-blue-600 border-blue-500/20',
-};
+import { PROJECT_STATUS_CONFIG, WORKING_PROJECT_STATUSES, type ProjectStatus } from '@/types/projects';
 
 export function WidgetProjects() {
   const { t, formatStatus } = useI18n();
@@ -26,7 +19,8 @@ export function WidgetProjects() {
 
   // Filtra prima di tagliare: con limit=5 lato API, se i 5 più recenti erano
   // conclusi il widget restava vuoto pur con progetti attivi.
-  const projects = (data?.projects || []).filter((p: any) => ['approved', 'in_progress', 'review'].includes(p.status)).slice(0, 5);
+  // Attivi = in corso o in revisione (come stats.active dell'API).
+  const projects = (data?.projects || []).filter((p: any) => WORKING_PROJECT_STATUSES.includes(p.status)).slice(0, 5);
 
   return (
     <div className="flex flex-col h-full">
@@ -66,7 +60,7 @@ export function WidgetProjects() {
                   <p className="text-sm font-medium truncate">{p.name}</p>
                   <p className="text-xs text-muted-foreground">{p.customer_name || '—'}</p>
                 </div>
-                <Badge variant="outline" className={cn('shrink-0 text-[10px] px-1.5 py-0', statusColors[p.status] || '')}>
+                <Badge variant={PROJECT_STATUS_CONFIG[p.status as ProjectStatus]?.variant ?? 'outline'} className="shrink-0 text-[10px] px-1.5 py-0">
                   {formatStatus('project', p.status)}
                 </Badge>
               </div>

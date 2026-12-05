@@ -71,7 +71,7 @@ await sql.begin(async (tx: any) => {
   await tx`UPDATE leads SET converted_project_id = NULL, converted_customer_id = NULL`;
   await tx`UPDATE customers SET lead_id = NULL`;
   await tx`DELETE FROM quotes`;
-  await tx`DELETE FROM project_milestones`;
+  await tx`DELETE FROM project_phases`;
   await tx`DELETE FROM project_tasks`;
   await tx`DELETE FROM client_projects`;
   await tx`DELETE FROM leads`;

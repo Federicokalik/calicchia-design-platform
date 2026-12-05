@@ -25,6 +25,7 @@ import {
   formatPortalCurrency,
   formatPortalDate,
   formatPortalStatus,
+  formatProjectStatus,
   getPortalCustomerLabel,
 } from '@/lib/portal-format';
 import type { Locale } from '@/lib/i18n';
@@ -53,7 +54,7 @@ export default async function ClientiDashboardPage({ params }: PageProps) {
     ]);
 
     const activeProjects = projects.filter(
-      (project) => !['completed', 'cancelled', 'on_hold', 'draft'].includes(project.status)
+      (project) => project.status === 'active' || project.status === 'review'
     );
     const nextRenewals = renewals.slice(0, 4);
     const paidTotal = invoices
@@ -109,7 +110,7 @@ export default async function ClientiDashboardPage({ params }: PageProps) {
                 {activeProjects.slice(0, 4).map((project) => (
                   <PortalCard
                     key={project.id}
-                    eyebrow={formatPortalStatus(project.status, t)}
+                    eyebrow={formatProjectStatus(project.status, t)}
                     title={project.name}
                     description={
                       project.client_notes ??
@@ -170,7 +171,10 @@ export default async function ClientiDashboardPage({ params }: PageProps) {
               <PortalTimeline
                 items={dashboard.recent_activity.map((event) => ({
                   date: formatPortalDate(event.created_at, locale, { day: '2-digit', month: 'short' }),
-                  title: event.title,
+                  title:
+                    event.type === 'message'
+                      ? t('dashboard.activity.messageFrom', { name: event.title })
+                      : event.title,
                   description: event.project_name
                     ? `${event.project_name} · ${event.description ?? ''}`
                     : event.description,

@@ -40,6 +40,9 @@ import { fetchCustomerSummary, formatCents } from '@/lib/money';
 import { INVOICE_TIMING_OPTIONS } from '@/lib/einvoices';
 import { hasActivePortal, peopleApi, peopleKeys } from '@/lib/people';
 import type { Customer, CustomerNote } from '@/types/customer';
+import {
+  PORTAL_PROJECT_STATUSES, PROJECT_CATEGORY_LABELS, PROJECT_TYPE_LABELS, projectStatusLabel, type ProjectCategory, type ProjectType,
+} from '@/types/projects';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 
 // key per id: gli input non controllati (defaultValue + salvataggio su blur)
@@ -667,7 +670,7 @@ function ClienteDetailPage() {
                 >
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{p.name}</p>
-                    <p className="text-xs text-muted-foreground">{p.project_type} · {p.status}</p>
+                    <p className="text-xs text-muted-foreground">{PROJECT_TYPE_LABELS[p.project_type as ProjectType] ?? p.project_type} · {projectStatusLabel(p.status)}</p>
                   </div>
                   <span className="text-xs text-muted-foreground">→</span>
                 </div>
@@ -940,18 +943,22 @@ function ClienteDetailPage() {
                     <p className="text-xs text-muted-foreground px-4 py-3">Nessun progetto.</p>
                   ) : (
                     <div className="divide-y">
-                      {portalPreviewData.projects.map((p) => (
+                      {portalPreviewData.projects.map((p) => {
+                        // Il portale mostra solo i progetti visibili e in corso,
+                        // in revisione o conclusi (regola dell'API, fase 7).
+                        const hidden = !p.visible_to_client || !PORTAL_PROJECT_STATUSES.includes(p.status);
+                        return (
                         <div key={p.id} className="px-4 py-2.5 flex items-center gap-3">
-                          {!p.visible_to_client && (
+                          {hidden && (
                             <EyeOff className="h-3.5 w-3.5 text-amber-500 shrink-0" />
                           )}
                           <div className="flex-1 min-w-0">
                             <p className={cn(
                               'text-sm font-medium truncate',
-                              !p.visible_to_client && 'text-muted-foreground italic',
+                              hidden && 'text-muted-foreground italic',
                             )}>{p.name}</p>
                             <p className="text-xs text-muted-foreground">
-                              {p.status}{p.project_category ? ` · ${p.project_category}` : ''}
+                              {projectStatusLabel(p.status)}{p.project_category ? ` · ${PROJECT_CATEGORY_LABELS[p.project_category as ProjectCategory] ?? p.project_category}` : ''}
                             </p>
                           </div>
                           {p.progress_percentage != null && (
@@ -959,11 +966,18 @@ function ClienteDetailPage() {
                               {p.progress_percentage}%
                             </span>
                           )}
-                          {!p.visible_to_client && (
-                            <Badge variant="outline" className="text-[10px] shrink-0">nascosto</Badge>
+                          {hidden && (
+                            <Badge
+                              variant="outline"
+                              className="text-[10px] shrink-0"
+                              title={p.visible_to_client ? `Stato «${projectStatusLabel(p.status)}»: non compare nel portale` : 'Nascosto al cliente'}
+                            >
+                              nascosto
+                            </Badge>
                           )}
                         </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>

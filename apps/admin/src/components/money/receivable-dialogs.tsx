@@ -314,7 +314,7 @@ function ReceivableDetailDialog({
               </Field>
               <Field label="Progetto">
                 {r.project_id ? (
-                  <Link to={`/progetti/${r.project_id}?tab=incassi`} className="underline decoration-border-strong underline-offset-2 hover:decoration-primary">
+                  <Link to={`/progetti/${r.project_id}?tab=soldi`} className="underline decoration-border-strong underline-offset-2 hover:decoration-primary">
                     {r.project_name || 'Progetto'}
                   </Link>
                 ) : '—'}

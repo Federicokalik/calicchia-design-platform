@@ -24,14 +24,17 @@ filesRoutes.get('/', portalClientAuth, async (c) => {
     LEFT JOIN client_projects cp ON cp.id = cu.project_id
     WHERE cu.customer_id = ${customerId}
       AND cu.status != 'deleted'
+      AND (cu.project_id IS NULL OR cp.deleted_at IS NULL)
       ${projectFilter}
     ORDER BY cu.uploaded_at DESC
     LIMIT ${limit} OFFSET ${offset}
   ` as Array<Record<string, unknown>>;
 
   const [countResult] = await sql`
-    SELECT COUNT(*) AS total FROM client_uploads
-    WHERE customer_id = ${customerId} AND status != 'deleted'
+    SELECT COUNT(*) AS total FROM client_uploads cu
+    LEFT JOIN client_projects cp ON cp.id = cu.project_id
+    WHERE cu.customer_id = ${customerId} AND cu.status != 'deleted'
+      AND (cu.project_id IS NULL OR cp.deleted_at IS NULL)
     ${projectFilter}
   ` as Array<{ total: string }>;
 

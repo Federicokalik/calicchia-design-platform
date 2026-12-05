@@ -13,6 +13,7 @@ interface EntityViewProps<T> {
 export function EntityView<T>({ config, scope, className }: EntityViewProps<T>) {
   const [state, setters] = useEntityViewState({
     defaultView: config.defaultView ?? 'list',
+    defaultGroup: config.defaultGroup ?? null,
     scope,
   });
 

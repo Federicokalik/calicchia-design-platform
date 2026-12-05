@@ -1,9 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import {
-  Download, Eye, File, FileArchive, FileImage, FileText, FileVideo,
-  Link2, Loader2, Trash2, Upload,
-} from 'lucide-react';
+import { Download, Eye, Loader2, Trash2, Upload } from 'lucide-react';
 import { toast } from 'sonner';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -20,6 +17,7 @@ import {
   formatBytes,
   formatUploadDate,
   getPreviewKind,
+  uploadFileIcon,
   type ClientUpload,
   type ClientUploadStatus,
   type ClientUploadsScope,
@@ -44,24 +42,12 @@ const STATUS_LABEL: Record<Exclude<ClientUploadStatus, 'completed'>, { label: st
   },
 };
 
-function fileIcon(contentType: string) {
-  if (contentType.startsWith('image/') || contentType === 'application/illustrator') return FileImage;
-  if (contentType.startsWith('video/')) return FileVideo;
-  if (/zip|rar|7z/.test(contentType)) return FileArchive;
-  if (contentType === 'application/pdf' || contentType.includes('officedocument')) return FileText;
-  return File;
-}
-
-interface ClientUploadsPanelProps extends ClientUploadsScope {
-  /**
-   * Nella scheda di un progetto: il cliente del progetto. Il pannello mostra
-   * anche i suoi file rimasti senza progetto (il portale li salvava di default
-   * nell'archivio generale) con il comando per associarli qui.
-   */
-  projectCustomerId?: string;
-}
-
-export function ClientUploadsPanel({ customerId, projectId, projectCustomerId }: ClientUploadsPanelProps) {
+/**
+ * File che il cliente ha caricato dal portale, per cliente o per progetto,
+ * con anteprima, download ed eliminazione. Nella scheda progetto i file si
+ * vedono dalla tab File (ProjectFilesPanel), che ha anche i file da associare.
+ */
+export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
   const [includeAll, setIncludeAll] = useState(false);
@@ -73,25 +59,6 @@ export function ClientUploadsPanel({ customerId, projectId, projectCustomerId }:
   const previewable = files.filter((file) => getPreviewKind(file) !== null);
   // In the customer view files can belong to different projects (or none).
   const showProject = !projectId;
-
-  // File dello stesso cliente senza progetto (solo nella scheda di un progetto).
-  const { data: customerData } = useClientUploads({ customerId: projectId ? projectCustomerId : undefined });
-  const unassigned = projectId
-    ? (customerData?.files ?? []).filter((f) => f.project_id === null && f.status === 'completed')
-    : [];
-
-  const assignMutation = useMutation({
-    mutationFn: (uploadId: string) =>
-      apiFetch(`/api/portal-admin/uploads/${uploadId}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ project_id: projectId }),
-      }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [CLIENT_UPLOADS_QUERY_KEY] });
-      toast.success('File associato al progetto');
-    },
-    onError: (err: Error) => toast.error(err.message || 'Associazione non riuscita'),
-  });
 
   const deleteMutation = useMutation({
     mutationFn: (uploadId: string) =>
@@ -138,43 +105,6 @@ export function ClientUploadsPanel({ customerId, projectId, projectCustomerId }:
         </div>
       </div>
 
-      {unassigned.length > 0 && (
-        <div className="rounded-md border border-status-warning/40 bg-status-warning-soft p-4 space-y-3">
-          <div>
-            <p className="text-sm font-medium">File del cliente senza progetto ({unassigned.length})</p>
-            <p className="text-xs text-muted-foreground">
-              Caricati dal portale senza scegliere un progetto. Associali qui se riguardano questo lavoro.
-            </p>
-          </div>
-          <div className="divide-y rounded-md border bg-card">
-            {unassigned.map((file) => {
-              const Icon = fileIcon(file.content_type);
-              return (
-                <div key={file.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium" title={file.original_name}>{file.original_name}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatBytes(file.size)} · {formatUploadDate(file.uploaded_at)}
-                    </p>
-                  </div>
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    disabled={assignMutation.isPending}
-                    onClick={() => assignMutation.mutate(file.id)}
-                  >
-                    <Link2 className="mr-1.5 h-3.5 w-3.5" />
-                    Associa a questo progetto
-                  </Button>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
       {isLoading ? (
         <LoadingState />
       ) : files.length === 0 ? (
@@ -190,7 +120,7 @@ export function ClientUploadsPanel({ customerId, projectId, projectCustomerId }:
       ) : (
         <div className="rounded-md border divide-y">
           {files.map((file) => {
-            const Icon = fileIcon(file.content_type);
+            const Icon = uploadFileIcon(file.content_type);
             const completed = file.status === 'completed';
             const statusCfg = file.status === 'completed' ? null : STATUS_LABEL[file.status];
             const canPreview = getPreviewKind(file) !== null;

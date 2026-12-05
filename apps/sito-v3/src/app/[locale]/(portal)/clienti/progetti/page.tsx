@@ -19,7 +19,7 @@ import {
 } from '@/lib/portal-api';
 import {
   formatPortalDate,
-  formatPortalStatus,
+  formatProjectStatus,
   getPortalCustomerLabel,
 } from '@/lib/portal-format';
 import type { Locale } from '@/lib/i18n';
@@ -29,8 +29,8 @@ interface PageProps {
 }
 
 function statusVariant(status: string): 'default' | 'success' | 'muted' {
-  if (status === 'in_progress' || status === 'review') return 'default';
-  if (status === 'completed' || status === 'approved') return 'success';
+  if (status === 'active' || status === 'review') return 'default';
+  if (status === 'completed') return 'success';
   return 'muted';
 }
 
@@ -80,7 +80,7 @@ export default async function ProgettiListPage({ params }: PageProps) {
                 width: 'flex-1',
                 render: (project) => (
                   <Badge variant={statusVariant(project.status)}>
-                    {formatPortalStatus(project.status, t)}
+                    {formatProjectStatus(project.status, t)}
                   </Badge>
                 ),
               },

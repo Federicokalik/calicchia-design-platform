@@ -63,7 +63,7 @@ portalAdmin.get('/preview/:customer_id', async (c) => {
       cp.client_notes, cp.project_category, cp.visible_to_client,
       cp.created_at
     FROM client_projects cp
-    WHERE cp.customer_id = ${customerId}
+    WHERE cp.customer_id = ${customerId} AND cp.deleted_at IS NULL
     ORDER BY cp.created_at DESC
   ` as Array<Record<string, unknown>>;
 
@@ -162,11 +162,19 @@ portalAdmin.post('/timeline-event', async (c) => {
     fail('project_id, customer_id, type e title richiesti', 400);
   }
 
+  // 'message' non c'è più (fase 7): i messaggi stanno nei commenti, canale client.
   const validTypes = [
     'status_change', 'deliverable_added', 'deliverable_approved', 'deliverable_rejected',
-    'file_uploaded', 'file_requested', 'message', 'invoice_sent', 'invoice_paid', 'note',
+    'file_uploaded', 'file_requested', 'invoice_sent', 'invoice_paid', 'note',
   ];
   if (!validTypes.includes(type)) fail('Tipo evento non valido', 400);
+  if (!/^[a-f0-9-]{36}$/i.test(String(project_id))) fail('project_id non valido', 400);
+
+  const [project] = await sql`
+    SELECT customer_id FROM client_projects WHERE id = ${project_id} AND deleted_at IS NULL
+  ` as Array<{ customer_id: string }>;
+  if (!project) fail('Progetto non trovato', 404);
+  if (String(project.customer_id) !== String(customer_id)) fail('Il cliente non è quello del progetto', 422);
 
   const [event] = await sql`
     INSERT INTO timeline_events (project_id, customer_id, type, title, description, action_required, action_type, action_target_id, actor_type)
@@ -186,7 +194,7 @@ portalAdmin.post('/request-material/:projectId', async (c) => {
     SELECT cp.id, cp.customer_id, cp.name, cu.contact_name, cu.email, cu.company_name
     FROM client_projects cp
     JOIN customers cu ON cu.id = cp.customer_id
-    WHERE cp.id = ${projectId}
+    WHERE cp.id = ${projectId} AND cp.deleted_at IS NULL
     LIMIT 1
   ` as Array<Record<string, unknown>>;
 
@@ -285,8 +293,9 @@ portalAdmin.get('/timeline/:projectId', async (c) => {
   const events = await sql`
     SELECT id, type, title, description, action_required, action_type,
            action_target_id, is_read, actor_type, created_at
-    FROM timeline_events
-    WHERE project_id = ${projectId}
+    FROM timeline_events te
+    WHERE te.project_id = ${projectId}
+      AND EXISTS (SELECT 1 FROM client_projects cp WHERE cp.id = te.project_id AND cp.deleted_at IS NULL)
     ORDER BY created_at DESC
     LIMIT ${limit}
   ` as Array<Record<string, unknown>>;
@@ -295,10 +304,11 @@ portalAdmin.get('/timeline/:projectId', async (c) => {
 });
 
 // ── Portal messages thread (admin side) ──────────────────
-// Mirrors portal/messages.ts on the client side: GET lists client-visible
-// project_comments (is_internal=false), POST inserts as the admin and emits
-// a timeline_event + customer email notification. Audit B-006: the round-trip
-// was broken — admin received Telegram pings but had no UI to reply.
+// Mirrors portal/messages.ts on the client side: GET lists the 'client'
+// channel of project_comments, POST inserts as the admin and emails the
+// customer. Niente copia nella timeline (fase 7): il portale legge i messaggi
+// dai commenti. Audit B-006: the round-trip was broken — admin received
+// Telegram pings but had no UI to reply.
 portalAdmin.get('/projects/:projectId/messages', async (c) => {
   const projectId = c.req.param('projectId');
   if (!/^[a-f0-9-]{36}$/i.test(projectId)) return c.json({ error: 'projectId non valido' }, 400);
@@ -307,7 +317,7 @@ portalAdmin.get('/projects/:projectId/messages', async (c) => {
   // Audit B-013: mirror the portal-side fix so admin sees the same
   // discrimination between admin and collaborator authors.
   const messages = await sql`
-    SELECT pc.id, pc.content, pc.sender_name, pc.is_internal, pc.attachments,
+    SELECT pc.id, pc.content, pc.sender_name, pc.channel, pc.attachments,
            pc.created_at, pc.updated_at, pc.customer_id,
            CASE
              WHEN pc.customer_id IS NOT NULL THEN 'client'
@@ -318,8 +328,9 @@ portalAdmin.get('/projects/:projectId/messages', async (c) => {
              ELSE 'admin'
            END AS sender_type
     FROM project_comments pc
+    JOIN client_projects cp ON cp.id = pc.project_id AND cp.deleted_at IS NULL
     WHERE pc.project_id = ${projectId}
-      AND pc.is_internal = false
+      AND pc.channel = 'client'
       AND pc.task_id IS NULL
     ORDER BY pc.created_at ASC
     LIMIT ${limit}
@@ -341,7 +352,7 @@ portalAdmin.post('/projects/:projectId/messages', async (c) => {
     SELECT cp.id, cp.name, cp.customer_id, cu.email AS customer_email, cu.contact_name
     FROM client_projects cp
     JOIN customers cu ON cu.id = cp.customer_id
-    WHERE cp.id = ${projectId}
+    WHERE cp.id = ${projectId} AND cp.deleted_at IS NULL
     LIMIT 1
   ` as Array<{ id: string; name: string; customer_id: string; customer_email: string | null; contact_name: string | null }>;
   if (!project) fail('Progetto non trovato', 404);
@@ -352,15 +363,10 @@ portalAdmin.post('/projects/:projectId/messages', async (c) => {
     : null;
 
   const [message] = await sql`
-    INSERT INTO project_comments (project_id, customer_id, content, sender_name, is_internal, attachments)
-    VALUES (${projectId}, NULL, ${content.trim()}, ${adminName}, false, ${attachments})
-    RETURNING id, content, sender_name, is_internal, attachments, created_at
+    INSERT INTO project_comments (project_id, customer_id, content, sender_name, channel, attachments)
+    VALUES (${projectId}, NULL, ${content.trim()}, ${adminName}, 'client', ${attachments})
+    RETURNING id, content, sender_name, channel, attachments, created_at
   ` as Array<Record<string, unknown>>;
-
-  await sql`
-    INSERT INTO timeline_events (project_id, customer_id, type, title, description, actor_type)
-    VALUES (${projectId}, ${project.customer_id}, 'message', ${'Messaggio da ' + adminName}, ${content.trim().substring(0, 200)}, 'admin')
-  `;
 
   // Email customer (best-effort)
   if (project.customer_email) {
@@ -560,7 +566,9 @@ portalAdmin.patch('/uploads/:id', async (c) => {
 
   if (projectId) {
     const [project] = await sql`
-      SELECT id FROM client_projects WHERE id = ${projectId} AND customer_id = ${upload.customer_id} LIMIT 1
+      SELECT id FROM client_projects
+      WHERE id = ${projectId} AND customer_id = ${upload.customer_id} AND deleted_at IS NULL
+      LIMIT 1
     ` as Array<{ id: string }>;
     if (!project) fail('Il progetto non appartiene allo stesso cliente del file', 422);
   }
@@ -632,10 +640,10 @@ const TRANSLATION_TABLES = {
     pk: 'event_id',
     fields: new Set(['title', 'description']),
   },
-  project_milestones: {
-    sidecar: 'project_milestones_translations',
-    pk: 'milestone_id',
-    fields: new Set(['name', 'description']),
+  project_phases: {
+    sidecar: 'project_phases_translations',
+    pk: 'phase_id',
+    fields: new Set(['name']),
   },
   project_deliverables: {
     sidecar: 'project_deliverables_translations',

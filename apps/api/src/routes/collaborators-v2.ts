@@ -107,7 +107,7 @@ collaboratorsV2.get('/:id/projects', async (c) => {
     SELECT cp.*, c.contact_name AS customer_name
     FROM client_projects cp
     LEFT JOIN customers c ON c.id = cp.customer_id
-    WHERE cp.collaborator_id = ${c.req.param('id')}
+    WHERE cp.collaborator_id = ${c.req.param('id')} AND cp.deleted_at IS NULL
     ORDER BY cp.updated_at DESC
   `;
   return c.json({ projects: rows });

@@ -207,7 +207,6 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/mail/sync': 'mailAccount',
   '/api/marketing/campaigns': 'marketingCampaign',
   '/api/marketing/campaigns/:id/assets': 'campaignAsset',
-  '/api/milestones/by-project': 'project',
   '/api/money/customers': 'customer',
   '/api/money/payments': 'payment',
   '/api/money/receivables': 'receivable',
@@ -269,6 +268,8 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   'GET /api/analytics/export': () => ({ variants: [{ format: 'csv' }] }),
   'GET /api/blog/demos/:postId/:index': () => ({ params: { index: '0' } }),
   'GET /api/customer-notes': (ids) => ({ query: { customer_id: ids.customer } }),
+  // Fase 7: i commenti si leggono per progetto o per task (prima: tutti).
+  'GET /api/project-comments': (ids) => ({ query: { project_id: ids.project } }),
   // Il PDF di cortesia si genera con Chrome: nello sweep basta l'XML conservato.
   'GET /api/einvoices/:id/file/:kind': () => ({ params: { kind: 'xml' } }),
   'GET /api/export/collaborators': () => CSV_AND_JSON,

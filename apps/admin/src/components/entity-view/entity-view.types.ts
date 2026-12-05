@@ -62,6 +62,8 @@ export interface EntityViewConfig<T> {
   getAssigneeLabel?: (item: T) => string | null;
   searchKeys?: Array<keyof T | ((item: T) => string)>;
   groupByOptions?: GroupByOption<T>[];
+  /** Raggruppamento iniziale (chiave di groupByOptions) quando l'URL non ne indica uno. */
+  defaultGroup?: string;
   sortOptions?: SortOption<T>[];
   views: ViewSpec<T>[];
   availableViews?: ViewKey[];

@@ -61,7 +61,7 @@ export function ReceivableOrigin({ receivable }: { receivable: Receivable }) {
   if (receivable.schedule_id && receivable.project_id) {
     return (
       <Link
-        to={`/progetti/${receivable.project_id}?tab=incassi`}
+        to={`/progetti/${receivable.project_id}?tab=soldi`}
         className="text-xs underline decoration-border-strong underline-offset-2 hover:decoration-primary"
       >
         {label}

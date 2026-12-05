@@ -90,7 +90,7 @@ describe('chat del portale', () => {
   test('i commenti ai task non arrivano al cliente, i messaggi del progetto sì', async () => {
     const c = await portalCustomer();
     const [project] = await sql<Array<{ id: string }>>`
-      INSERT INTO client_projects ${sql({ customer_id: c.id, name: 'Progetto portale', visible_to_client: true, status: 'in_progress' })}
+      INSERT INTO client_projects ${sql({ customer_id: c.id, name: 'Progetto portale', visible_to_client: true, status: 'active' })}
       RETURNING id
     `;
     projectIds.push(project.id);
@@ -99,8 +99,9 @@ describe('chat del portale', () => {
     `;
     await sql`
       INSERT INTO project_comments ${sql([
-        { project_id: project.id, task_id: null, content: 'Messaggio al cliente', is_internal: false, sender_name: 'Admin' },
-        { project_id: project.id, task_id: task.id, content: 'Nota di lavoro sul task', is_internal: false, sender_name: 'Admin' },
+        { project_id: project.id, task_id: null, content: 'Messaggio al cliente', channel: 'client', sender_name: 'Admin' },
+        // Anche marcato per sbaglio come canale client, un commento al task resta fuori dal portale.
+        { project_id: project.id, task_id: task.id, content: 'Nota di lavoro sul task', channel: 'client', sender_name: 'Admin' },
       ])}
     `;
 

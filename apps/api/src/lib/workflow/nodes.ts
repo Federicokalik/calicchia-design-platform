@@ -56,8 +56,8 @@ function interpolate(template: string, data: any): string {
 const ALLOWED_QUERY_TABLES = new Set<string>([
   // customer_notes → notes (fase 5); persone e ruoli del cliente.
   'leads', 'contacts', 'customers', 'people', 'customer_people', 'communication_preferences',
-  'client_projects', 'project_tasks', 'project_milestones', 'project_deliverables',
-  'project_comments', 'project_files', 'project_revisions',
+  'client_projects', 'project_tasks', 'project_phases', 'project_deliverables',
+  'project_comments', 'project_revisions',
   'quotes', 'quotes',
   'invoices', 'invoice_settings', 'invoice_numbering',
   'payments', 'payment_schedules', 'payment_records', 'payment_links',
