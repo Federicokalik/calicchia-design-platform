@@ -128,6 +128,23 @@ export interface ProductionShape {
 }
 
 /**
+ * Istante a metà di un'occorrenza della serie infinita di buildProductionShape
+ * ("Gestione Creattivamente", lun/mar/gio/ven 09:00–10:00 di Roma): le 09:30
+ * del primo di quei giorni dopo `after` (almeno il giorno seguente). Serve ai
+ * test che, con "adesso" iniettato, devono coprire sempre il caso di
+ * un'occorrenza in corso: col wall clock capita solo fra le 09:00 e le 10:00.
+ */
+export function infiniteSeriesInProgressAt(after: Date): Date {
+  const DAY = 86_400_000;
+  for (let k = 1; k <= 7; k++) {
+    const date = new Date(after.getTime() + k * DAY).toISOString().slice(0, 10);
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    if ([1, 2, 4, 5].includes(weekday)) return new Date(rome(date, '09:30'));
+  }
+  throw new Error('nessun giorno della serie infinita nella settimana');
+}
+
+/**
  * Calendari ed eventi come in produzione (inventario 2026-10-09). Richiede la
  * baseline (lavoro, personale, bookings, scadenze seminati). Gli slug `c` e
  * `f` sono quelli di produzione: le collezioni devono nascere con lo stesso nome.

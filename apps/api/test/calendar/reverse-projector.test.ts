@@ -21,6 +21,10 @@
  *  - proiezioni delle prenotazioni: annullata nella finestra → riga legacy
  *    cancelled e slot libero dopo il ritorno a postgres; riprogrammata →
  *    vecchia riga cancelled e nuova riga con il testo di createLegacyProjection;
+ *  - occorrenza ricorrente in corso a `from` (from = adesso a metà
+ *    dell'occorrenza): l'espansione legacy la conta come l'indice, quindi
+ *    busy legacy, busy previsto dall'anteprima e busy_identical non dipendono
+ *    dall'ora a cui gira la suite;
  *  - job reverse_projection: nessun job fallito sui casi limite, chiusura
  *    senza azione fuori finestra o fuori da mode radicale, errore d'attesa con
  *    cal-migration occupato, giro di backstop, salute per il wizard.
@@ -38,6 +42,7 @@ import {
   unregisterCalendarJobHandler,
 } from '../../src/lib/calendar/jobs';
 import { getBusyRanges as legacyBusyRanges } from '../../src/lib/calendar/legacy/events-pg';
+import { expandRRuleOverlapping } from '../../src/lib/calendar/legacy/rrule-legacy';
 import {
   applyReversePlan,
   computeReversePlan,
@@ -949,3 +954,57 @@ describe('job reverse_projection', () => {
   });
 });
 
+describe('occorrenza ricorrente in corso a from: il busy legacy la conta come l\'indice', () => {
+  // Serie di Roma 09:00–10:00 (ora legale: 07:00–08:00Z); "adesso" a metà dell'occorrenza del 15/09.
+  const SERIES = ['DTSTART;TZID=Europe/Rome:20270913T090000', 'DTEND;TZID=Europe/Rome:20270913T100000', 'RRULE:FREQ=DAILY;COUNT=5'];
+  const NOW = '2027-09-15T07:42:00.000Z';
+  const IN_PROGRESS = { start: '2027-09-15T07:00:00.000Z', end: '2027-09-15T08:00:00.000Z' };
+  const TO = '2027-10-15T07:42:00.000Z';
+
+  test('expandRRuleOverlapping: tiene l\'occorrenza iniziata prima di from e non ancora finita', () => {
+    const base = { rrule: 'FREQ=DAILY;COUNT=5', masterStartIso: '2027-09-13T07:00:00.000Z', durationMs: 3_600_000 };
+    assert.deepEqual(
+      expandRRuleOverlapping({ ...base, fromIso: NOW, toIso: '2027-09-17T07:00:00.000Z' }),
+      ['2027-09-15T07:00:00.000Z', '2027-09-16T07:00:00.000Z'],
+      'in corso compresa; fine finestra esclusiva come singoli e override',
+    );
+    // Finita esattamente a from: non si sovrappone ([start, end)).
+    assert.deepEqual(expandRRuleOverlapping({ ...base, fromIso: '2027-09-15T08:00:00.000Z', toIso: '2027-09-16T08:00:00.000Z' }), ['2027-09-16T07:00:00.000Z']);
+    // Durata nulla: conta solo se inizia in from (come prima).
+    assert.deepEqual(expandRRuleOverlapping({ ...base, durationMs: 0, fromIso: '2027-09-15T07:00:00.000Z', toIso: '2027-09-15T12:00:00.000Z' }), ['2027-09-15T07:00:00.000Z']);
+    assert.deepEqual(expandRRuleOverlapping({ ...base, durationMs: 0, fromIso: NOW, toIso: '2027-09-15T12:00:00.000Z' }), []);
+    // EXDATE sull'occorrenza in corso: resta esclusa.
+    assert.deepEqual(expandRRuleOverlapping({ ...base, exdates: ['2027-09-15T07:00:00.000Z'], fromIso: NOW, toIso: '2027-09-16T07:00:00.000Z' }), []);
+    // Il tetto vale dopo il filtro: la prima è quella in corso.
+    assert.deepEqual(expandRRuleOverlapping({ ...base, fromIso: NOW, toIso: TO, limit: 1 }), ['2027-09-15T07:00:00.000Z']);
+  });
+
+  test('pura: serie di Roma rappresentabile, busy legacy da metà occorrenza identico a quello dell\'indice', () => {
+    const inp = input(vcal(vevent(['UID:in-corso@test', 'SUMMARY:Gestione', ...SERIES])));
+    const plan = projectObject(inp);
+    assert.equal(plan.status, 'projected', JSON.stringify(plan.degradations));
+    assert.equal(plan.rows.length, 1, 'una riga master');
+    const legacy = legacyBusyFromRows(plan.rows.map((r) => r.row), NOW, TO);
+    assert.deepEqual(legacy[0], IN_PROGRESS, 'occorrenza in corso nel busy legacy');
+    assert.equal(legacy.length, 3);
+    assert.deepEqual(legacy, indexBusyOf(inp.occurrences, NOW, TO));
+  });
+
+  test('database: getBusyRanges legacy, busy previsto e busy_identical dell\'anteprima con now a metà occorrenza', async () => {
+    const cal = await blockingCalendar('rev-in-progress');
+    await indexItems(cal.id, [{ href: 'in-corso.ics', raw: vcal(vevent(['UID:db-in-corso@test', 'SUMMARY:Gestione', ...SERIES])) }]);
+    await setRadicale();
+    const projected = await runReverseProjection({ actor: 'admin:test-reverse', calendarIds: [cal.id] });
+    assert.equal(projected.failed, 0, await failures());
+    const rows = await rowsOf(await objectIdOf(cal.id, 'in-corso.ics'));
+    assert.equal(rows.length, 1, 'riga master con la RRULE, espansa dal legacy');
+
+    const index = await indexBusyRanges(sql, NOW, TO);
+    assert.ok(index.some((r) => r.start === IN_PROGRESS.start && r.end === IN_PROGRESS.end), JSON.stringify(index));
+    assert.deepEqual(await legacyBusyRanges(NOW, TO), index, 'getBusyRanges legacy (availability) conta l\'occorrenza in corso');
+    const preview = await computeReversePlan(sql, { calendarIds: [cal.id], now: new Date(NOW) });
+    assert.deepEqual(await legacyBusyAfterPlan(sql, preview, NOW, TO), index, 'busy previsto dall\'anteprima');
+    const { summary } = await computeRollbackPreview(sql, { now: new Date(NOW) });
+    assert.equal(summary.busy_identical, true, 'busy_identical con un\'occorrenza in corso');
+  });
+});

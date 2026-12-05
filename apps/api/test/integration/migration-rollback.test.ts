@@ -55,7 +55,7 @@ import {
   useRadicale,
 } from '../helpers/radicale';
 import { closeActiveRuns, persistedRun, runToEnd } from '../calendar/_migration-apply-shared';
-import { buildProductionShape, type ProductionShape } from '../calendar/_migration-init-shared';
+import { buildProductionShape, infiniteSeriesInProgressAt, type ProductionShape } from '../calendar/_migration-init-shared';
 import { executeTool } from '../../src/lib/agent/tools';
 import { invalidateBackendModeCache } from '../../src/lib/calendar/backend-mode';
 import { indexBusyRanges } from '../../src/lib/calendar/busy';
@@ -67,7 +67,7 @@ import { runInit } from '../../src/lib/calendar/migration/init';
 import { buildPlan, runPlan } from '../../src/lib/calendar/migration/plan';
 import { acceptDiffs, latestVerifyVerdicts } from '../../src/lib/calendar/migration/report';
 import { runReverseProjection } from '../../src/lib/calendar/migration/reverse-projector';
-import { runRollbackPreview, runRollbackWith, sameBusy } from '../../src/lib/calendar/migration/rollback';
+import { computeRollbackPreview, runRollbackPreview, runRollbackWith, sameBusy } from '../../src/lib/calendar/migration/rollback';
 import { getActiveTransition, readJournal, setTransitionTestHooks } from '../../src/lib/calendar/migration/transition';
 import {
   type ApplyParams,
@@ -481,6 +481,10 @@ describe('rollback F4 con Radicale reale: anteprima, annullamento, kill a ogni p
     assert.ok((s.by_class.REPR_LOSS_VALARM ?? 0) >= 1, JSON.stringify(s.by_class));
     assert.equal(s.reverse_failed, 0);
     assert.equal(s.busy_identical, true, 'busy legacy previsto uguale a quello dell\'indice');
+    // A qualunque ora giri la suite: "adesso" a metà di un'occorrenza della serie infinita (09:00–10:00).
+    const inProgress = infiniteSeriesInProgressAt(new Date());
+    const mid = await computeRollbackPreview(sql, { now: inProgress });
+    assert.equal(mid.summary.busy_identical, true, `busy identico con un'occorrenza in corso (now ${inProgress.toISOString()})`);
     assert.ok(s.changes_since_cutover.created >= 4, JSON.stringify(s.changes_since_cutover));
     // L'attribuzione per attore è quella delle versioni dell'indice (best effort: una sync write-through della
     // collezione registra anche i cambiamenti dei device osservati nello stesso giro); i totali sono esatti.

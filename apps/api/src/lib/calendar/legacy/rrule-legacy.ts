@@ -86,6 +86,53 @@ export function expandRRule(opts: {
   return filtered;
 }
 
+/**
+ * Inizi delle occorrenze di un master che si SOVRAPPONGONO a [from, to):
+ * comprese quelle iniziate prima di `from` e non ancora finite (in corso).
+ *
+ * expandRRule da solo parte da `from` (rule.between) e perde l'occorrenza in
+ * corso: con from = adesso, un meeting ricorrente 09:00–10:00 alle 09:30 non
+ * compariva né nel busy legacy (slot liberi sopra un impegno in corso) né
+ * nell'anteprima del rollback, mentre l'indice Radicale (span && [from, to))
+ * lo conta. Qui si espande da `from − durata` e si tiene ciò che finisce dopo
+ * `from` (o, a durata nulla, inizia in `from`), con fine finestra esclusiva
+ * come singoli e override. Il tetto `limit` vale dopo il filtro.
+ */
+export function expandRRuleOverlapping(opts: {
+  rrule: string;
+  masterStartIso: string;
+  /** Durata del master in ms (end − start); negativa o non finita vale 0. */
+  durationMs: number;
+  fromIso: string;
+  toIso: string;
+  exdates?: string[];
+  limit?: number;
+  timezone?: string;
+}): string[] {
+  const limit = opts.limit ?? 500;
+  const fromMs = new Date(opts.fromIso).getTime();
+  const toMs = new Date(opts.toIso).getTime();
+  if (isNaN(fromMs) || isNaN(toMs)) return [];
+  const duration = Number.isFinite(opts.durationMs) && opts.durationMs > 0 ? opts.durationMs : 0;
+  const starts = expandRRule({
+    rrule: opts.rrule,
+    masterStartIso: opts.masterStartIso,
+    fromIso: new Date(fromMs - duration).toISOString(),
+    toIso: opts.toIso,
+    exdates: opts.exdates,
+    limit: Number.MAX_SAFE_INTEGER,
+    timezone: opts.timezone,
+  });
+  const out: string[] = [];
+  for (const iso of starts) {
+    const s = new Date(iso).getTime();
+    if (!(s < toMs)) continue;
+    if (s >= fromMs || s + duration > fromMs) out.push(iso);
+    if (out.length >= limit) break;
+  }
+  return out;
+}
+
 /** Normalizza un ISO timestamp a una forma comparabile (rimuove ms e timezone shift) */
 function normalizeIso(iso: string): string {
   const d = new Date(iso);

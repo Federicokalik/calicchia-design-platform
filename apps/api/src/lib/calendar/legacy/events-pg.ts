@@ -24,7 +24,7 @@ import { customAlphabet } from 'nanoid';
 import { sql, sqlInsert } from '../../../db';
 import { EventReadOnlyError, EventValidationError } from '../errors';
 import { buildIcsFeed } from '../ics-feed';
-import { expandRRule, validateRRule } from './rrule-legacy';
+import { expandRRuleOverlapping, validateRRule } from './rrule-legacy';
 import type {
   BusyRange,
   Calendar,
@@ -286,7 +286,8 @@ export async function createOccurrenceOverride(opts: CreateOccurrenceOverrideInp
  *    a) master ricorrenti il cui start_time <= toIso (la fine può estendersi nel range)
  *    b) eventi singoli che si sovrappongono al range
  *    c) override (recurrence_master_id != null) nel range
- * 2. Per ogni master ricorrente, espandi RRULE nel range escludendo:
+ * 2. Per ogni master ricorrente, espandi RRULE sulle occorrenze sovrapposte al
+ *    range [from, to) (anche quelle già in corso a from) escludendo:
  *    - exdates
  *    - timestamps degli override (l'override sostituisce l'occorrenza)
  * 3. Aggiungi gli override come occorrenze separate
@@ -353,9 +354,11 @@ export async function listOccurrences(opts: ListEventsOptions): Promise<Calendar
   for (const master of masters) {
     if (!master.rrule) continue;
     const masterDuration = new Date(master.end_time).getTime() - new Date(master.start_time).getTime();
-    const occStarts = expandRRule({
+    // Anche le occorrenze già iniziate e non finite (in corso a fromIso).
+    const occStarts = expandRRuleOverlapping({
       rrule: master.rrule,
-      masterStartIso: master.start_time,
+      masterStartIso: toIsoString(master.start_time),
+      durationMs: masterDuration,
       fromIso: opts.fromIso,
       toIso: opts.toIso,
       exdates: master.exdates || [],

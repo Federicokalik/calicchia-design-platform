@@ -82,7 +82,7 @@ import {
   useMockVerify,
   useRadicale,
 } from '../helpers/radicale';
-import { buildProductionShape, type ProductionShape } from '../calendar/_migration-init-shared';
+import { buildProductionShape, infiniteSeriesInProgressAt, type ProductionShape } from '../calendar/_migration-init-shared';
 import { executeTool } from '../../src/lib/agent/tools';
 import { calendarApiLevelBlocked, enforceCalendarApiLevelAtBoot, resetCalendarApiLevelForTests } from '../../src/lib/calendar/api-level';
 import { invalidateBackendModeCache } from '../../src/lib/calendar/backend-mode';
@@ -96,7 +96,7 @@ import {
   registerReverseProjectionJob,
   runReverseProjectionSweep,
 } from '../../src/lib/calendar/migration/reverse-projector';
-import { sameBusy } from '../../src/lib/calendar/migration/rollback';
+import { computeRollbackPreview, sameBusy } from '../../src/lib/calendar/migration/rollback';
 import { registerMigrationRunJob } from '../../src/lib/calendar/migration/runs';
 import { parityDay, registerShadowMirrorJob } from '../../src/lib/calendar/migration/shadow';
 import { getActiveTransition, setTransitionTestHooks } from '../../src/lib/calendar/migration/transition';
@@ -879,6 +879,10 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
     assert.match(previewHash, /^[0-9a-f]{64}$/);
     assert.equal(s.reverse_failed, 0);
     assert.equal(s.busy_identical, true, 'busy legacy previsto identico a quello di Radicale');
+    // A qualunque ora giri la suite: "adesso" a metà di un'occorrenza della serie infinita (09:00–10:00).
+    const inProgress = infiniteSeriesInProgressAt(new Date());
+    const mid = await computeRollbackPreview(sql, { now: inProgress });
+    assert.equal(mid.summary.busy_identical, true, `busy identico con un'occorrenza in corso (now ${inProgress.toISOString()})`);
     for (const cls of ['SANITIZED_UID', 'REPR_LOSS_VALARM']) assert.ok((s.by_class[cls] ?? 0) >= 1, `degrado ${cls} in anteprima: ${JSON.stringify(s.by_class)}`);
     assert.ok(s.changes_since_cutover.created >= 6, JSON.stringify(s.changes_since_cutover));
     const degradations = await api.get(`${BASE}/runs/${preview.id}/items`, { auth: 'admin', query: { item_type: 'degradation', limit: 500 } });

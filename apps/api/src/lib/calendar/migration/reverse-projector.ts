@@ -117,7 +117,7 @@ import {
   enqueueCalendarJob,
   registerCalendarJobHandler,
 } from '../jobs';
-import { expandRRule } from '../legacy/rrule-legacy';
+import { expandRRuleOverlapping } from '../legacy/rrule-legacy';
 import { resolveLocationForBooking } from '../meeting-url';
 import { PROJECTED_BOOKING_STATUSES } from '../radicale/booking-projection';
 import { uuidV5 } from '../radicale/ids';
@@ -515,7 +515,8 @@ export interface LegacySimulatedOccurrence {
  * Espansione legacy di un insieme di righe di calendar_events nella finestra
  * [from, to), con la stessa logica di listOccurrences (legacy/events-pg.ts) e
  * la stessa espansione delle serie (expandRRule, ora da muro di Europe/Rome):
- * singoli sovrapposti, occorrenze dei master che iniziano nella finestra meno
+ * singoli sovrapposti, occorrenze dei master sovrapposte alla finestra (anche
+ * quelle già in corso a `from`, expandRRuleOverlapping) meno
  * quelle sostituite da un override (stesso secondo del recurrence_id, anche
  * se annullato), override sovrapposti. Con `includeCancelled` false le righe
  * annullate non si emettono (ma gli override annullati sopprimono comunque).
@@ -545,9 +546,10 @@ export function simulateLegacyOccurrences(
   }
   for (const m of masters) {
     const duration = msOf(m.end_time) - msOf(m.start_time);
-    const starts = expandRRule({
+    const starts = expandRRuleOverlapping({
       rrule: m.rrule as string,
       masterStartIso: isoOf(m.start_time),
+      durationMs: duration,
       fromIso,
       toIso,
       exdates: m.exdates,
