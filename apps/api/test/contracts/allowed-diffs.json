@@ -334,18 +334,6 @@
       "added_in": "F2"
     },
     {
-      "id": "list-events-occorrenza-in-corso",
-      "contract": "mcp-calendar-tools",
-      "case": "list_events/occorrenza-in-corso",
-      "path": "/output/**",
-      "stores": [
-        "radicale"
-      ],
-      "reason": "Con lo store Radicale list_events interroga l'indice per sovrapposizione su span: l'occorrenza della 'Palestra' già iniziata prima di `from` (16:00-17:00Z, finestra dalle 16:30Z) è restituita. Lo store legacy la perdeva perché l'espansione partiva da `from` (bug noto).",
-      "design_ref": "design.md §7 'query per sovrapposizione'; §14 'expandRRule.between perde gli eventi in corso'",
-      "added_in": "F2"
-    },
-    {
       "id": "override-uid-del-master-admin",
       "contract": "admin-calendar-v1",
       "case": "events/*",
@@ -479,19 +467,6 @@
       ],
       "reason": "Con lo store Radicale GET /events/:id usa il resolver in quattro passi: un UID con forma di UUID che non è un id si trova per UID esatto (200 con l'evento). Lo store legacy lo cercava solo come id (404, bug noto).",
       "design_ref": "design.md §5 'getEvent(id_or_uid)'; §14 'getEvent scambia un UID con forma di UUID per un id'",
-      "added_in": "F2"
-    },
-    {
-      "id": "elenco-occorrenza-in-corso-admin",
-      "contract": "admin-calendar-v1",
-      "case": "events/list-evento-in-corso",
-      "path": "/body/events/*",
-      "kind": "added",
-      "stores": [
-        "radicale"
-      ],
-      "reason": "Con lo store Radicale GET /events interroga l'indice per sovrapposizione su span: l'occorrenza della serie già iniziata prima di `from` è restituita. Lo store legacy la perdeva (bug noto).",
-      "design_ref": "design.md §7 'query per sovrapposizione'; §14 'expandRRule.between perde gli eventi in corso'",
       "added_in": "F2"
     },
     {

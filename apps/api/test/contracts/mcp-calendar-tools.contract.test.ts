@@ -419,15 +419,14 @@ test('list_events: settimana, f, bookings, serie attraverso il cambio d\'ora, is
 
   await runTool('iscrizione', 'list_events', { calendar: base.calendars.esterno.slug, from: WEEK_FROM, to: WEEK_TO });
 
-  // BUG ATTUALE dello store legacy (design §14, "expandRRule.between perde gli
-  // eventi in corso"): la Palestra (16:00-17:00Z) è in corso alle 16:30Z ma
-  // l'espansione parte da `from` e la scarta; un evento singolo nella stessa
-  // situazione comparirebbe. Lo store Radicale interroga l'indice per
-  // sovrapposizione su span e la restituisce.
+  // La Palestra (16:00-17:00Z) è in corso alle 16:30Z: entrambi gli store la
+  // restituiscono, come un evento singolo nella stessa situazione. Era il bug
+  // del legacy (design §14, "expandRRule.between perde gli eventi in corso"),
+  // corretto con expandRRuleOverlapping.
   const inProgress = await runTool('occorrenza-in-corso', 'list_events', {
     from: '2027-03-30T16:30:00.000Z', to: '2027-03-30T17:30:00.000Z',
   });
-  assert.equal(inProgress.count, isRadicaleBackend() ? 1 : 0);
+  assert.equal(inProgress.count, 1);
 
   const missing = await runTool('calendario-inesistente', 'list_events', { calendar: 'inesistente', from: WEEK_FROM, to: WEEK_TO });
   assert.deepEqual(missing, { error: 'Calendario non trovato' });

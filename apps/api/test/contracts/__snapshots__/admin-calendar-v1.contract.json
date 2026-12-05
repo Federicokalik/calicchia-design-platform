@@ -1917,6 +1917,26 @@
             "updated_at": "<timestamp>",
             "original_start": null,
             "is_override": false
+          },
+          {
+            "id": "<ev:standup>",
+            "calendar_id": "<cal:agenda>",
+            "uid": "<uid:standup>",
+            "summary": "tst-admin-v1 Standup",
+            "description": null,
+            "location": null,
+            "url": null,
+            "start_time": "2030-01-07T08:00:00.000Z",
+            "end_time": "2030-01-07T08:15:00.000Z",
+            "all_day": false,
+            "recurrence_id": null,
+            "source": "manual",
+            "source_id": null,
+            "status": "confirmed",
+            "created_at": "<timestamp>",
+            "updated_at": "<timestamp>",
+            "original_start": "2030-01-07T08:00:00.000Z",
+            "is_override": false
           }
         ]
       }

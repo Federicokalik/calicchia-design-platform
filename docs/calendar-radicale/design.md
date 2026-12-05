@@ -1082,7 +1082,7 @@ Dopo il cutover mostra:
 | Agenda device senza espansione e con giorno UTC | `store.listOccurrences` con finestra Roma, già in F2 |
 | Override orfani | Δ su RECURRENCE-ID ed EXDATE; dryRun; orfani come eventi singoli in migrazione e come occorrenze autonome nell'indice |
 | `getEvent` scambia un UID con forma di UUID per un id | Resolver in quattro passi |
-| `expandRRule.between` perde gli eventi in corso | Query per sovrapposizione su `span` |
+| `expandRRule.between` perde gli eventi in corso | Query per sovrapposizione su `span`; corretto anche nel legacy (`expandRRuleOverlapping`, espansione da `from` meno la durata): busy legacy e anteprima del rollback coincidono con l'indice |
 | `local-busy` fail-open | `busy.ts` fail-closed, circoscritto a oggetto o collezione |
 | RRULE delle iscrizioni non validate | Quarantena dell'oggetto, mai un 503 globale |
 | `parseIcs` rotto e trappola del 304 | `ics-split` con ical.js; reset di etag e last_modified |

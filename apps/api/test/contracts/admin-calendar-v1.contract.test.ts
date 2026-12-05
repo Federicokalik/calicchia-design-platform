@@ -476,17 +476,16 @@ test('events: elenco espanso con override, EXDATE, cancellati, filtro per calend
     method: 'GET', path: '/events', query: { calendar_id: seed.calendars.personale.id, ...range },
   }, { status: 200 });
 
-  // Bug noto dello store legacy (design §14, "expandRRule.between perde gli
-  // eventi in corso"): con `from` dentro lo Standup delle 09:00 l'occorrenza
-  // della serie manca, mentre il singolo già iniziato (Colloquio) c'è. Lo
-  // store Radicale interroga l'indice per sovrapposizione e le restituisce
-  // entrambe.
+  // Occorrenza della serie già iniziata a `from` (dentro lo Standup delle
+  // 09:00): entrambi gli store la restituiscono, come il singolo già iniziato
+  // (Colloquio). Era il bug noto del legacy (design §14, "expandRRule.between
+  // perde gli eventi in corso"), corretto con expandRRuleOverlapping.
   const inProgress = await contract('events/list-evento-in-corso', {
     method: 'GET', path: '/events', query: { calendar_id: cal.id, from: '2030-01-07T08:05:00.000Z', to: '2030-01-07T12:00:00.000Z' },
   }, { status: 200 });
   assert.deepEqual(
     inProgress.json.events.map((o: { summary: string }) => o.summary),
-    isRadicaleBackend() ? [fx.name('Colloquio'), fx.name('Standup')] : [fx.name('Colloquio')],
+    [fx.name('Colloquio'), fx.name('Standup')],
   );
 
   await contract('events/list-parametri-mancanti', { method: 'GET', path: '/events', query: { to: range.to } }, { status: 400 });
