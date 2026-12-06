@@ -163,18 +163,20 @@ settings.get('/ai-usage', async (c) => {
 
 // IMPORTANT: this must be BEFORE /:key to avoid being caught by the wildcard
 settings.get('/integrations-check', async (c) => {
-  // Testi per chi usa il gestionale: il nome delle variabili d'ambiente che
-  // mancano finisce solo nel log (F8, niente gergo tecnico nell'interfaccia).
-  const checks: Record<string, { connected: boolean; detail?: string; action?: string }> = {};
+  // Testi per chi usa il gestionale; il nome delle variabili d'ambiente che
+  // mancano va in `missing_env`, che l'admin mostra in un dettaglio tecnico
+  // comprimibile (mai il valore, solo il nome).
+  type Check = { connected: boolean; detail?: string; action?: string; missing_env?: string[] };
+  const checks: Record<string, Check> = {};
   const missingEnv: string[] = [];
   const keyConfigured = 'Chiave configurata';
-  const missing = (vars: string[], note?: string) => {
+  const notConfigured = (vars: string[], note?: string): Check => {
     missingEnv.push(...vars);
-    return `Non configurato sul server${note ? ` (${note})` : ''}`;
+    return { connected: false, action: `Non configurato sul server${note ? ` (${note})` : ''}`, missing_env: vars };
   };
   const env = (key: string) => Boolean(process.env[key]);
   const check = (name: string, vars: string[], detail: string, note?: string) => {
-    checks[name] = vars.every(env) ? { connected: true, detail } : { connected: false, action: missing(vars.filter((v) => !env(v)), note) };
+    checks[name] = vars.every(env) ? { connected: true, detail } : notConfigured(vars.filter((v) => !env(v)), note);
   };
   // google_calendar integration was dismissed in migration 073_drop_google_calendar.sql.
   // The audit (E-002 / E-Codex-011) flagged the stale `SELECT FROM google_oauth_tokens`
@@ -189,7 +191,7 @@ settings.get('/integrations-check', async (c) => {
       checks['whatsapp'] = { connected: false, action: 'Configurato, ma il servizio WhatsApp non risponde' };
     }
   } else {
-    checks['whatsapp'] = { connected: false, action: missing(['GOWA_URL']) };
+    checks['whatsapp'] = notConfigured(['GOWA_URL']);
   }
   check('resend', ['RESEND_API_KEY'], keyConfigured);
   check('smtp', ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'], 'Server di posta configurato');
@@ -208,14 +210,14 @@ settings.get('/integrations-check', async (c) => {
   check('turnstile', ['TURNSTILE_SECRET_KEY'], keyConfigured);
   checks['infomaniak'] = env('INFOMANIAK_AI_TOKEN') && env('INFOMANIAK_AI_PRODUCT_ID')
     ? { connected: true, detail: `Prodotto ${process.env.INFOMANIAK_AI_PRODUCT_ID}` }
-    : { connected: false, action: missing(['INFOMANIAK_AI_TOKEN', 'INFOMANIAK_AI_PRODUCT_ID'].filter((v) => !env(v))) };
+    : notConfigured(['INFOMANIAK_AI_TOKEN', 'INFOMANIAK_AI_PRODUCT_ID'].filter((v) => !env(v)));
   check('openai', ['OPENAI_API_KEY'], 'Chiave configurata (di riserva)', 'serve se Infomaniak non risponde');
   check('anthropic', ['ANTHROPIC_API_KEY'], keyConfigured, 'facoltativo');
   check('perplexity', ['PERPLEXITY_API_KEY'], keyConfigured);
   check('zimage', ['KIE_API_KEY'], keyConfigured);
   checks['dalle'] = env('OPENAI_API_KEY')
     ? { connected: true, detail: 'Usa la chiave di OpenAI' }
-    : { connected: false, action: 'Richiede OpenAI, non configurato sul server' };
+    : { connected: false, action: 'Richiede OpenAI, non configurato sul server', missing_env: ['OPENAI_API_KEY'] };
   check('unsplash', ['UNSPLASH_ACCESS_KEY'], keyConfigured);
   check('stripe', ['STRIPE_SECRET_KEY'], keyConfigured, 'facoltativo');
   check('paypal', ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'], `PayPal ${process.env.PAYPAL_MODE === 'live' ? 'reale' : 'di prova'}`);

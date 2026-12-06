@@ -767,7 +767,8 @@ export default function ImpostazioniPage() {
                     {showCategory && (
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 mt-4 mb-2 first:mt-0">{int.category}</p>
                     )}
-                    <div className="rounded-xl border bg-card px-4 py-3.5 flex items-center gap-4">
+                    <div className="rounded-xl border bg-card px-4 py-3.5">
+                    <div className="flex items-center gap-4">
                       <div className={cn(
                         'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
                         connected ? 'bg-status-success-soft text-status-success-foreground' : 'bg-status-danger-soft text-status-danger-foreground'
@@ -783,6 +784,18 @@ export default function ImpostazioniPage() {
                       <Badge variant={connected ? 'success' : 'danger'} className="text-[10px] px-2 shrink-0">
                         {connected ? 'Attivo' : 'Inattivo'}
                       </Badge>
+                    </div>
+                    {!connected && status?.missing_env && status.missing_env.length > 0 && (
+                      <details className="mt-2 pl-[3.25rem] text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none hover:text-foreground">Dettaglio tecnico</summary>
+                        <p className="mt-1.5">
+                          Variabili d'ambiente mancanti:{' '}
+                          {(status.missing_env as string[]).map((v, j) => (
+                            <span key={v}>{j > 0 && ', '}<code className="font-mono text-[11px] rounded bg-muted px-1 py-0.5">{v}</code></span>
+                          ))}
+                        </p>
+                      </details>
+                    )}
                     </div>
                   </div>
                 );
