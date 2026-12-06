@@ -1,4 +1,5 @@
 import type { BrandPalette } from '@calicchia/shared/palette';
+import { STATUS, STATUS_TONE, type StatusVariant } from '@/lib/status';
 
 export type LeadStatus = 'new' | 'contacted' | 'proposal' | 'negotiation' | 'won' | 'lost';
 /** Sorgenti che si scelgono a mano (form e dettaglio della trattativa). */
@@ -34,14 +35,16 @@ export interface Lead {
   updated_at: string;
 }
 
-export const LEAD_STATUS_CONFIG: Record<LeadStatus, { label: string; labelKey: string; color: string; bgColor: string }> = {
-  new: { label: 'Nuovo', labelKey: 'lead.status.new', color: 'text-blue-600', bgColor: 'bg-blue-100 dark:bg-blue-900/30' },
-  contacted: { label: 'Contattato', labelKey: 'lead.status.contacted', color: 'text-cyan-600', bgColor: 'bg-cyan-100 dark:bg-cyan-900/30' },
-  proposal: { label: 'Proposta', labelKey: 'lead.status.proposal', color: 'text-amber-600', bgColor: 'bg-amber-100 dark:bg-amber-900/30' },
-  negotiation: { label: 'Negoziazione', labelKey: 'lead.status.negotiation', color: 'text-purple-600', bgColor: 'bg-purple-100 dark:bg-purple-900/30' },
-  won: { label: 'Vinto', labelKey: 'lead.status.won', color: 'text-emerald-600', bgColor: 'bg-emerald-100 dark:bg-emerald-900/30' },
-  lost: { label: 'Perso', labelKey: 'lead.status.lost', color: 'text-red-600', bgColor: 'bg-red-100 dark:bg-red-900/30' },
-};
+/**
+ * Stati della trattativa: etichetta e variante dalla mappa unica
+ * (lib/status.ts); `color` e `bgColor` sono le classi dei token del brand.
+ */
+export const LEAD_STATUS_CONFIG = Object.fromEntries(
+  (Object.keys(STATUS.lead) as LeadStatus[]).map((s) => {
+    const { label, variant } = STATUS.lead[s];
+    return [s, { label, variant, labelKey: `lead.status.${s}`, color: STATUS_TONE[variant].text, bgColor: STATUS_TONE[variant].soft }];
+  }),
+) as Record<LeadStatus, { label: string; variant: StatusVariant; labelKey: string; color: string; bgColor: string }>;
 
 export interface LeadSourceConfig { label: string; labelKey: string; color: string }
 

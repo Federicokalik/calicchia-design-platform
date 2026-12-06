@@ -1,3 +1,5 @@
+import { STATUS, STATUS_TONE, type StatusVariant } from '@/lib/status';
+
 export type CustomerStatus = 'active' | 'inactive' | 'suspended';
 
 export interface Customer {
@@ -38,11 +40,13 @@ export interface CustomerNote {
   created_at: string;
 }
 
-export const CUSTOMER_STATUS_CONFIG: Record<CustomerStatus, { label: string; color: string; bgColor: string }> = {
-  active: { label: 'Attivo', color: 'text-emerald-600', bgColor: 'bg-emerald-100 dark:bg-emerald-900/30' },
-  inactive: { label: 'Inattivo', color: 'text-zinc-500', bgColor: 'bg-zinc-100 dark:bg-zinc-800' },
-  suspended: { label: 'Sospeso', color: 'text-red-600', bgColor: 'bg-red-100 dark:bg-red-900/30' },
-};
+/** Stati del cliente dalla mappa unica (lib/status.ts), con le classi dei token. */
+export const CUSTOMER_STATUS_CONFIG = Object.fromEntries(
+  (Object.keys(STATUS.customer) as CustomerStatus[]).map((s) => {
+    const { label, variant } = STATUS.customer[s];
+    return [s, { label, variant, color: STATUS_TONE[variant].text, bgColor: STATUS_TONE[variant].soft }];
+  }),
+) as Record<CustomerStatus, { label: string; variant: StatusVariant; color: string; bgColor: string }>;
 
 export const NOTE_TYPE_CONFIG: Record<string, { label: string; icon: string }> = {
   note: { label: 'Nota', icon: 'FileText' },

@@ -2,6 +2,8 @@
 // Base: database/migrations/009_client_projects.sql; stati, fasi, canali dei
 // messaggi e cestino dalla 184 (fase 7).
 
+import { STATUS, STATUS_TONE, statusLabel, type StatusVariant } from '@/lib/status';
+
 export type ProjectType = 'website' | 'landing_page' | 'ecommerce' | 'maintenance' | 'website_template' | 'consulting' | 'other';
 export type ProjectCategory = 'grafica' | 'web' | 'ecommerce' | 'webapp' | 'marketing' | 'consulenza';
 
@@ -179,10 +181,10 @@ export const PREVIEW_PROVIDER_LABELS: Record<ProjectPreviewProvider, string> = {
 };
 
 export const PREVIEW_STATUS_LABELS: Record<ProjectPreviewStatus, string> = {
-  draft: 'Bozza',
-  review: 'Da rivedere',
-  approved: 'Approvata',
-  archived: 'Archiviata',
+  draft: STATUS.preview.draft.label,
+  review: STATUS.preview.review.label,
+  approved: STATUS.preview.approved.label,
+  archived: STATUS.preview.archived.label,
 };
 
 export interface ProjectPreview {
@@ -458,71 +460,33 @@ export interface KanbanColumn {
   tasks: ProjectTask[];
 }
 
-export const TASK_STATUS_CONFIG: Record<TaskStatus, { label: string; color: string; bgColor: string }> = {
-  todo: { label: 'Da fare', color: 'text-slate-600', bgColor: 'bg-slate-100 dark:bg-slate-800' },
-  in_progress: { label: 'In corso', color: 'text-blue-600', bgColor: 'bg-blue-100 dark:bg-blue-900/30' },
-  review: { label: 'In revisione', color: 'text-amber-600', bgColor: 'bg-amber-100 dark:bg-amber-900/30' },
-  done: { label: 'Completato', color: 'text-green-600', bgColor: 'bg-green-100 dark:bg-green-900/30' },
-  blocked: { label: 'Bloccato', color: 'text-red-600', bgColor: 'bg-red-100 dark:bg-red-900/30' },
-};
-
-type StatusVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+/**
+ * Stati dei task: etichetta dalla mappa unica (lib/status.ts), `color` e
+ * `bgColor` sono le classi dei token del brand per testo e fondo.
+ */
+export const TASK_STATUS_CONFIG = Object.fromEntries(
+  (Object.keys(STATUS.task) as TaskStatus[]).map((s) => {
+    const { label, variant } = STATUS.task[s];
+    return [s, { label, variant, color: STATUS_TONE[variant].text, bgColor: STATUS_TONE[variant].soft }];
+  }),
+) as Record<TaskStatus, { label: string; variant: StatusVariant; color: string; bgColor: string }>;
 
 /**
  * Etichette e colori degli stati del progetto: le stesse dell'API
- * (STATUS_LABELS) e del portale. `variant` per il Badge (token --status-*),
- * `color` per le superfici con colori Tailwind (colonne del kanban,
- * StatusBadge), `bar` per le barre del Gantt.
+ * (STATUS_LABELS) e del portale, dalla mappa unica (lib/status.ts).
+ * `variant` per il Badge, `color` per le superfici che non sono un Badge
+ * (colonne del kanban), `bar` per le barre del Gantt: tutti token --status-*.
  */
-export const PROJECT_STATUS_CONFIG: Record<ProjectStatus, { label: string; variant: StatusVariant; color: string; bar: string; hint: string }> = {
-  draft: {
-    label: 'Bozza',
-    variant: 'neutral',
-    color: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-300',
-    bar: 'bg-slate-400',
-    hint: 'Non ancora avviato: il cliente non lo vede nel portale.',
-  },
-  active: {
-    label: 'In corso',
-    variant: 'info',
-    color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-300',
-    bar: 'bg-blue-500',
-    hint: 'Si lavora: il cliente lo segue nel portale.',
-  },
-  review: {
-    label: 'In revisione',
-    variant: 'warning',
-    color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300',
-    bar: 'bg-amber-500',
-    hint: 'Lavoro consegnato, in attesa del riscontro del cliente.',
-  },
-  completed: {
-    label: 'Concluso',
-    variant: 'success',
-    color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300',
-    bar: 'bg-emerald-500',
-    hint: 'Chiuso: resta visibile al cliente nel portale.',
-  },
-  on_hold: {
-    label: 'In pausa',
-    variant: 'neutral',
-    color: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-    bar: 'bg-zinc-400',
-    hint: 'Fermo: sparisce dal portale finché non riparte.',
-  },
-  cancelled: {
-    label: 'Annullato',
-    variant: 'danger',
-    color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-300',
-    bar: 'bg-red-400',
-    hint: 'Non si fa più: si può riaprire come bozza.',
-  },
-};
+export const PROJECT_STATUS_CONFIG = Object.fromEntries(
+  PROJECT_STATUSES.map((s) => {
+    const { label, variant, hint } = STATUS.project[s];
+    return [s, { label, variant, hint: hint ?? '', color: STATUS_TONE[variant].badge, bar: STATUS_TONE[variant].solid }];
+  }),
+) as Record<ProjectStatus, { label: string; variant: StatusVariant; color: string; bar: string; hint: string }>;
 
-/** Etichetta di uno stato del progetto (uno sconosciuto si mostra com'è). */
+/** Etichetta di uno stato del progetto (mai il valore grezzo). */
 export function projectStatusLabel(status: string | null | undefined): string {
-  if (!status) return '—';
-  return PROJECT_STATUS_CONFIG[status as ProjectStatus]?.label ?? status;
+  return statusLabel('project', status);
 }
 
 /** Il passaggio verso uno stato, come azione (menu dello stato, proposte). */
@@ -535,11 +499,7 @@ export const PROJECT_TRANSITION_LABELS: Record<ProjectStatus, string> = {
   cancelled: 'Annulla il progetto',
 };
 
-export const PHASE_STATUS_CONFIG: Record<PhaseStatus, { label: string; variant: StatusVariant }> = {
-  pending: { label: 'Da iniziare', variant: 'neutral' },
-  active: { label: 'In corso', variant: 'info' },
-  completed: { label: 'Conclusa', variant: 'success' },
-};
+export const PHASE_STATUS_CONFIG: Record<PhaseStatus, { label: string; variant: StatusVariant }> = STATUS.phase;
 
 export const PROJECT_TYPE_LABELS: Record<ProjectType, string> = {
   website: 'Sito Web',
