@@ -88,8 +88,8 @@ jobs:
             VITE_API_URL=${{ vars.VITE_API_URL }}
             VITE_SITE_URL=${{ vars.VITE_SITE_URL }}
             VITE_PORTAL_URL=${{ vars.VITE_PORTAL_URL }}
-            VITE_BUGSINK_DSN=${{ vars.ERRORS_DSN || 'https://8127d9f85a6044cab7d19aad30cb1e6b@errors.calicchia.design/2' }}
-            PUBLIC_BUGSINK_DSN=${{ vars.ERRORS_DSN || 'https://8127d9f85a6044cab7d19aad30cb1e6b@errors.calicchia.design/2' }}
+            VITE_BUGSINK_DSN=${{ vars.VITE_BUGSINK_DSN || 'https://8127d9f85a6044cab7d19aad30cb1e6b@errors.calicchia.design/2' }}
+            PUBLIC_BUGSINK_DSN=${{ vars.PUBLIC_BUGSINK_DSN || 'https://8127d9f85a6044cab7d19aad30cb1e6b@errors.calicchia.design/2' }}
             VITE_CAP_PUBLIC_URL=${{ vars.VITE_CAP_PUBLIC_URL }}
             VITE_CAP_SITEKEY_ADMIN_LOGIN=${{ vars.VITE_CAP_SITEKEY_ADMIN_LOGIN }}
             # Fase 3: mostra il pulsante «Apri browser remoto» nell'admin.
