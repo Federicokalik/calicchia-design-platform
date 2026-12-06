@@ -41,13 +41,15 @@ search.get('/', async (c) => {
 
 search.get('/fulltext', async (c) => {
   const query = c.req.query('q') || '';
-  const table = c.req.query('table') || 'blog_posts';
+  // table=case_studies (portfolio, 188); 'projects' resta come alias.
+  const requested = c.req.query('table') || 'blog_posts';
+  const table = requested === 'projects' ? 'case_studies' : requested;
   const limit = Math.min(parseInt(c.req.query('limit') || '20'), 100);
 
   if (!query) return c.json({ results: [] });
 
   // Only allow known tables with search_vector
-  const allowedTables: Record<string, boolean> = { blog_posts: true, projects: true };
+  const allowedTables: Record<string, boolean> = { blog_posts: true, case_studies: true };
   if (!allowedTables[table]) {
     return c.json({ error: 'Tabella non supportata' }, 400);
   }
@@ -62,7 +64,7 @@ search.get('/fulltext', async (c) => {
     `;
   } else {
     results = await sql`
-      SELECT * FROM projects
+      SELECT * FROM case_studies
       WHERE search_vector @@ websearch_to_tsquery('italian', ${query})
       ORDER BY ts_rank(search_vector, websearch_to_tsquery('italian', ${query})) DESC
       LIMIT ${limit}

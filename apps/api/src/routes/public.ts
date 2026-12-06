@@ -256,7 +256,9 @@ publicRoutes.get('/projects', async (c) => {
   // Schema-clean fix (a project_services junction table) is deferred — this
   // stopgap removes the false-positive/negative noise without a migration.
   // Optional ?limit=N (default 50, max 50).
-  // Optional ?locale=it|en — i18n via projects_translations.
+  // Optional ?locale=it|en — i18n via case_study_translations.
+  // Legge case_studies (188): forma della risposta, chiave `projects` e tag
+  // ISR del sito invariati.
   const serviceFilter = c.req.query('service');
   const limit = parseLimit(c.req.query('limit'), 50, 50);
   const locale = parseLocale(c.req.query('locale'));
@@ -281,11 +283,11 @@ publicRoutes.get('/projects', async (c) => {
       COALESCE(t_title.field_value, p.title) AS title,
       COALESCE(t_description.field_value, p.description) AS description,
       p.cover_image, p.cover_alt, p.technologies, p.tags, p.year, p.client, p.industries
-    FROM projects p
-    LEFT JOIN projects_translations t_title
-      ON t_title.project_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
-    LEFT JOIN projects_translations t_description
-      ON t_description.project_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
+    FROM case_studies p
+    LEFT JOIN case_study_translations t_title
+      ON t_title.case_study_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
+    LEFT JOIN case_study_translations t_description
+      ON t_description.case_study_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
     WHERE p.is_published = true ${serviceClause}
     ORDER BY p.display_order ASC
     LIMIT ${limit}
@@ -331,21 +333,21 @@ publicRoutes.get('/projects/:slug', async (c) => {
       COALESCE(t_seo_title.field_value, p.seo_title) AS i18n_seo_title,
       COALESCE(t_seo_desc.field_value, p.seo_description) AS i18n_seo_description,
       COALESCE(t_case_note.field_value, p.case_note) AS i18n_case_note
-    FROM projects p
-    LEFT JOIN projects_translations t_title
-      ON t_title.project_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
-    LEFT JOIN projects_translations t_description
-      ON t_description.project_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
-    LEFT JOIN projects_translations t_brief
-      ON t_brief.project_id = p.id AND t_brief.locale = ${locale} AND t_brief.field_name = 'brief'
-    LEFT JOIN projects_translations t_outcome
-      ON t_outcome.project_id = p.id AND t_outcome.locale = ${locale} AND t_outcome.field_name = 'outcome'
-    LEFT JOIN projects_translations t_seo_title
-      ON t_seo_title.project_id = p.id AND t_seo_title.locale = ${locale} AND t_seo_title.field_name = 'seo_title'
-    LEFT JOIN projects_translations t_seo_desc
-      ON t_seo_desc.project_id = p.id AND t_seo_desc.locale = ${locale} AND t_seo_desc.field_name = 'seo_description'
-    LEFT JOIN projects_translations t_case_note
-      ON t_case_note.project_id = p.id AND t_case_note.locale = ${locale} AND t_case_note.field_name = 'case_note'
+    FROM case_studies p
+    LEFT JOIN case_study_translations t_title
+      ON t_title.case_study_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
+    LEFT JOIN case_study_translations t_description
+      ON t_description.case_study_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
+    LEFT JOIN case_study_translations t_brief
+      ON t_brief.case_study_id = p.id AND t_brief.locale = ${locale} AND t_brief.field_name = 'brief'
+    LEFT JOIN case_study_translations t_outcome
+      ON t_outcome.case_study_id = p.id AND t_outcome.locale = ${locale} AND t_outcome.field_name = 'outcome'
+    LEFT JOIN case_study_translations t_seo_title
+      ON t_seo_title.case_study_id = p.id AND t_seo_title.locale = ${locale} AND t_seo_title.field_name = 'seo_title'
+    LEFT JOIN case_study_translations t_seo_desc
+      ON t_seo_desc.case_study_id = p.id AND t_seo_desc.locale = ${locale} AND t_seo_desc.field_name = 'seo_description'
+    LEFT JOIN case_study_translations t_case_note
+      ON t_case_note.case_study_id = p.id AND t_case_note.locale = ${locale} AND t_case_note.field_name = 'case_note'
     WHERE p.slug = ${slug} AND p.is_published = true
   `;
 
@@ -362,7 +364,7 @@ publicRoutes.get('/projects/:slug', async (c) => {
 
   // Get all published projects for prev/next (circular)
   const allProjects = await sql`
-    SELECT slug, title FROM projects WHERE is_published = true ORDER BY display_order ASC
+    SELECT slug, title FROM case_studies WHERE is_published = true ORDER BY display_order ASC
   `;
 
   let prevSlug: string | null = null;

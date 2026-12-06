@@ -85,7 +85,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
       stopPolling();
       const tick = async () => {
         try {
-          const data = await apiFetch(`/api/projects/${projectId}/capture/session/${sid}`);
+          const data = await apiFetch(`/api/case-studies/${projectId}/capture/session/${sid}`);
           const s: CaptureSession = data.session;
           setSession(s);
           // New screenshot ready → preview + explicit confirmation (once).
@@ -137,7 +137,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
     } else if (sessionId) {
       // If a session is still open server-side, request close so the worker
       // tears down Chromium + VNC and persists the profile.
-      void apiFetch(`/api/projects/${projectId}/capture/session/${sessionId}/close`, {
+      void apiFetch(`/api/case-studies/${projectId}/capture/session/${sessionId}/close`, {
         method: 'POST',
       }).catch(() => {});
     }
@@ -152,7 +152,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
     setError(null);
     setCaptured(null);
     try {
-      const data = await apiFetch(`/api/projects/${projectId}/capture/session/start`, {
+      const data = await apiFetch(`/api/case-studies/${projectId}/capture/session/start`, {
         method: 'POST',
         body: JSON.stringify({ url: url.trim() }),
       });
@@ -175,7 +175,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
     setBusy(true);
     setError(null);
     try {
-      await apiFetch(`/api/projects/${projectId}/capture/session/${sessionId}/snap`, {
+      await apiFetch(`/api/case-studies/${projectId}/capture/session/${sessionId}/snap`, {
         method: 'POST',
         body: JSON.stringify({ mode }),
       });
@@ -193,7 +193,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
     if (!sessionId) return;
     setBusy(true);
     try {
-      await apiFetch(`/api/projects/${projectId}/capture/session/${sessionId}/close`, {
+      await apiFetch(`/api/case-studies/${projectId}/capture/session/${sessionId}/close`, {
         method: 'POST',
       });
       toast.success('Chiusura sessione richiesta');

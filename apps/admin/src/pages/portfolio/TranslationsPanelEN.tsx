@@ -43,7 +43,7 @@ interface TranslationsPanelENProps {
  *
  * UX: per ogni campo translatable (6 campi) mostra a sinistra il valore IT
  * (read-only reference) e a destra l'input EN. Submit chiama
- * PATCH /api/projects/:id/translations/en.
+ * PATCH /api/case-studies/:id/translations/en.
  *
  * Indicatore "X/6 campi tradotti" calcolato in tempo reale.
  * Empty/null in un campo EN → cancella la translation row (fallback IT).
@@ -55,7 +55,7 @@ export function TranslationsPanelEN({ projectId, itValues }: TranslationsPanelEN
 
   const { data, isLoading } = useQuery<TranslationsResponse>({
     queryKey: ['project-translations', projectId],
-    queryFn: () => apiFetch(`/api/projects/${projectId}/translations`),
+    queryFn: () => apiFetch(`/api/case-studies/${projectId}/translations`),
     enabled: !!projectId && projectId !== 'new',
   });
 
@@ -73,7 +73,7 @@ export function TranslationsPanelEN({ projectId, itValues }: TranslationsPanelEN
         const value = payload[f.key];
         body[f.key] = value && value.trim() ? value.trim() : null;
       }
-      return apiFetch(`/api/projects/${projectId}/translations/en`, {
+      return apiFetch(`/api/case-studies/${projectId}/translations/en`, {
         method: 'PATCH',
         body: JSON.stringify(body),
       });
@@ -91,7 +91,7 @@ export function TranslationsPanelEN({ projectId, itValues }: TranslationsPanelEN
   // reviews + clicks "Salva EN" to persist). Does not auto-save.
   const translateMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiFetch(`/api/projects/${projectId}/ai/translate`, {
+      const res = await apiFetch(`/api/case-studies/${projectId}/ai/translate`, {
         method: 'POST',
         body: JSON.stringify({}),
       });

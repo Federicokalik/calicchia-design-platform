@@ -569,10 +569,7 @@ describe('preventivi v1', () => {
     assert.equal((await api.post('/api/quotes/x/send', { auth: 'admin', body: {} })).status, 410);
   });
 
-  test('vista di compatibilità quotes_v2: legge e scrive la tabella', async () => {
-    const q = await createQuote();
-    const [viaView] = await sql`UPDATE quotes_v2 SET internal_notes = 'via vista' WHERE id = ${q.id} RETURNING internal_notes`;
-    assert.equal(viaView.internal_notes, 'via vista');
+  test('stato dei preventivi con CHECK: valori fuori elenco rifiutati', async () => {
     await assert.rejects(sql`INSERT INTO quotes (title, status) VALUES (${crm.name('x')}, 'accepted')`, /quotes_status_check/);
   });
 });

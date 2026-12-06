@@ -57,7 +57,7 @@ const ALLOWED_QUERY_TABLES = new Set<string>([
   // customer_notes → notes (fase 5); persone e ruoli del cliente.
   'leads', 'contacts', 'customers', 'people', 'customer_people', 'communication_preferences',
   'client_projects', 'project_tasks', 'project_phases', 'project_deliverables',
-  'project_comments', 'project_revisions',
+  'project_comments',
   'quotes',
   // invoice_settings e invoice_numbering: eliminate nella 187.
   'invoices',
@@ -76,7 +76,9 @@ const ALLOWED_QUERY_TABLES = new Set<string>([
   'analytics', 'analytics_daily', 'analytics_goals',
   'workflows', 'workflow_executions', 'workflow_step_logs',
   'deliverable_feedback', 'deliverable_versions',
-  'projects', 'experiences', 'skills', 'categories', 'media', 'timeline_events',
+  // Portfolio: case_studies (ex projects, 188); le query salvate sono state riscritte.
+  'case_studies', 'case_study_revisions', 'case_study_translations',
+  'experiences', 'skills', 'categories', 'media', 'timeline_events',
   'seo_metadata', 'website_pages', 'website_projects',
 ]);
 

@@ -600,7 +600,7 @@ Genera un articolo completo, ben strutturato e coinvolgente.`;
  * Any field can be empty/undefined — only non-empty IT inputs are
  * translated; the corresponding EN output is omitted, so the frontend
  * leaves the field blank (which falls back to IT canonical at render
- * time via projects_translations join).
+ * time via case_study_translations join).
  */
 export interface ProjectTranslatableFields {
   title?: string;

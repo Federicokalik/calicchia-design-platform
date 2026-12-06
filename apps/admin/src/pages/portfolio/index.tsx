@@ -28,21 +28,21 @@ export default function PortfolioPage() {
   const { data: projects = [], isLoading } = useQuery({
     queryKey: ['portfolio-projects'],
     queryFn: async () => {
-      const res = await apiFetch('/api/projects');
+      const res = await apiFetch('/api/case-studies');
       return res.projects as PortfolioProject[];
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/projects/${id}`, { method: 'DELETE' }),
+    mutationFn: (id: string) => apiFetch(`/api/case-studies/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
-      toast.success('Progetto eliminato');
+      toast.success('Case study eliminato');
     },
   });
 
   const toggleMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/projects/${id}/publish`, { method: 'PATCH' }),
+    mutationFn: (id: string) => apiFetch(`/api/case-studies/${id}/publish`, { method: 'PATCH' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
       toast.success('Stato aggiornato');
@@ -53,13 +53,13 @@ export default function PortfolioPage() {
     <Button asChild size="sm">
       <Link to="/portfolio/new">
         <Plus className="h-4 w-4 mr-1.5" />
-        Nuovo Progetto
+        Nuovo case study
       </Link>
     </Button>
   ), []);
 
   useTopbar({
-    title: 'Portfolio',
+    title: 'Case study',
     subtitle: `${projects.length} progetti showcase`,
     actions: topbarActions,
   });
@@ -79,9 +79,9 @@ export default function PortfolioPage() {
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyState title="Nessun progetto" description="Crea il primo progetto per il portfolio">
+        <EmptyState title="Nessun case study" description="Crea il primo case study del portfolio">
           <Button asChild size="sm">
-            <Link to="/portfolio/new">Crea progetto</Link>
+            <Link to="/portfolio/new">Crea case study</Link>
           </Button>
         </EmptyState>
       ) : (
@@ -99,7 +99,7 @@ export default function PortfolioPage() {
                 label: 'Elimina',
                 icon: Trash2,
                 destructive: true,
-                onClick: async () => { if (await confirm({ title: 'Eliminare progetto?', variant: 'destructive' })) deleteMutation.mutate(project.id); },
+                onClick: async () => { if (await confirm({ title: 'Eliminare il case study?', variant: 'destructive' })) deleteMutation.mutate(project.id); },
               },
             ];
             return (

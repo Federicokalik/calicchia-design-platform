@@ -2,7 +2,7 @@
  * Headless screenshot capture for portfolio case studies.
  *
  * Replaces the one-off `apps/api/scripts/capture-pooltech.mjs` with a
- * reusable library invoked by `POST /api/projects/:id/capture`. Supports
+ * reusable library invoked by `POST /api/case-studies/:id/capture`. Supports
  * two sources:
  *
  *   - `live`    — navigates to the project `live_url` and shoots hero
