@@ -14,12 +14,11 @@
  *  - MCP list_events con lo store Radicale: descrizione delle proiezioni
  *    ricomposta da calendar_bookings col template di booking.ts; con lo store
  *    legacy i DTO passano invariati;
- *  - event_count di list_calendars e di GET /calendars dallo store, su
- *    entrambi gli store;
- *  - admin: CalendarUnavailableError → 503 {error, code}, conflitti nuovi → 409
- *    {error, code, conflicts?}, gli altri errori all'handler globale (500);
- *    descrizione delle proiezioni ricomposta in GET /events e nella
- *    duplicazione con lo store Radicale.
+ *  - event_count di list_calendars dallo store, su entrambi gli store;
+ *  - admin v1 (chiusure): CalendarUnavailableError → 503 {error, code},
+ *    conflitti nuovi → 409 {error, code, conflicts?}, gli altri errori
+ *    all'handler globale (500). Le route v1 di eventi e calendari non
+ *    esistono più (fase 8): la v2 ha i suoi test (admin-v2-*).
  */
 
 import assert from 'node:assert/strict';
@@ -33,7 +32,6 @@ import {
   CalendarStoreUnavailableError,
 } from '../../src/lib/calendar/errors';
 import { applyCollectionChanges, loadCollectionContext, type RawItem, stopIndexWorker } from '../../src/lib/calendar/radicale/indexer';
-import { getRadicaleStore } from '../../src/lib/calendar/radicale/store';
 import { type CalendarStore, getPgLegacyStore, overrideCalendarStore } from '../../src/lib/calendar/store';
 import type { Booking, Calendar, EventType } from '../../src/lib/calendar/types';
 import { freezeTime, restoreTime } from '../helpers/clock';
@@ -205,85 +203,61 @@ describe('tool MCP sullo store (design §9, §12)', () => {
     const mine = (radicale.calendars as Array<{ id: string; event_count: number }>).find((c) => c.id === sc.cal.id);
     // Semantica legacy: VEVENT non cancellati (serie e "Notturno"; l'annullato no).
     assert.equal(mine?.event_count, 2);
-    const route = await withStore('radicale', () => api.get('/api/admin/calendar/calendars', { auth: 'admin' }));
-    assert.equal(route.status, 200);
-    assert.equal(route.json.calendars.find((c: { id: string }) => c.id === sc.cal.id)?.event_count, 2);
   });
 });
 
-describe('route admin: errori nuovi e proiezioni (contratto f2-modules §1.4)', () => {
+describe('route admin v1: errori del calendario (contratto f2-modules §1.4)', () => {
   function storeWith(overrides: Partial<Record<keyof CalendarStore, unknown>>): CalendarStore {
     const store = Object.create(getPgLegacyStore()) as CalendarStore;
     for (const [name, value] of Object.entries(overrides)) Object.defineProperty(store, name, { value });
     return store;
   }
 
+  /** Calendario "Festività e chiusure" del file (lo cercano per nome le route /closures), creato una volta. */
+  let holidays: Calendar | null = null;
+  async function holidayCalendar(): Promise<Calendar> {
+    holidays ??= await fx.holidayCalendar();
+    return holidays;
+  }
+
   test('CalendarUnavailableError → 503 {error, code}', async () => {
-    const store = storeWith({ listCalendars: async () => { throw new CalendarStoreUnavailableError('test', 'listCalendars'); } });
-    const res = await withStore(store, () => api.get('/api/admin/calendar/calendars', { auth: 'admin' }));
+    const store = storeWith({ listClosures: async () => { throw new CalendarStoreUnavailableError('test', 'listClosures'); } });
+    const res = await withStore(store, () => api.get('/api/admin/calendar/closures', { auth: 'admin' }));
     assert.equal(res.status, 503);
     assert.deepEqual(Object.keys(res.json), ['error', 'code']);
     assert.equal(res.json.code, 'CALENDAR_UNAVAILABLE');
-    // Anche dal ramo con try/catch di GET /events.
-    const events = await withStore(storeWith({ listOccurrences: async () => { throw new CalendarStoreUnavailableError('test', 'listOccurrences'); } }), () =>
-      api.get('/api/admin/calendar/events', { auth: 'admin', query: { from: '2027-01-04T00:00:00Z', to: '2027-01-11T00:00:00Z' } }));
-    assert.equal(events.status, 503);
-    assert.equal(events.json.code, 'CALENDAR_UNAVAILABLE');
+    // Anche dal ramo con try/catch di POST /closures: nessuna chiusura scritta.
+    const cal = await holidayCalendar();
+    const created = await withStore(storeWith({ createEvent: async () => { throw new CalendarStoreUnavailableError('test', 'createEvent'); } }), () =>
+      api.post('/api/admin/calendar/closures', { auth: 'admin', body: { from_date: '2027-08-10', to_date: '2027-08-11' } }));
+    assert.equal(created.status, 503);
+    assert.equal(created.json.code, 'CALENDAR_UNAVAILABLE');
+    const [row] = await sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM calendar_events WHERE calendar_id = ${cal.id}::uuid`;
+    assert.equal(row.n, 0);
   });
 
   test('CAS per campo → 409 con i conflitti; recurrence_key sparita → 409; errore qualsiasi → 500 globale', async () => {
     const conflicts = [{ field: 'summary', base: 'A', theirs: 'B', yours: 'C' }];
-    const store = storeWith({
-      updateEvent: async () => { throw new CalendarFieldConflictError(conflicts); },
-      createOccurrenceOverride: async () => { throw new CalendarRecurrenceConflictError('20270105T080000Z'); },
-      deleteEvent: async () => { throw new Error('guasto inatteso'); },
-    });
-    await withStore(store, async () => {
-      const put = await api.put('/api/admin/calendar/events/00000000-0000-4000-8000-000000000001', { auth: 'admin', body: { summary: 'C' } });
-      assert.equal(put.status, 409);
-      assert.deepEqual(put.json, {
-        error: "L'evento è stato modificato nel frattempo: verifica le modifiche e riprova",
-        code: 'CALENDAR_CONFLICT',
-        conflicts,
-      });
-      const exception = await api.post('/api/admin/calendar/events/00000000-0000-4000-8000-000000000001/exception', {
-        auth: 'admin', body: { original_start: '2027-01-05T08:00:00Z', status: 'cancelled' },
-      });
-      assert.equal(exception.status, 409);
-      assert.deepEqual(exception.json, { error: "L'occorrenza non esiste più nella serie: ricarica l'evento e riprova", code: 'CALENDAR_CONFLICT' });
-      const del = await api.delete('/api/admin/calendar/events/00000000-0000-4000-8000-000000000001', { auth: 'admin' });
-      assert.equal(del.status, 500);
-      assert.deepEqual(del.json, { error: 'Internal Server Error' });
-    });
-  });
+    const closure = await fx.closure(await holidayCalendar(), { from: '2027-08-16', summary: 'Chiusura da eliminare' });
+    const path = `/api/admin/calendar/closures/${closure.id}`;
+    const failing = (error: Error) => storeWith({ deleteEvent: async () => { throw error; } });
 
-  test('GET /events con lo store Radicale: descrizione delle proiezioni ricomposta', async () => {
-    const res = await withStore('radicale', () => api.get('/api/admin/calendar/events', {
-      auth: 'admin', query: { calendar_id: sc.bookings.id, from: '2027-01-12T00:00:00Z', to: '2027-01-13T00:00:00Z' },
-    }));
-    assert.equal(res.status, 200, res.text);
-    assert.equal(res.json.events.length, 1);
-    assert.equal(res.json.events[0].description, projectionDescription(sc.booking));
-  });
-
-  test('POST /events/:id/duplicate di una proiezione con lo store Radicale: la copia riceve la descrizione completa di oggi', async () => {
-    const list = await withStore('radicale', () => api.get('/api/admin/calendar/events', {
-      auth: 'admin', query: { calendar_id: sc.bookings.id, from: '2027-01-12T00:00:00Z', to: '2027-01-13T00:00:00Z' },
-    }));
-    const projectionId = list.json.events[0].id as string;
-    // RadicaleStore con la sola createEvent sostituita (Radicale non è configurato nei test).
-    let captured: Record<string, unknown> | null = null;
-    const store = Object.create(getRadicaleStore()) as CalendarStore;
-    Object.defineProperty(store, 'createEvent', {
-      value: async (input: Record<string, unknown>) => {
-        captured = input;
-        return { id: '00000000-0000-4000-8000-0000000000dd', uid: 'copia', ...input };
-      },
+    const cas = await withStore(failing(new CalendarFieldConflictError(conflicts)), () => api.delete(path, { auth: 'admin' }));
+    assert.equal(cas.status, 409);
+    assert.deepEqual(cas.json, {
+      error: "L'evento è stato modificato nel frattempo: verifica le modifiche e riprova",
+      code: 'CALENDAR_CONFLICT',
+      conflicts,
     });
-    const res = await withStore(store, () => api.post(`/api/admin/calendar/events/${projectionId}/duplicate`, { auth: 'admin', body: {} }));
-    assert.equal(res.status, 200, res.text);
-    assert.ok(captured, 'createEvent non chiamata');
-    assert.equal((captured as Record<string, unknown>).description, projectionDescription(sc.booking));
-    assert.match(String((captured as Record<string, unknown>).description), /<.+@test\.invalid>/, 'descrizione completa, non quella dei device');
+    const gone = await withStore(failing(new CalendarRecurrenceConflictError('20270105T080000Z')), () => api.delete(path, { auth: 'admin' }));
+    assert.equal(gone.status, 409);
+    assert.deepEqual(gone.json, { error: "L'occorrenza non esiste più nella serie: ricarica l'evento e riprova", code: 'CALENDAR_CONFLICT' });
+    const broken = await withStore(failing(new Error('guasto inatteso')), () => api.delete(path, { auth: 'admin' }));
+    assert.equal(broken.status, 500);
+    assert.deepEqual(broken.json, { error: 'Internal Server Error' });
+
+    // Nessuna delle eliminazioni è avvenuta: la chiusura c'è ancora.
+    const [row] = await sql<Array<{ n: number }>>`SELECT count(*)::int AS n FROM calendar_events WHERE id = ${closure.id}::uuid`;
+    assert.equal(row.n, 1);
   });
 });

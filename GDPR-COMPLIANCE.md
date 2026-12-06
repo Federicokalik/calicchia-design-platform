@@ -1,9 +1,9 @@
 # GDPR Compliance Checklist — Calicchia Design Platform
 
-> Ultimo aggiornamento: 2026-10-16
+> Ultimo aggiornamento: 2026-12-05
 > Riferimenti normativi: GDPR (EU 2016/679), Codice Privacy (D.Lgs. 196/2003 mod. D.Lgs. 101/2018), Linee Guida Garante Cookie (luglio 2021), Decisione Garante 330/2025 (double opt-in)
 
-Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
+Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso | ➖ Non applicabile
 
 ---
 
@@ -13,14 +13,14 @@ Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
 |---|-----------|-------|------|
 | A1 | Cookie banner con "Accetta" e "Rifiuta" ugualmente visibili | ✅ | CookieBanner.astro — 3 pulsanti equipollenti |
 | A2 | Opzioni granulari per categoria (necessari, analitici, marketing) | ✅ | Pannello "Personalizza" con toggle |
-| A3 | Blocco tecnico cookie non essenziali prima del consenso | ✅ | Analytics, Google Maps, Trustindex, Cal.com condizionati a consenso. Turnstile è essenziale. Google Fonts self-hosted (nessuna connessione a Google). |
+| A3 | Blocco tecnico cookie non essenziali prima del consenso | ✅ | Analytics, Google Maps, Trustindex condizionati a consenso. Turnstile è essenziale. Google Fonts self-hosted (nessuna connessione a Google). |
 | A4 | Chiusura banner (X) = nessun consenso dato | ✅ | X = solo cookie tecnici |
 | A5 | No cookie wall (contenuto accessibile senza consenso) | ✅ | Nessun contenuto bloccato |
 | A6 | Re-prompt non prima di 6 mesi dalla scelta | ✅ | Cookie 6 mesi + check timestamp |
 | A7 | Revoca consenso facile quanto il conferimento | ✅ | "Gestisci cookie" nel footer |
 | A8 | Registro consensi cookie (audit trail) | ✅ | Tabella cookie_consents + endpoint API |
 | A9 | Link a cookie policy nel banner | ✅ | Link presente nel banner |
-| A10 | Cookie policy con elenco completo cookie | ✅ | Tabelle dettagliate per categoria + terze parti (Google Maps, Trustindex, Cal.com) |
+| A10 | Cookie policy con elenco completo cookie | ✅ | Tabelle dettagliate per categoria + terze parti (Google Maps, Trustindex) |
 
 ## B. PRIVACY POLICY (Artt. 13-14 GDPR)
 
@@ -39,7 +39,7 @@ Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
 | B11 | Decisioni automatizzate / profilazione | ✅ | Sezione 10 — dichiarazione assenza |
 | B12 | Accessibile da ogni pagina del sito | ✅ | Link nel footer |
 | B13 | In lingua italiana | ✅ | |
-| B14 | Aggiornamento con tutti i sub-responsabili attuali | ✅ | Cloudflare, Resend, Stripe, Cal.com, PayPal, Google, Trustindex |
+| B14 | Aggiornamento con tutti i sub-responsabili attuali | ✅ | Cloudflare, Resend, Stripe, PayPal, Google, Trustindex |
 
 ## C. FORM DI CONTATTO (Art. 6(1)(b) GDPR)
 
@@ -121,7 +121,7 @@ Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
 | I3 | DPA con Cloudflare | ⚠️ | DPA standard disponibile, da accettare su dashboard |
 | I4 | DPA con Resend (email) | ⚠️ | Da sottoscrivere |
 | I5 | DPA con Stripe | ✅ | Incluso nei ToS |
-| I6 | DPA con Cal.com | ⚠️ | Da sottoscrivere |
+| I6 | DPA con Cal.com | ➖ | Non applicabile dal 2026-12-05: Cal.com non è più un responsabile del trattamento. Le prenotazioni usano il motore interno (self-hosted) e lo storico delle prenotazioni Cal.com è stato cancellato (migrazione 185, senza export). Non conteggiato nel totale. |
 | I7 | DPA con PayPal | ✅ | Incluso nei ToS |
 | I8 | Documentazione trasferimenti extra-UE | ✅ | Privacy policy sezione 9 |
 | I9 | Elenco sub-responsabili aggiornato | ✅ | Privacy policy sezione 8 + ROPA. 2026-10-12: aggiunta Unsplash Inc. per la Palette di settore (`/risorse/palette-di-settore`): le foto sono in hotlink da images.unsplash.com (obbligo delle linee guida API), quindi il browser del visitatore espone IP e dati tecnici a Unsplash, terza parte con infrastruttura anche negli USA. Base art. 6(1)(f), coperta in cookie policy 02.07 e privacy policy sez. 2/3/8/9. Logo e foto caricati dall'utente restano nel browser; font dei preset self-hosted (nessuna connessione a Google). Da verificare: garanzie di trasferimento dichiarate da Unsplash (DPF/SCC) per la sez. 9. |
@@ -197,7 +197,7 @@ Tre categorie con basi giuridiche distinte, gestite via tabella `communication_p
 
 ### Elementi ⚠️ rimanenti (azioni manuali richieste):
 1. **F9**: Granularità ruoli (accettabile per freelancer)
-2. **I1/I3/I4/I6**: Sottoscrivere DPA con hosting, Cloudflare, Resend, Cal.com (firma esterna, una tantum)
+2. **I1/I3/I4**: Sottoscrivere DPA con hosting, Cloudflare, Resend (firma esterna, una tantum)
 
 ### Chiusi nella sessione 2026-05-24:
 - **D4**: log IP/UA subscribe + confirm newsletter (migration 103)

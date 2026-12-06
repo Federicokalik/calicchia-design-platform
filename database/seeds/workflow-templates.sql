@@ -103,7 +103,7 @@ INSERT INTO workflows (name, description, status, trigger_type, trigger_config, 
   '{"interval_hours": 24, "time": "08:00"}',
   '[
     {"id":"t1","type":"trigger_cron","position":{"x":50,"y":200},"data":{"label":"Ogni giorno ore 8"}},
-    {"id":"q1","type":"tool_db_query","position":{"x":300,"y":100},"data":{"label":"Appuntamenti oggi","query":"SELECT COUNT(*) as count FROM cal_bookings WHERE DATE(start_time) = CURRENT_DATE AND status != ''cancelled''"}},
+    {"id":"q1","type":"tool_db_query","position":{"x":300,"y":100},"data":{"label":"Appuntamenti oggi","query":"SELECT COUNT(*) as count FROM calendar_bookings WHERE DATE(start_time) = CURRENT_DATE AND status != ''cancelled''"}},
     {"id":"q2","type":"tool_db_query","position":{"x":300,"y":250},"data":{"label":"Task in scadenza","query":"SELECT COUNT(*) as count FROM project_tasks WHERE DATE(due_date) = CURRENT_DATE AND status != ''done''"}},
     {"id":"q3","type":"tool_db_query","position":{"x":300,"y":400},"data":{"label":"Lead nuovi","query":"SELECT COUNT(*) as count FROM leads WHERE DATE(created_at) = CURRENT_DATE"}},
     {"id":"s1","type":"llm_summarize","position":{"x":600,"y":200},"data":{"label":"Genera digest","max_length":200,"style":"conciso con emoji, come un briefing mattutino"}},

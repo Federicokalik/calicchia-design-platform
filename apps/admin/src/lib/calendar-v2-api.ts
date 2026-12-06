@@ -193,28 +193,35 @@ async function sendJson<T>(
 
 /**
  * Capacità dell'API v2 (§2). `caps` è `null` finché non sono lette e se la prima
- * lettura non riesce (errore di rete, 404 di un'API più vecchia, 5xx): l'admin si
- * comporta come con `objects.read = false` e usa l'editor v1, così un deploy
- * disallineato non rompe nulla. In mode postgres la risposta è 200 con
- * `read: false` (nessun'altra chiamata v2).
+ * lettura non riesce (errore di rete, timeout di 5 s, 404 di un'API più vecchia,
+ * 5xx): in quel caso `error` porta il motivo e `refetch` ritenta. Dalla fase 8
+ * non c'è più un editor v1 di ripiego: senza capacità le pagine del calendario
+ * mostrano lo stato (CalendarV2Notice) invece di eventi e calendari. In mode
+ * postgres e cutover la risposta è 200 con `read: false`; in rollback `read`
+ * è vero e `write` falso (sola lettura).
  */
-export function useCalendarV2Capabilities(): { caps: CalV2Capabilities | null; isLoading: boolean } {
-  const { data, isLoading } = useQuery({
+export function useCalendarV2Capabilities(): {
+  caps: CalV2Capabilities | null;
+  isLoading: boolean;
+  error: unknown;
+  refetch: () => void;
+} {
+  const { data, isLoading, error, refetch } = useQuery({
     queryKey: calV2Keys.capabilities,
     queryFn: () => getJson<CalV2Capabilities>('/capabilities'),
     staleTime: 20_000,
     refetchOnWindowFocus: true,
     retry: false,
   });
-  // Se un rinfresco fallisce react-query conserva l'ultimo `data` valido: la UI non torna alla v1 per un errore transitorio.
-  return { caps: data ?? null, isLoading };
+  // Se un rinfresco fallisce react-query conserva l'ultimo `data` valido: la UI non si blocca per un errore transitorio.
+  return { caps: data ?? null, isLoading, error: data ? null : error, refetch: () => { void refetch(); } };
 }
 
 // ─── Oggetti ───────────────────────────────
 
 /**
  * Vista di un oggetto (letta da Radicale). `target`: chiave di ricorrenza
- * (`''` = master) oppure, per un'occorrenza della lista v1, l'istante
+ * (`''` = master) oppure l'istante
  * `original_start`; senza nessuno dei due il target è il master (o l'override
  * se `id` è quello di un override). I due parametri sono alternativi.
  */

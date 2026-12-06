@@ -66,7 +66,7 @@ const ALLOWED_QUERY_TABLES = new Set<string>([
   'blog_generation_logs', 'blog_post_revisions',
   'newsletter_subscribers', 'newsletter_campaigns',
   'marketing_campaigns', 'campaign_assets', 'campaign_reports',
-  'calendar_bookings', 'cal_bookings', 'calendar_events', 'calendar_event_types',
+  'calendar_bookings', 'calendar_events', 'calendar_event_types',
   'calendar_availability_schedules', 'calendar_availability_slots',
   'gdpr_requests', 'cookie_consents',
   'domains', 'domain_renewals', 'domain_alerts', 'tld_pricing',

@@ -135,10 +135,9 @@ export async function checkBudgetCap(): Promise<boolean> {
   } catch { return true; }
 }
 
-// === CALENDAR HELPERS + SHARED EXECUTORS ===
-// Gli executor sono condivisi tra i tool canonici (create_booking, …) e gli
-// alias legacy (create_cal_booking, …) che un tempo scrivevano sulla tabella
-// morta cal_bookings: entrambi ora operano SOLO sul motore live.
+// === CALENDAR HELPERS + EXECUTORS ===
+// Executor dei tool di prenotazione (create_booking, reschedule_booking,
+// cancel_booking, list_bookings) sul motore live delle prenotazioni.
 
 const ROME_TZ = 'Europe/Rome';
 
@@ -228,8 +227,7 @@ const executeCreateBooking = async (args: Record<string, unknown>): Promise<stri
 const executeCancelBooking = async (args: Record<string, unknown>): Promise<string> => {
   const { cancelBooking } = await import('../calendar/booking');
   const { sendBookingCancelled } = await import('../calendar/email');
-  // Gli alias legacy passavano booking_id: accettalo come sinonimo di uid.
-  const uid = (args.uid ?? args.booking_id) as string;
+  const uid = args.uid as string;
   if (!uid) return JSON.stringify({ error: 'uid richiesto' });
   const result = await cancelBooking(uid, {
     cancelled_by: 'admin',
@@ -246,7 +244,7 @@ const executeRescheduleBooking = async (args: Record<string, unknown>): Promise<
   const { rescheduleBooking, BookingConflictError, BookingValidationError } = await import('../calendar/booking');
   const { sendBookingRescheduled } = await import('../calendar/email');
   const { parseLocationInput } = await import('../calendar/meeting-url');
-  const uid = (args.uid ?? args.booking_id) as string;
+  const uid = args.uid as string;
   const start = args.start as string;
   if (!uid || !start) return JSON.stringify({ error: 'uid e start richiesti' });
   const parsedLocation = parseLocationInput(args);
@@ -291,7 +289,7 @@ const executeUpdateBookingLocation = async (args: Record<string, unknown>): Prom
   const { updateBookingLocation } = await import('../calendar/booking');
   const { parseLocationInput } = await import('../calendar/meeting-url');
   const { sendBookingConfirmation } = await import('../calendar/email');
-  const uid = (args.uid ?? args.booking_id) as string;
+  const uid = args.uid as string;
   if (!uid) return JSON.stringify({ error: 'uid richiesto' });
   const parsed = parseLocationInput(args);
   if ('error' in parsed) return JSON.stringify({ error: parsed.error, code: 'VALIDATION' });
@@ -996,7 +994,7 @@ export const tools: ToolDefinition[] = [
         phone: { type: 'string' },
         company: { type: 'string' },
         estimated_value: { type: 'number', description: 'Valore stimato in euro' },
-        source: { type: 'string', enum: ['manual', 'website_form', 'calcom', 'referral'] },
+        source: { type: 'string', enum: ['manual', 'website_form', 'referral'] },
       },
       required: ['name'],
     },
@@ -1886,69 +1884,6 @@ Genera 5-12 task specifici e concreti. Le ore stimate devono essere realistiche 
       if (!row) return JSON.stringify({ error: 'Aggiornamento fallito' });
       return JSON.stringify({ updated: row });
     },
-  },
-
-  // === APPUNTAMENTI — alias legacy sul motore live ===
-  // Storicamente questi tool scrivevano sulla tabella morta cal_bookings
-  // (Cal.com, read-only da migr. 069): i booking creati lì non generavano
-  // eventi, email né promemoria. Ora sono alias 1:1 dei tool canonici
-  // create_booking / reschedule_booking / cancel_booking / list_bookings.
-  {
-    name: 'create_cal_booking',
-    description: 'Alias di create_booking: crea una prenotazione sul calendario live. Usa quando l\'utente dice "prendi appuntamento", "crea meeting", "fissa call". Invia email di conferma. RICHIEDE CONFERMA.',
-    parameters: CREATE_BOOKING_PARAMS,
-    riskLevel: 'medium',
-    requiresConfirmation: true,
-    execute: executeCreateBooking,
-  },
-  {
-    name: 'update_cal_booking',
-    description: 'Alias di reschedule_booking: sposta una prenotazione esistente a un nuovo orario (il vecchio slot viene liberato). Notifica il partecipante. RICHIEDE CONFERMA.',
-    parameters: {
-      type: 'object',
-      properties: {
-        uid: { type: 'string', description: 'UID pubblico del booking (accettato anche come booking_id)' },
-        booking_id: { type: 'string', description: 'Sinonimo legacy di uid' },
-        start: { type: 'string', description: 'Nuovo inizio ISO UTC (es. 2026-04-26T09:00:00Z)' },
-        reason: { type: 'string', description: 'Motivo (opzionale)' },
-        ...BOOKING_LOCATION_PROPS,
-        notify: { type: 'boolean', description: 'Invia l\'email di spostamento al partecipante (default true)' },
-      },
-      required: ['start'],
-    },
-    riskLevel: 'medium',
-    requiresConfirmation: true,
-    execute: executeRescheduleBooking,
-  },
-  {
-    name: 'cancel_cal_booking',
-    description: 'Alias di cancel_booking: cancella una prenotazione per UID. Notifica il partecipante via email. RICHIEDE CONFERMA.',
-    parameters: {
-      type: 'object',
-      properties: {
-        uid: { type: 'string', description: 'UID pubblico del booking (accettato anche come booking_id)' },
-        booking_id: { type: 'string', description: 'Sinonimo legacy di uid' },
-        reason: { type: 'string', description: 'Motivo cancellazione (opzionale)' },
-      },
-    },
-    riskLevel: 'high',
-    requiresConfirmation: true,
-    execute: executeCancelBooking,
-  },
-  {
-    name: 'list_cal_bookings',
-    description: 'Alias di list_bookings: elenca le prenotazioni del calendario live con filtri per stato e date.',
-    parameters: {
-      type: 'object',
-      properties: {
-        status: { type: 'string', enum: ['confirmed', 'pending', 'cancelled', 'completed', 'no_show', 'all'], description: 'Filtra per stato (default: confirmed)' },
-        from_date: { type: 'string', description: 'YYYY-MM-DD: solo bookings con start >= questa data' },
-        to_date: { type: 'string', description: 'YYYY-MM-DD: solo bookings con start <= questa data' },
-        limit: { type: 'number' },
-      },
-    },
-    riskLevel: 'low',
-    execute: executeListBookings,
   },
 
   // === IDEE (wrapper su notes con tag='idea') ===

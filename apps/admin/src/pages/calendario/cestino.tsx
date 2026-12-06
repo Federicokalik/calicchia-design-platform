@@ -16,12 +16,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { LoadingState } from '@/components/shared/loading-state';
 import { CalendarTabs } from '@/components/layout/calendar-tabs';
 import { actorLabel, formatWhen } from '@/components/calendar/history-format';
+import { CalendarV2Notice } from '@/components/calendar/v2-status';
 import { useTopbar } from '@/hooks/use-topbar';
-import { apiFetch } from '@/lib/api';
 import {
   CalV2ApiError,
   calV2ErrorMessage,
   calV2Keys,
+  listCalendarsV2,
   listTrashV2,
   restoreTrashV2,
   useCalendarV2Capabilities,
@@ -136,7 +137,7 @@ function RestoreDialog({ item, calendars, onClose, onDone }: {
 
 export default function CestinoPage() {
   const queryClient = useQueryClient();
-  const { caps, isLoading: capsLoading } = useCalendarV2Capabilities();
+  const { caps, isLoading: capsLoading, error: capsError, refetch: refetchCaps } = useCalendarV2Capabilities();
   const [calendarFilter, setCalendarFilter] = useState('');
   const [restoring, setRestoring] = useState<CalV2TrashItem | null>(null);
 
@@ -147,12 +148,12 @@ export default function CestinoPage() {
 
   const enabled = !!caps?.trash;
   const calendarsQuery = useQuery({
-    queryKey: ['admin-calendars'],
-    queryFn: () => apiFetch('/api/admin/calendar/calendars'),
+    queryKey: calV2Keys.calendars,
+    queryFn: listCalendarsV2,
     enabled,
+    staleTime: 30_000,
   });
-  const calendars: CalendarOption[] = ((calendarsQuery.data?.calendars ?? []) as Array<Partial<CalendarOption> & { id: string }>)
-    .map((c) => ({ id: c.id, name: c.name ?? c.id }));
+  const calendars: CalendarOption[] = (calendarsQuery.data?.calendars ?? []).map((c) => ({ id: c.id, name: c.name }));
 
   const trashQuery = useInfiniteQuery({
     queryKey: calV2Keys.trash(calendarFilter || null),
@@ -170,8 +171,9 @@ export default function CestinoPage() {
   const restored = () => {
     setRestoring(null);
     void queryClient.invalidateQueries({ queryKey: ['admin-calendar-v2-trash'] });
-    void queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-    void queryClient.invalidateQueries({ queryKey: ['admin-calendars'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin-calendar-v2-occurrences'] });
+    void queryClient.invalidateQueries({ queryKey: ['admin-calendar-v2-overlays'] });
+    void queryClient.invalidateQueries({ queryKey: calV2Keys.calendars });
     void queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
     void queryClient.invalidateQueries({ queryKey: ['admin-calendar-v2-object'] });
   };
@@ -181,9 +183,14 @@ export default function CestinoPage() {
     return (
       <div className="space-y-6">
         <CalendarTabs />
-        <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">
-          Il cestino non è disponibile: richiede il calendario su Radicale.
-        </div>
+        {!caps?.objects.read ? (
+          // Capacità in errore (con "Riprova") o calendario non su Radicale (con il motivo).
+          <CalendarV2Notice caps={caps} isLoading={false} error={capsError} onRetry={refetchCaps} subject="Il cestino e gli eventi eliminati" />
+        ) : (
+          <div className="rounded-lg border bg-card p-6 text-center text-sm text-muted-foreground">
+            Il cestino non è disponibile: richiede il calendario su Radicale.
+          </div>
+        )}
       </div>
     );
   }

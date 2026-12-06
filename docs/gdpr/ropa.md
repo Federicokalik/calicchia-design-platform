@@ -19,7 +19,7 @@
 | 3 | Analytics sito web | Analisi statistiche navigazione | Art. 6(1)(a) — Consenso | Visitatori sito | IP anonimizzato, pagine, browser, referrer | Nessuno (self-hosted) | Nessuno | 26 mesi |
 | 4 | Gestione clienti e fatturazione | Erogazione servizi e adempimenti fiscali | Art. 6(1)(b) — Contratto + Art. 6(1)(c) — Obbligo legale | Clienti | Ragione sociale, nome, email, telefono, indirizzo, dati fatturazione | Stripe, PayPal (pagamenti); Consulente fiscale | USA (Stripe SCCs, PayPal DPF) | 10 anni (obbligo fiscale) |
 | 5 | Area clienti (portale) | Gestione progetti e deliverable | Art. 6(1)(b) — Contratto | Clienti | Dati progetto, file, comunicazioni | Nessuno (self-hosted) | Nessuno | Durata rapporto + 10 anni |
-| 6 | Prenotazione appuntamenti | Gestione calendario appuntamenti | Art. 6(1)(b) — Misure precontrattuali | Potenziali clienti | Nome, email, fascia oraria | Cal.com | USA (SCCs) | 12 mesi |
+| 6 | Prenotazione appuntamenti | Gestione calendario appuntamenti | Art. 6(1)(b) — Misure precontrattuali | Potenziali clienti | Nome, email, fascia oraria | Nessuno (motore interno self-hosted); Resend per le email di conferma | USA (Resend, SCCs) | 12 mesi |
 | 7 | Sicurezza sito (anti-bot) | Protezione form da spam/bot | Art. 6(1)(f) — Interesse legittimo | Visitatori sito | Dati interazione Turnstile | Cloudflare | USA (DPF) | Sessione |
 | 8 | Log di sicurezza e audit | Tracciamento accessi e modifiche | Art. 6(1)(f) — Interesse legittimo | Admin, operatori | IP, user-agent, azioni, timestamp | Nessuno (self-hosted) | Nessuno | 365 giorni |
 | 9 | Consensi cookie | Registro audit consensi | Art. 6(1)(c) — Obbligo legale | Visitatori sito | IP anonimizzato, preferenze, timestamp | Nessuno (self-hosted) | Nessuno | 12 mesi |
@@ -47,6 +47,5 @@
 | Cloudflare, Inc. | CDN, DDoS protection, Turnstile | USA | DPA standard Cloudflare | EU-US DPF |
 | Resend, Inc. | Email transazionali | USA | Da sottoscrivere | SCCs |
 | Stripe, Inc. | Pagamenti | USA | DPA incluso nei ToS | EU-US DPF + SCCs |
-| Cal.com, Inc. | Booking appuntamenti | USA | Da sottoscrivere | SCCs |
 | PayPal (Europe) S.à r.l. | Pagamenti alternativi | LUX/USA | DPA nei ToS | EU-US DPF |
 | Google LLC | Google Maps (footer) | USA | DPA standard Google | EU-US DPF |

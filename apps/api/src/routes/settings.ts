@@ -163,7 +163,6 @@ settings.get('/integrations-check', async (c) => {
   const checks: Record<string, { connected: boolean; detail?: string; action?: string }> = {};
   const apiKeyConfigured = 'API key configurata';
   const addEnv = (key: string) => `Aggiungi ${key} al .env`;
-  checks['calcom'] = process.env.CALCOM_API_KEY ? { connected: true, detail: apiKeyConfigured } : { connected: false, action: addEnv('CALCOM_API_KEY') };
   // google_calendar integration was dismissed in migration 073_drop_google_calendar.sql.
   // The audit (E-002 / E-Codex-011) flagged the stale `SELECT FROM google_oauth_tokens`
   // probe here as a phantom-table query. The legacy admin UI row is also removed.

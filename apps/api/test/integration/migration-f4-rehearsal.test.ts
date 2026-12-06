@@ -24,7 +24,7 @@
  *     giri notturni verdi retrodatati (non si aspettano 7 giorni in un test),
  *     la matrice device dalla route e il backup coordinato registrato;
  *  2. cutover dal wizard con un kill prima della verifica del delta (prima del
- *     punto di non ritorno: Postgres autorevole, scritture admin 503, device in
+ *     punto di non ritorno: Postgres autorevole, scritture admin rifiutate, device in
  *     sola lettura, annullamento possibile) e uno prima della proiezione
  *     inversa (dopo l'epoch: annullamento rifiutato), ripresa dal wizard fino
  *     in fondo: mode radicale, policy live, smoke verdi;
@@ -72,6 +72,7 @@ import {
 import { databaseNow, onBeforeDatabaseClose, resetCalendarBaseline, sql } from '../helpers/db';
 import { romeIso, useFixtures } from '../helpers/fixtures';
 import { api } from '../helpers/http';
+import { ADMIN_V2, v2CreateEvent, v2CreatedEvent, v2DeleteEvent, v2Object, v2Occurrences, v2PatchEvent } from '../helpers/admin-v2';
 import {
   type CalDavClient,
   pythonAvailability,
@@ -87,6 +88,7 @@ import { executeTool } from '../../src/lib/agent/tools';
 import { calendarApiLevelBlocked, enforceCalendarApiLevelAtBoot, resetCalendarApiLevelForTests } from '../../src/lib/calendar/api-level';
 import { invalidateBackendModeCache } from '../../src/lib/calendar/backend-mode';
 import { registerBookingJobs } from '../../src/lib/calendar/booking';
+import { createEvent } from '../../src/lib/calendar/events';
 import { indexBusyRanges } from '../../src/lib/calendar/busy';
 import { clearIndexFeedCache } from '../../src/lib/calendar/feed-builder';
 import { runCalendarJobsOnce, unregisterCalendarJobHandler } from '../../src/lib/calendar/jobs';
@@ -531,26 +533,24 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
     assert.equal(shape.holidays, 91);
     await sql`UPDATE calendars SET ics_feed_enabled = true WHERE role <> 'subscription'`;
 
-    // Lavoro: riunione dell'admin (il suo UID è quello dell'"invito" che l'iPhone duplicherà in c).
+    // Lavoro: riunione dell'admin (il suo UID è quello dell'"invito" che l'iPhone duplicherà in c). In mode
+    // postgres l'editor dell'admin (API v2) non scrive: i dati di prima del passaggio nascono dalla facade dello store.
     const meetingDay = weekdayOnOrAfter(new Date(Date.now() + 20 * DAY_MS));
-    const meeting = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: { calendar_id: shape.lavoro.id, summary: fx.name('Riunione di lavoro'), location: 'Studio', start_time: romeIso(meetingDay, '10:00'), end_time: romeIso(meetingDay, '11:00') },
+    const meeting = await createEvent({
+      calendar_id: shape.lavoro.id, summary: fx.name('Riunione di lavoro'), location: 'Studio',
+      start_time: romeIso(meetingDay, '10:00'), end_time: romeIso(meetingDay, '11:00'), source: 'admin',
     });
-    assert.equal(meeting.status, 200, meeting.text);
-    fx.track('eventIds', meeting.json.event.id);
-    win.duplicateUid = meeting.json.event.uid;
+    fx.track('eventIds', meeting.id);
+    win.duplicateUid = meeting.uid;
     // Personale e scadenze: un giorno intero e una scadenza.
     const allDay = weekdayOnOrAfter(new Date(Date.now() + 30 * DAY_MS));
     const allDayEnd = new Date(Date.parse(`${allDay}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
     for (const [slug, summary] of [['personale', 'Visita medica'], ['scadenze', 'Scadenza F24']] as const) {
       const [cal] = await sql<Array<{ id: string }>>`SELECT id::text AS id FROM calendars WHERE slug = ${slug}`;
-      const r = await api.post('/api/admin/calendar/events', {
-        auth: 'admin',
-        body: { calendar_id: cal.id, summary: fx.name(summary), all_day: true, start_time: romeIso(allDay), end_time: romeIso(allDayEnd) },
+      const r = await createEvent({
+        calendar_id: cal.id, summary: fx.name(summary), all_day: true, start_time: romeIso(allDay), end_time: romeIso(allDayEnd), source: 'admin',
       });
-      assert.equal(r.status, 200, r.text);
-      fx.track('eventIds', r.json.event.id);
+      fx.track('eventIds', r.id);
     }
 
     // Tipo di prenotazione pubblico con orari settimanali; prenotazione dal sito prima del passaggio (caso C).
@@ -714,11 +714,14 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
             await waitFor('policy frozen', async () => (await policyNow())?.mode === 'frozen');
             await sleep(PLUGIN_RELOAD_MS);
             assert.equal(await deviceProbe('durante-il-passaggio'), 403, 'device in sola lettura durante il passaggio');
-            const admin = await api.post('/api/admin/calendar/events', {
-              auth: 'admin',
-              body: { calendar_id: shape!.c.id, summary: fx.name('Durante il passaggio'), start_time: '2027-04-06T08:00:00Z', end_time: '2027-04-06T09:00:00Z' },
+            // Scritture dell'admin ferme durante il passaggio: in cutover lo store è ancora Postgres (v2 → 409) e il gate rifiuta le altre.
+            const admin = await v2CreateEvent({
+              calendarId: shape!.c.id, summary: fx.name('Durante il passaggio'), start: '2027-04-06T08:00:00Z', end: '2027-04-06T09:00:00Z',
             });
-            assert.equal(admin.status, 503, `scritture dell'admin ferme durante il passaggio: ${admin.text}`);
+            assert.equal(admin.status, 409, `scritture dell'admin ferme durante il passaggio: ${admin.text}`);
+            assert.equal(admin.json?.code, 'STORE_MODE_UNSUPPORTED');
+            const mcp = JSON.parse(await executeTool('create_event', { calendar: 'c', summary: fx.name('MCP durante il passaggio'), start: '2027-04-06T08:00:00Z', end: '2027-04-06T09:00:00Z' }));
+            assert.equal(typeof mcp.error, 'string', `scritture MCP ferme durante il passaggio: ${JSON.stringify(mcp)}`);
             assert.equal((await step6Action('cutover_abort')).enabled, true, 'annullamento possibile prima dell\'epoch');
             assertSameFeeds(feedsPostgres!, await feedSnapshot(), 'feed durante il passaggio');
           } else {
@@ -800,14 +803,12 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
       `UID:${randomUUID()}@iphone.test`, 'DTSTAMP:20261016T080000Z', 'DTSTART:20270305T090000Z', 'DTEND:20270305T100000Z', 'SUMMARY:UID con chiocciola (iPhone)',
     ])), 201);
 
-    // Admin v1 e MCP sullo store Radicale: creazione e modifica.
-    const created = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: { calendar_id: shape.c.id, summary: fx.name('Admin nella finestra'), start_time: '2027-03-08T08:00:00Z', end_time: '2027-03-08T09:00:00Z' },
+    // Admin (API v2) e MCP sullo store Radicale: creazione e modifica.
+    const created = await v2CreatedEvent({
+      calendarId: shape.c.id, summary: fx.name('Admin nella finestra'), start: '2027-03-08T08:00:00Z', end: '2027-03-08T09:00:00Z',
     });
-    assert.equal(created.status, 200, created.text);
-    win.adminEventId = created.json.event.id;
-    const adminEdit = await api.put(`/api/admin/calendar/events/${shape.singles[0].id}`, { auth: 'admin', body: { summary: fx.name('Modificato dall\'admin nella finestra') } });
+    win.adminEventId = created.id;
+    const adminEdit = await v2PatchEvent(shape.singles[0].id, { summary: fx.name('Modificato dall\'admin nella finestra') });
     assert.equal(adminEdit.status, 200, adminEdit.text);
     const mcpCreated = JSON.parse(await executeTool('create_event', { calendar: 'c', summary: fx.name('Da MCP nella finestra'), start: '2027-03-09T09:00:00Z', end: '2027-03-09T10:00:00Z' }));
     assert.equal(mcpCreated.error, undefined, JSON.stringify(mcpCreated));
@@ -1010,22 +1011,26 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
   /** Serie create dal test dello split, riusate da quello del rollback di emergenza. */
   const splitSeries = { head: null as { id: string; uid: string } | null, tail: null as { id: string; uid: string } | null, deleted: null as { id: string; uid: string } | null };
 
-  test('6. «questa e le successive» (POST /events/:id/split) su Radicale: nuova serie con UID nuovo, master troncato, EXDATE seguono, saga chiusa; «elimina le successive»', async () => {
+  test('6. «questa e le successive» (API v2, scope this_and_future) su Radicale: nuova serie con UID nuovo, master troncato, EXDATE seguono, saga chiusa; «elimina le successive»', async () => {
     assert.ok(shape);
     assert.equal((await backend()).mode, 'radicale');
     const base = weekdayOnOrAfter(new Date(Date.now() + 50 * DAY_MS));
     // Giorni di Roma delle occorrenze settimanali (mezzogiorno UTC: nessun effetto del cambio d'ora sulla data).
     const day = (k: number): string => new Date(Date.parse(`${base}T12:00:00Z`) + 7 * k * DAY_MS).toISOString().slice(0, 10);
-    const list = async (summary: string, last: number): Promise<string[]> => {
-      const res = await api.get('/api/admin/calendar/events', {
-        auth: 'admin',
-        query: { calendar_id: shape!.c.id, from: new Date(Date.parse(`${base}T00:00:00Z`) - DAY_MS).toISOString(), to: new Date(Date.parse(`${day(last)}T23:59:59Z`) + DAY_MS).toISOString() },
-      });
-      assert.equal(res.status, 200, res.text);
-      return res.json.events
-        .filter((e: { summary: string }) => e.summary === summary)
-        .map((e: { start_time: string }) => new Date(e.start_time).toISOString())
-        .sort();
+    const occurrences = (last: number) => v2Occurrences(
+      shape!.c.id,
+      new Date(Date.parse(`${base}T00:00:00Z`) - DAY_MS).toISOString(),
+      new Date(Date.parse(`${day(last)}T23:59:59Z`) + DAY_MS).toISOString(),
+    );
+    const list = async (summary: string, last: number): Promise<string[]> => (await occurrences(last))
+      .filter((o) => o.summary === summary && o.status !== 'cancelled')
+      .map((o) => new Date(o.start_utc).toISOString())
+      .sort();
+    /** recurrence_key dell'occorrenza di `objectId` che inizia a `startIso` (come la sceglie l'utente nella vista). */
+    const keyAt = async (objectId: string, startIso: string, last: number): Promise<string> => {
+      const hit = (await occurrences(last)).find((o) => o.object_id === objectId && new Date(o.start_utc).toISOString() === startIso);
+      assert.ok(hit, `occorrenza ${startIso} di ${objectId}`);
+      return hit.recurrence_key;
     };
     const hrefOfObject = async (id: string): Promise<string> => {
       const [row] = await sql<Array<{ href: string }>>`SELECT href FROM cal_objects WHERE id = ${id}::uuid`;
@@ -1033,27 +1038,23 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
       return row.href;
     };
     const createSeries = async (summary: string, rrule: string, exdates: string[]): Promise<{ id: string; uid: string }> => {
-      const created = await api.post('/api/admin/calendar/events', {
-        auth: 'admin',
-        body: { calendar_id: shape!.c.id, summary, start_time: romeIso(day(0), '09:00'), end_time: romeIso(day(0), '10:00'), rrule, exdates },
-      });
-      assert.equal(created.status, 200, created.text);
-      fx.track('eventIds', created.json.event.id);
-      return { id: created.json.event.id, uid: created.json.event.uid };
+      const created = await v2CreatedEvent({ calendarId: shape!.c.id, summary, start: romeIso(day(0), '09:00'), end: romeIso(day(0), '10:00'), rrule, exdates });
+      fx.track('eventIds', created.id);
+      return { id: created.id, uid: created.uid };
     };
 
     // Serie A: 6 settimane con due EXDATE; taglio alla quarta con orario spostato di un'ora (gli EXDATE dopo il taglio seguono lo spostamento).
     const nameA = fx.name('Corso (split)');
     const a = await createSeries(nameA, 'FREQ=WEEKLY;COUNT=6', [romeIso(day(1), '09:00'), romeIso(day(4), '09:00')]);
     assert.deepEqual(await list(nameA, 5), [0, 2, 3, 5].map((k) => romeIso(day(k), '09:00')), 'serie prima del taglio');
-    const split = await api.post(`/api/admin/calendar/events/${a.id}/split`, {
-      auth: 'admin',
-      body: { original_start: romeIso(day(3), '09:00'), start_time: romeIso(day(3), '10:00'), end_time: romeIso(day(3), '11:00') },
+    const split = await v2PatchEvent(a.id, { start: romeIso(day(3), '10:00'), end: romeIso(day(3), '11:00') }, {
+      recurrenceKey: await keyAt(a.id, romeIso(day(3), '09:00'), 5),
+      scope: 'this_and_future',
     });
     assert.equal(split.status, 200, split.text);
-    assert.equal(split.json.whole_series, false);
-    assert.equal(split.json.head.id, a.id, 'il master troncato mantiene id e UID');
-    assert.equal(split.json.head.uid, a.uid);
+    assert.notEqual(split.json.whole_series, true);
+    assert.equal(split.json.object.id, a.id, 'il master troncato mantiene id e UID');
+    assert.equal(split.json.object.uid, a.uid);
     assert.ok(split.json.tail && split.json.tail.id !== a.id && split.json.tail.uid !== a.uid, 'nuova serie con id e UID nuovi');
     fx.track('eventIds', split.json.tail.id);
     splitSeries.head = { id: a.id, uid: a.uid };
@@ -1081,19 +1082,24 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
     // Serie B: «elimina questa e le successive» lascia solo le occorrenze precedenti.
     const nameB = fx.name('Corso eliminato (split)');
     const b = await createSeries(nameB, 'FREQ=WEEKLY;COUNT=4', []);
-    const removed = await api.post(`/api/admin/calendar/events/${b.id}/split`, { auth: 'admin', body: { original_start: romeIso(day(2), '09:00'), delete: true } });
+    const removed = await v2DeleteEvent(b.id, { recurrenceKey: await keyAt(b.id, romeIso(day(2), '09:00'), 3), scope: 'this_and_future' });
     assert.equal(removed.status, 200, removed.text);
-    assert.equal(removed.json.whole_series, false);
-    assert.equal(removed.json.tail, null);
+    assert.equal(removed.json.object?.id, b.id, 'la serie troncata resta con il suo id');
+    assert.equal(removed.json.tail ?? null, null, 'nessuna nuova serie');
     splitSeries.deleted = { id: b.id, uid: b.uid };
     await drainJobs();
     await syncAllCollections({ reason: 'manual', actor: 'test' });
     assert.deepEqual(await list(nameB, 3), [0, 1].map((k) => romeIso(day(k), '09:00')), 'solo le occorrenze prima del taglio');
     const [{ open: openAfter }] = await sql`SELECT count(*)::int AS open FROM cal_jobs WHERE kind = 'recurrence_split' AND status IN ('pending', 'running', 'dead')`;
     assert.equal(openAfter, 0);
-    // Un original_start non valido è rifiutato senza toccare nulla.
-    const missing = await api.post(`/api/admin/calendar/events/${b.id}/split`, { auth: 'admin', body: { original_start: 'non-una-data' } });
+    // Una recurrence_key non valida è rifiutata senza toccare nulla.
+    const master = await v2Object(b.id);
+    const missing = await api.delete(`${ADMIN_V2}/objects/${b.id}`, {
+      auth: 'admin', headers: { 'If-Match': master.etag }, query: { scope: 'this_and_future', recurrence_key: 'non-una-data' },
+    });
     assert.equal(missing.status, 400, missing.text);
+    assert.equal(missing.json.code, 'VALIDATION_FAILED');
+    assert.deepEqual(await list(nameB, 3), [0, 1].map((k) => romeIso(day(k), '09:00')), 'serie invariata');
   });
 
   // ─── 7. Rollback d'immagine API simulato ───────────────────────────────
@@ -1165,12 +1171,10 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
 
     // Dopo l'anteprima l'admin scrive ancora: l'hash ricalcolato dopo la quiescenza sarà diverso (senza emergenza il rollback si annullerebbe).
     const lateDay = weekdayOnOrAfter(new Date(Date.now() + 25 * DAY_MS));
-    const late = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: { calendar_id: shape.lavoro.id, summary: fx.name('Dopo l\'anteprima'), start_time: romeIso(lateDay, '15:00'), end_time: romeIso(lateDay, '16:00') },
+    const late = await v2CreatedEvent({
+      calendarId: shape.lavoro.id, summary: fx.name('Dopo l\'anteprima'), start: romeIso(lateDay, '15:00'), end: romeIso(lateDay, '16:00'),
     });
-    assert.equal(late.status, 200, late.text);
-    fx.track('eventIds', late.json.event.id);
+    fx.track('eventIds', late.id);
     await drainJobs();
     await syncAllCollections({ reason: 'manual', actor: 'test' });
 
@@ -1234,7 +1238,7 @@ describe('prova generale della F4 dalle route del wizard, con Radicale reale e l
 
     // Le scritture dell'indice sono in PG: la scrittura dopo l'anteprima e le serie dello split (stessi id, UID di Radicale).
     assert.ok(sameBusy(await legacyBusyRanges(BUSY_FROM, BUSY_TO), indexBusy), 'busy legacy dopo il rollback identico a quello dell\'indice');
-    const [lateRow] = await sql`SELECT summary FROM calendar_events WHERE id = ${late.json.event.id}::uuid`;
+    const [lateRow] = await sql`SELECT summary FROM calendar_events WHERE id = ${late.id}::uuid`;
     assert.ok(lateRow, 'scrittura dopo l\'anteprima proiettata in PG');
     const split = await sql<Array<{ id: string; uid: string; rrule: string | null }>>`
       SELECT id::text AS id, uid, rrule FROM calendar_events WHERE id IN (${splitSeries.head.id}::uuid, ${splitSeries.tail.id}::uuid, ${splitSeries.deleted.id}::uuid)

@@ -173,9 +173,7 @@ const SNAPSHOT = loadSnapshot();
  */
 const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/admin/calendar/bookings': 'booking',
-  '/api/admin/calendar/calendars': 'calendar',
   '/api/admin/calendar/event-types': 'eventType',
-  '/api/admin/calendar/events': 'calendarEvent',
   '/api/admin/calendar/migration/runs': 'migrationRun',
   '/api/admin/calendar/v2/calendars': 'calendar',
   '/api/admin/calendar/v2/objects': 'calendarEvent',
@@ -185,7 +183,6 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/blog/posts': 'blogPost',
   '/api/boards': 'board',
   '/api/brain/conversations': 'brainConversation',
-  '/api/calcom/bookings': 'calcomBooking',
   '/api/client-projects': 'project',
   '/api/collaborators': 'collaborator',
   '/api/collaborators-v2': 'collaborator',
@@ -253,7 +250,6 @@ const CSV_AND_JSON: RequestOverride = { variants: [{ format: 'json' }] };
 
 /** Richieste che vogliono più dei soli id (letto negli handler). */
 const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
-  'GET /api/admin/calendar/events': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),
   'GET /api/admin/calendar/event-types/:idOrSlug/slots': () => ({ query: { from: '2027-01-11', to: '2027-01-15' } }),
   'GET /api/admin/calendar/v2/occurrences': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),
   'GET /api/admin/calendar/v2/overlays': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),

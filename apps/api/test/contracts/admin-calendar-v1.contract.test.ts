@@ -1,15 +1,15 @@
 /**
  * Contratto admin v1 del calendario (F0, design §12 e §15): le route
- * /api/admin/calendar/* che l'admin usa oggi, eseguite in-process contro
- * l'app reale con un JWT admin e congelate come baseline su PgLegacyStore.
+ * /api/admin/calendar/* della v1 che l'admin usa ancora, eseguite in-process
+ * contro l'app reale con un JWT admin e congelate come baseline su PgLegacyStore.
  *
- * Copre calendari (CRUD, feed e blocco, rotazione del token), eventi (elenco
- * espanso, dettaglio, creazione, modifica parziale, eliminazione, eccezione
- * su singola occorrenza, duplicazione), chiusure, schedule di default e
- * override, tipi di prenotazione con anteprima degli slot, prenotazioni
- * (elenco, dettaglio, creazione manuale, approvazione, rifiuto, annullamento,
- * marcatura, riprogrammazione) e iscrizioni ICS (CRUD e sync con un server
- * remoto simulato: `fetch` è sostituito, nessuna richiesta esce in rete).
+ * Copre chiusure, schedule di default e override, tipi di prenotazione con
+ * anteprima degli slot, prenotazioni (elenco, dettaglio, creazione manuale,
+ * approvazione, rifiuto, annullamento, marcatura, riprogrammazione) e
+ * iscrizioni ICS (CRUD e sync con un server remoto simulato: `fetch` è
+ * sostituito, nessuna richiesta esce in rete). Le route v1 di calendari ed
+ * eventi non esistono più dalla fase 8 ("calendario solo v2"): calendari,
+ * eventi e feed passano dall'API v2 (contratti e test della F6).
  *
  * Ogni risposta finisce in __snapshots__/admin-calendar-v1.contract.json come
  * voce `"<gruppo>/<caso>"` (richiesta, status, header del contratto, corpo
@@ -30,22 +30,11 @@
  * Comportamenti attuali congelati qui e da correggere solo dopo F0 (design
  * §14), ciascuno commentato nel caso relativo:
  *  - GET /closures crea il calendario "Festività e chiusure" se non esiste;
- *  - GET /events perde le occorrenze di una serie già iniziate prima di `from`;
- *  - un EXDATE con l'ora UTC del DTSTART non combacia più dopo il cambio
- *    dell'ora (firma DST_SHIFTED_EXCEPTION, design §13.4);
- *  - GET /events/:id scambia un UID con forma di UUID per un id (404);
- *  - POST /events accetta qualsiasi `source` ammessa dal CHECK, anche
- *    'ics_pull', e l'evento diventa di sola lettura;
- *  - un override sopravvive (orfano) alla rimozione della rrule e al cambio
- *    di calendario del master, e un'eccezione fuori regola viene accettata;
- *  - la duplicazione di una serie mette la copia alla data del master;
  *  - approvazione e riprogrammazione proiettano l'evento con url null;
  *  - parseIcs scarta tutti i VEVENT di un VCALENDAR valido: il sync importa
  *    zero eventi e, con eventi già presenti, scatta la protezione anti-wipe;
  *  - fetchIcs tratta il 304 come un redirect senza Location: ogni sync
- *    condizionale (ETag salvato) fallisce con un errore invece di notModified;
- *  - DELETE /calendars/:id risponde 200 anche per un calendario inesistente;
- *  - event_count conta le righe non cancellate (master e override), non le occorrenze.
+ *    condizionale (ETag salvato) fallisce con un errore invece di notModified.
  */
 
 import assert from 'node:assert/strict';
@@ -55,26 +44,21 @@ import {
   databaseNow,
   onBeforeDatabaseClose,
   onDatabaseReady,
-  SEED_CALENDAR_SLUGS,
   sql,
 } from '../helpers/db';
-import { api, request, signTestToken, type TestResponse } from '../helpers/http';
+import { request, signTestToken, type TestResponse } from '../helpers/http';
 import { romeIso, useFixtures } from '../helpers/fixtures';
 import { isRadicaleBackend, useCalendarBackend } from '../helpers/calendar-backend';
 import { freezeTime, restoreTime } from '../helpers/clock';
-import { updateCalendar } from '../../src/lib/calendar/calendars';
 import type { ParsedEvent } from '../../src/lib/calendar/ics-import';
 import type { Calendar } from '../../src/lib/calendar/types';
-import { contractCoverageTest, httpContractStore, responseEntry, romeHour, romeHoursByDate } from './_http-contract';
+import { contractCoverageTest, httpContractStore, responseEntry, romeHoursByDate } from './_http-contract';
 import {
   AdminAliases,
   bookingRows,
   calendarEventRows,
-  calendarRow,
-  defaultCalendarSlugs,
   eventRows,
   icsCalendar,
-  overrideRows,
   projectionRows,
   registerSeedAliases,
   RemoteIcsServer,
@@ -93,7 +77,7 @@ const TEST_FILE = 'admin-calendar-v1.contract.test.ts';
 const store = httpContractStore(
   CONTRACT,
   TEST_FILE,
-  "Route /api/admin/calendar/* usate dall'admin (calendari, eventi, chiusure, schedule, tipi di prenotazione, " +
+  "Route /api/admin/calendar/* della v1 usate dall'admin (chiusure, schedule, tipi di prenotazione, " +
     'prenotazioni, iscrizioni ICS con server remoto simulato), normalizzate (id, uid, token, timestamp di sistema), ' +
     'con gli effetti sul database delle scritture. Baseline F0 su PgLegacyStore.',
 );
@@ -103,14 +87,11 @@ const NOW = '2030-01-07T07:00:00.000Z';
 const BASE = '/api/admin/calendar';
 /** UUID valido che non esiste in nessuna tabella. */
 const MISSING_UUID = '00000000-0000-4000-8000-00000000dead';
-/** UID di un evento con la forma di un UUID (come quelli di alcuni client CalDAV). */
-const UUID_SHAPED_UID = '7a1c2b3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d';
 /** Host del server ICS simulato: IP letterale pubblico (TEST-NET-3), nessun lookup DNS. */
 const REMOTE = 'https://203.0.113.10';
 
 const aliases = new AdminAliases();
 aliases.add(MISSING_UUID, 'uuid:inesistente');
-aliases.add(UUID_SHAPED_UID, 'uid:forma-uuid');
 
 /** Id dei calendari creati dai test o seminati: servono a ripulire audit_logs. */
 const auditIds = new Set<string>();
@@ -211,26 +192,6 @@ function parsedEvent(remoteUid: string, summary: string, start: string, end: str
   };
 }
 
-/** Occorrenze di GET /events (campi che decidono il rendering), per gli effetti. */
-async function occurrences(calendarId: string, from: string, to: string): Promise<unknown[]> {
-  const res = await api.get(`${BASE}/events`, { auth: 'admin', query: { calendar_id: calendarId, from, to } });
-  assert.equal(res.status, 200, `GET /events per gli effetti: ${res.text.slice(0, 200)}`);
-  return res.json.events.map((o: Record<string, unknown>) => ({
-    id: o.id,
-    summary: o.summary,
-    start_time: o.start_time,
-    end_time: o.end_time,
-    original_start: o.original_start,
-    is_override: o.is_override,
-    status: o.status,
-  }));
-}
-
-/** Status del feed ICS pubblico per un token (per gli effetti di toggle e rotazione). */
-async function feedStatus(token: string): Promise<number> {
-  return (await api.get(`/api/calendar/feed/${token}.ics`)).status;
-}
-
 /** Stato delle prenotazioni e delle loro proiezioni, per gli effetti delle route di prenotazione. */
 async function bookingLifecycle(uids: string[]): Promise<unknown> {
   return { prenotazioni: await bookingRows(uids), proiezioni: await projectionRows(uids) };
@@ -239,579 +200,46 @@ async function bookingLifecycle(uids: string[]): Promise<unknown> {
 // ─── Autenticazione ───────────────────────────────
 
 test('auth: le route admin del calendario richiedono un JWT con ruolo admin', async () => {
-  await contract('auth/senza-token', { method: 'GET', path: '/calendars', auth: 'nessuna' }, { status: 401 });
-  await contract('auth/ruolo-client', { method: 'GET', path: '/calendars', auth: 'client' }, { status: 403 });
+  await contract('auth/senza-token', { method: 'GET', path: '/event-types', auth: 'nessuna' }, { status: 401 });
+  await contract('auth/ruolo-client', { method: 'GET', path: '/event-types', auth: 'client' }, { status: 403 });
   await contract('auth/scrittura-senza-token', {
     method: 'POST',
-    path: '/events',
+    path: '/closures',
     auth: 'nessuna',
-    body: {
-      calendar_id: seed.calendars.lavoro.id,
-      summary: fx.name('Non autorizzato'),
-      start_time: romeIso('2030-01-08', '10:00'),
-      end_time: romeIso('2030-01-08', '11:00'),
-    },
+    body: { from_date: '2030-01-08', to_date: '2030-01-08', summary: fx.name('Non autorizzato') },
   }, { status: 401, effects: async () => sql`SELECT count(*)::int AS n FROM calendar_events` });
 });
 
-// ─── Calendari ───────────────────────────────
-
-test('calendars: elenco con event_count e URL del feed, dettaglio per id e per slug', async () => {
-  const work = await calendar('agenda', {
-    description: 'Calendario di lavoro dei test',
-    color: '#2563eb',
-    icon: 'briefcase',
-    sort_order: 10,
-  });
-  const info = await calendar('informativo', { blocks_availability: false, sort_order: 11 });
-  await updateCalendar(info.id, { ics_feed_enabled: false });
-
-  await fx.event({ calendar: work, summary: 'Riunione', start_time: romeIso('2030-01-08', '10:00'), end_time: romeIso('2030-01-08', '11:00') });
-  await fx.event({
-    calendar: work, summary: 'Annullata', status: 'cancelled',
-    start_time: romeIso('2030-01-08', '12:00'), end_time: romeIso('2030-01-08', '13:00'),
-  });
-  await fx.series({
-    calendar: work, summary: 'Standup', rrule: 'FREQ=DAILY;COUNT=5',
-    start_time: romeIso('2030-01-07', '09:00'), end_time: romeIso('2030-01-07', '09:15'),
-    overrides: [{ originalStart: romeIso('2030-01-09', '09:00'), status: 'cancelled' }],
-  });
-  await fx.event({ calendar: info, summary: 'Promemoria', start_time: romeIso('2030-01-09', '18:00'), end_time: romeIso('2030-01-09', '18:30') });
-
-  const own = new Set([work.id, info.id]);
-  const seeded = new Set<string>(SEED_CALENDAR_SLUGS);
-  // event_count conta le righe non cancellate: master e singoli, non le
-  // occorrenze; l'override cancellato e l'evento annullato restano fuori.
-  const list = await contract('calendars/list', { method: 'GET', path: '/calendars' }, {
-    status: 200,
-    select: (json) => ({
-      calendars: json.calendars.filter((c: { id: string; slug: string }) => seeded.has(c.slug) || own.has(c.id)),
-    }),
-  });
-  const counts = Object.fromEntries(list.json.calendars.map((c: { slug: string; event_count: number }) => [c.slug, c.event_count]));
-  assert.equal(counts[work.slug], 2);
-  assert.equal(counts[info.slug], 1);
-
-  await contract('calendars/get-per-id', { method: 'GET', path: `/calendars/${work.id}` }, { status: 200 });
-  await contract('calendars/get-per-slug', { method: 'GET', path: `/calendars/${info.slug}` }, { status: 200 });
-  await contract('calendars/get-seminato-di-sistema', { method: 'GET', path: '/calendars/bookings' }, { status: 200 });
-  await contract('calendars/get-slug-inesistente', { method: 'GET', path: `/calendars/${fx.slug('inesistente')}` }, { status: 404 });
-  await contract('calendars/get-uuid-inesistente', { method: 'GET', path: `/calendars/${MISSING_UUID}` }, { status: 404 });
-});
-
-test('calendars: creazione con i default della route e validazione', async () => {
-  const created = await contract('calendars/create-default', {
-    method: 'POST', path: '/calendars', body: { slug: fx.slug('nuovo'), name: fx.name('Nuovo') },
-  }, { status: 200, effects: (res) => calendarRow(res.json.calendar.id) });
-  auditIds.add(created.json.calendar.id);
-
-  // Lo slug arriva in maiuscolo: la route lo porta in minuscolo prima della validazione.
-  const full = await contract('calendars/create-completo', {
-    method: 'POST',
-    path: '/calendars',
-    body: {
-      slug: fx.slug('completo').toUpperCase(),
-      name: fx.name('Completo'),
-      description: '  Descrizione con spazi  ',
-      color: '#16a34a',
-      icon: 'star',
-      timezone: 'Europe/London',
-      blocks_availability: false,
-      sort_order: '7',
-      is_default: false,
-    },
-  }, { status: 200, effects: (res) => calendarRow(res.json.calendar.id) });
-  auditIds.add(full.json.calendar.id);
-
-  const invalid = (caseId: string, body: unknown, status: number): Promise<TestResponse> =>
-    contract(caseId, { method: 'POST', path: '/calendars', body }, { status });
-  await invalid('calendars/create-slug-non-valido', { slug: 'non valido', name: fx.name('Slug non valido') }, 400);
-  await invalid('calendars/create-nome-mancante', { slug: fx.slug('senza-nome'), name: '   ' }, 400);
-  await invalid('calendars/create-timezone-non-valida', { slug: fx.slug('fuso'), name: fx.name('Fuso'), timezone: 'Europe/Rom' }, 400);
-  await invalid('calendars/create-slug-duplicato', { slug: fx.slug('nuovo'), name: fx.name('Altro nome') }, 409);
-  await invalid('calendars/create-nome-duplicato', { slug: fx.slug('altro-slug'), name: fx.name('NUOVO') }, 409);
-  await invalid('calendars/create-slug-seminato', { slug: 'bookings', name: fx.name('Doppione') }, 409);
-  await contract('calendars/create-json-non-valido', {
-    method: 'POST', path: '/calendars', body: '{"slug":', headers: { 'content-type': 'application/json' },
-  }, { status: 400 });
-});
-
-test('calendars: modifica parziale, toggle del feed e del blocco, slug immutabile, predefinito', async () => {
-  const cal = await calendar('modifica', { description: 'Prima', icon: 'calendar' });
-  const other = await calendar('secondo');
-  const row = (): Promise<unknown> => calendarRow(cal.id);
-  const put = (caseId: string, body: unknown, status = 200, effects: ContractOptions['effects'] = row): Promise<TestResponse> =>
-    contract(caseId, { method: 'PUT', path: `/calendars/${cal.id}`, body }, { status, effects });
-
-  // Lo slug nel corpo viene ignorato (immutabile); sort_order accetta stringhe numeriche.
-  await put('calendars/update-campi', {
-    name: fx.name('Modificato'),
-    description: 'Dopo',
-    color: '#0f766e',
-    icon: 'star',
-    sort_order: '12',
-    slug: fx.slug('rinominato'),
-  });
-  await put('calendars/update-colore-non-valido', { color: 'rosso' });
-  await put('calendars/feed-off', { ics_feed_enabled: false }, 200, async () => ({
-    calendar: await row(),
-    feed: await feedStatus(cal.ics_feed_token),
-  }));
-  await put('calendars/feed-on', { ics_feed_enabled: true }, 200, async () => ({
-    calendar: await row(),
-    feed: await feedStatus(cal.ics_feed_token),
-  }));
-  await put('calendars/blocks-off', { blocks_availability: false });
-  await put('calendars/blocks-on', { blocks_availability: true });
-  await put('calendars/update-timezone-non-valida', { timezone: 'Mars/Olympus' }, 400);
-  await put('calendars/update-vuoto', {});
-  await contract('calendars/update-inesistente', {
-    method: 'PUT', path: `/calendars/${MISSING_UUID}`, body: { name: fx.name('Fantasma') },
-  }, { status: 404 });
-  // La PUT accetta solo l'id: con lo slug il cast a uuid fallisce (400 generico di app.onError).
-  await contract('calendars/update-per-slug', {
-    method: 'PUT', path: `/calendars/${cal.slug}`, body: { name: fx.name('Per slug') },
-  }, { status: 400, effects: row });
-
-  try {
-    // is_default=true demota tutti gli altri (anche il seminato 'lavoro');
-    // is_default=false sul predefinito lascia il sistema senza predefinito.
-    await contract('calendars/update-predefinito', {
-      method: 'PUT', path: `/calendars/${other.id}`, body: { is_default: true },
-    }, { status: 200, effects: defaultCalendarSlugs });
-    await contract('calendars/update-non-predefinito', {
-      method: 'PUT', path: `/calendars/${other.id}`, body: { is_default: false },
-    }, { status: 200, effects: defaultCalendarSlugs });
-  } finally {
-    await sql`UPDATE calendars SET is_default = (slug = 'lavoro') WHERE is_default IS DISTINCT FROM (slug = 'lavoro')`;
+test('route v1 di calendari ed eventi rimosse (fase 8): 404, nessuna scrittura', async () => {
+  const removed: Array<{ method: 'GET' | 'POST' | 'PUT' | 'DELETE'; path: string; body?: unknown }> = [
+    { method: 'GET', path: '/calendars' },
+    { method: 'GET', path: `/calendars/${seed.calendars.lavoro.id}` },
+    { method: 'POST', path: '/calendars', body: { slug: fx.slug('rimossa'), name: fx.name('Rimossa') } },
+    { method: 'PUT', path: `/calendars/${seed.calendars.lavoro.id}`, body: { ics_feed_enabled: false } },
+    { method: 'DELETE', path: `/calendars/${MISSING_UUID}` },
+    { method: 'POST', path: `/calendars/${seed.calendars.lavoro.id}/rotate-token`, body: {} },
+    { method: 'GET', path: '/events' },
+    { method: 'POST', path: '/events', body: { calendar_id: seed.calendars.lavoro.id, summary: fx.name('Rimossa'), start_time: romeIso('2030-01-08', '10:00'), end_time: romeIso('2030-01-08', '11:00') } },
+    { method: 'GET', path: `/events/${MISSING_UUID}` },
+    { method: 'PUT', path: `/events/${MISSING_UUID}`, body: { summary: fx.name('Rimossa') } },
+    { method: 'DELETE', path: `/events/${MISSING_UUID}` },
+    { method: 'POST', path: `/events/${MISSING_UUID}/duplicate`, body: {} },
+    { method: 'POST', path: `/events/${MISSING_UUID}/exception`, body: { original_start: romeIso('2030-01-08', '10:00') } },
+    { method: 'POST', path: `/events/${MISSING_UUID}/split`, body: { original_start: romeIso('2030-01-08', '10:00') } },
+  ];
+  const [before] = await sql<Array<{ events: number; calendars: number; token: string }>>`
+    SELECT (SELECT count(*)::int FROM calendar_events) AS events, (SELECT count(*)::int FROM calendars) AS calendars,
+           (SELECT ics_feed_token FROM calendars WHERE id = ${seed.calendars.lavoro.id}::uuid) AS token
+  `;
+  for (const r of removed) {
+    const res = await request(r.method, `${BASE}${r.path}`, { body: r.body, auth: 'admin' });
+    assert.equal(res.status, 404, `${r.method} ${r.path}: ${res.status} ${res.text.slice(0, 200)}`);
   }
-});
-
-test('calendars: rotazione del token del feed ed eliminazione', async () => {
-  const cal = await calendar('rotazione');
-  const doomed = await calendar('da-eliminare');
-  const bySlug = await calendar('per-slug');
-  await fx.event({ calendar: doomed, summary: 'Evento in cascata', start_time: romeIso('2030-01-08', '10:00'), end_time: romeIso('2030-01-08', '11:00') });
-
-  const oldToken = cal.ics_feed_token;
-  const rotated = await contract('calendars/rotate-token', { method: 'POST', path: `/calendars/${cal.id}/rotate-token` }, {
-    status: 200,
-    effects: async (res) => ({
-      feed_vecchio_token: await feedStatus(oldToken),
-      feed_nuovo_token: await feedStatus(res.json.calendar.ics_feed_token),
-    }),
-  });
-  assert.notEqual(rotated.json.calendar.ics_feed_token, oldToken);
-  assert.match(rotated.json.calendar.ics_feed_token, /^[0-9a-z]{32}$/);
-  await contract('calendars/rotate-token-inesistente', { method: 'POST', path: `/calendars/${MISSING_UUID}/rotate-token` }, { status: 404 });
-
-  await contract('calendars/delete', { method: 'DELETE', path: `/calendars/${doomed.id}` }, {
-    status: 200,
-    effects: async () => ({
-      calendar: await calendarRow(doomed.id),
-      eventi: (await sql`SELECT count(*)::int AS n FROM calendar_events WHERE calendar_id = ${doomed.id}::uuid`)[0].n,
-    }),
-  });
-  await contract('calendars/delete-sistema', { method: 'DELETE', path: `/calendars/${seed.calendars.bookings.id}` }, {
-    status: 422,
-    effects: async () => ({ esiste: (await calendarRow(seed.calendars.bookings.id)) !== null }),
-  });
-  // Calendario inesistente: deleteCalendar non distingue e la route risponde 200.
-  await contract('calendars/delete-inesistente', { method: 'DELETE', path: `/calendars/${MISSING_UUID}` }, { status: 200 });
-  // Per slug il calendario viene trovato, ma la DELETE usa lo slug come uuid: 400 generico.
-  await contract('calendars/delete-per-slug', { method: 'DELETE', path: `/calendars/${bySlug.slug}` }, {
-    status: 400,
-    effects: async () => ({ esiste: (await calendarRow(bySlug.id)) !== null }),
-  });
-});
-
-// ─── Eventi: elenco ───────────────────────────────
-
-test('events: elenco espanso con override, EXDATE, cancellati, filtro per calendario e validazione', async () => {
-  const cal = await calendar('agenda');
-  const other = await calendar('altro');
-  aliases.event('colloquio', await fx.event({
-    calendar: cal, summary: 'Colloquio', start_time: romeIso('2030-01-07', '08:30'), end_time: romeIso('2030-01-07', '10:00'),
-  }));
-  aliases.event('riunione', await fx.event({
-    calendar: cal, summary: 'Riunione', description: 'Ordine del giorno', location: 'Sala A', url: 'https://meet.caldes.test/riunione',
-    start_time: romeIso('2030-01-08', '10:00'), end_time: romeIso('2030-01-08', '11:00'),
-  }));
-  aliases.event('ferie', await fx.allDayEvent({ calendar: cal, summary: 'Ferie', date: '2030-01-09', days: 2 }));
-  aliases.event('annullato', await fx.event({
-    calendar: cal, summary: 'Annullato', status: 'cancelled',
-    start_time: romeIso('2030-01-10', '15:00'), end_time: romeIso('2030-01-10', '16:00'),
-  }));
-  aliases.series('standup', await fx.series({
-    calendar: cal, summary: 'Standup', rrule: 'FREQ=WEEKLY;BYDAY=MO,WE,FR;COUNT=6',
-    start_time: romeIso('2030-01-07', '09:00'), end_time: romeIso('2030-01-07', '09:15'),
-    exdates: [romeIso('2030-01-11', '09:00')],
-    overrides: [
-      { originalStart: romeIso('2030-01-09', '09:00'), start: romeIso('2030-01-09', '11:30'), end: romeIso('2030-01-09', '11:45'), summary: 'Standup spostato' },
-      { originalStart: romeIso('2030-01-14', '09:00'), status: 'cancelled' },
-    ],
-  }), ['standup-spostato', 'standup-cancellato']);
-  aliases.event('altro', await fx.event({
-    calendar: other, summary: 'Evento di un altro calendario', start_time: romeIso('2030-01-08', '12:00'), end_time: romeIso('2030-01-08', '13:00'),
-  }));
-
-  const range = { from: '2030-01-07T00:00:00.000Z', to: '2030-01-19T00:00:00.000Z' };
-  const list = await contract('events/list-calendario', {
-    method: 'GET', path: '/events', query: { calendar_id: cal.id, ...range },
-  }, { status: 200 });
-  // Standup: 6 occorrenze dalla regola, meno l'EXDATE del venerdì e l'override
-  // cancellato del 14; quella del 9 è sostituita dall'override spostato.
-  const standups = list.json.events.filter((o: { summary: string }) => o.summary.startsWith(fx.name('Standup')));
-  assert.deepEqual(standups.map((o: { start_time: string }) => romeHour(o.start_time)), ['09:00', '11:30', '09:00', '09:00']);
-
-  await contract('events/list-include-cancelled', {
-    method: 'GET', path: '/events', query: { calendar_id: cal.id, ...range, include_cancelled: 'true' },
-  }, { status: 200 });
-  const own = new Set([cal.id, other.id]);
-  await contract('events/list-tutti-i-calendari', { method: 'GET', path: '/events', query: range }, {
-    status: 200,
-    select: (json) => ({ events: json.events.filter((o: { calendar_id: string }) => own.has(o.calendar_id)) }),
-  });
-  await contract('events/list-calendario-vuoto', {
-    method: 'GET', path: '/events', query: { calendar_id: seed.calendars.personale.id, ...range },
-  }, { status: 200 });
-
-  // Bug noto dello store legacy (design §14, "expandRRule.between perde gli
-  // eventi in corso"): con `from` dentro lo Standup delle 09:00 l'occorrenza
-  // della serie manca, mentre il singolo già iniziato (Colloquio) c'è. Lo
-  // store Radicale interroga l'indice per sovrapposizione e le restituisce
-  // entrambe.
-  const inProgress = await contract('events/list-evento-in-corso', {
-    method: 'GET', path: '/events', query: { calendar_id: cal.id, from: '2030-01-07T08:05:00.000Z', to: '2030-01-07T12:00:00.000Z' },
-  }, { status: 200 });
-  assert.deepEqual(
-    inProgress.json.events.map((o: { summary: string }) => o.summary),
-    isRadicaleBackend() ? [fx.name('Colloquio'), fx.name('Standup')] : [fx.name('Colloquio')],
-  );
-
-  await contract('events/list-parametri-mancanti', { method: 'GET', path: '/events', query: { to: range.to } }, { status: 400 });
-  await contract('events/list-date-non-valide', { method: 'GET', path: '/events', query: { from: 'ieri', to: range.to } }, { status: 400 });
-  await contract('events/list-range-oltre-366-giorni', {
-    method: 'GET', path: '/events', query: { from: '2030-01-01T00:00:00.000Z', to: '2031-01-03T00:00:00.000Z' },
-  }, { status: 400 });
-  // calendar_id non uuid: il cast fallisce nella query, la route rilancia e app.onError risponde 400.
-  await contract('events/list-calendar-id-non-valido', {
-    method: 'GET', path: '/events', query: { calendar_id: cal.slug, ...range },
-  }, { status: 400 });
-});
-
-test("events: serie a cavallo del cambio dell'ora ed EXDATE salvato con l'ora UTC del DTSTART", async () => {
-  const cal = await calendar('ora-legale');
-  aliases.event('corso', (await fx.series({
-    calendar: cal, summary: 'Corso settimanale', rrule: 'FREQ=WEEKLY;COUNT=4',
-    start_time: romeIso('2030-03-18', '09:00'), end_time: romeIso('2030-03-18', '10:00'),
-  })).master);
-  // EXDATE con la stessa ora UTC del DTSTART (14:00Z = 15:00 d'inverno): la
-  // firma del codice precedente a d046006 (DST_SHIFTED_EXCEPTION, design
-  // §13.4). Dopo il cambio dell'ora l'occorrenza del 1° aprile cade alle
-  // 13:00Z, l'EXDATE non combacia più e l'occorrenza ricompare.
-  aliases.event('serie-pre-fix', (await fx.series({
-    calendar: cal, summary: 'Serie con EXDATE pre-fix', rrule: 'FREQ=WEEKLY;COUNT=3',
-    start_time: romeIso('2030-03-25', '15:00'), end_time: romeIso('2030-03-25', '16:00'),
-    exdates: ['2030-04-01T14:00:00.000Z'],
-  })).master);
-
-  const res = await contract('events/list-cambio-ora', {
-    method: 'GET', path: '/events', query: { calendar_id: cal.id, from: '2030-03-18T00:00:00.000Z', to: '2030-04-15T00:00:00.000Z' },
-  }, { status: 200 });
-  const byTitle = (title: string): string[] => res.json.events
-    .filter((o: { summary: string }) => o.summary === fx.name(title))
-    .map((o: { start_time: string }) => o.start_time);
-  // L'ora di Roma resta 09:00 anche dopo il 31 marzo (08:00Z → 07:00Z).
-  assert.deepEqual(byTitle('Corso settimanale'), [
-    '2030-03-18T08:00:00.000Z', '2030-03-25T08:00:00.000Z', '2030-04-01T07:00:00.000Z', '2030-04-08T07:00:00.000Z',
-  ]);
-  assert.ok(byTitle('Serie con EXDATE pre-fix').includes('2030-04-01T13:00:00.000Z'), 'occorrenza DST-shifted assente: il comportamento è cambiato');
-});
-
-// ─── Eventi: dettaglio ───────────────────────────────
-
-test('events: dettaglio per id e per uid, override, uid con forma di UUID', async () => {
-  const cal = await calendar('dettaglio');
-  const series = await fx.series({
-    calendar: cal, summary: 'Serie', description: 'Descrizione della serie', rrule: 'FREQ=DAILY;COUNT=3',
-    start_time: romeIso('2030-01-08', '14:00'), end_time: romeIso('2030-01-08', '15:00'),
-    exdates: [romeIso('2030-01-09', '14:00')],
-    overrides: [{ originalStart: romeIso('2030-01-10', '14:00'), start: romeIso('2030-01-10', '16:00'), end: romeIso('2030-01-10', '17:00'), summary: 'Serie spostata' }],
-  });
-  aliases.series('serie', series, ['override']);
-  aliases.add((await fx.event({
-    calendar: cal, uid: UUID_SHAPED_UID, summary: 'UID con forma di UUID',
-    start_time: romeIso('2030-01-11', '10:00'), end_time: romeIso('2030-01-11', '11:00'),
-  })).id, 'ev:forma-uuid');
-
-  // Il dettaglio restituisce la riga grezza del master (rrule ed exdates), non un'occorrenza.
-  await contract('events/get-per-id', { method: 'GET', path: `/events/${series.master.id}` }, { status: 200 });
-  await contract('events/get-per-uid', { method: 'GET', path: `/events/${series.master.uid}` }, { status: 200 });
-  await contract('events/get-override', { method: 'GET', path: `/events/${series.overrides[0].id}` }, { status: 200 });
-  // Bug noto dello store legacy (design §14, resolver in quattro passi): un
-  // UID con forma di UUID viene cercato come id e l'evento non si trova. Lo
-  // store Radicale lo trova per UID esatto (design §5 "getEvent").
-  await contract('events/get-uid-forma-uuid', { method: 'GET', path: `/events/${UUID_SHAPED_UID}` }, {
-    status: isRadicaleBackend() ? 200 : 404,
-  });
-  await contract('events/get-inesistente', { method: 'GET', path: `/events/${MISSING_UUID}` }, { status: 404 });
-  await contract('events/get-uid-inesistente', { method: 'GET', path: '/events/uid-inesistente' }, { status: 404 });
-});
-
-// ─── Eventi: creazione ───────────────────────────────
-
-test('events: creazione (singolo, ricorrente, tutto il giorno) e validazione', async () => {
-  const cal = await calendar('creazione');
-  const post = (caseId: string, body: Record<string, unknown>, status: number): Promise<TestResponse> =>
-    contract(caseId, { method: 'POST', path: '/events', body }, {
-      status,
-      effects: status === 200 ? (res) => eventRows([res.json.event.id]) : undefined,
-    });
-  const base = {
-    calendar_id: cal.id,
-    start_time: romeIso('2030-01-08', '15:00'),
-    end_time: romeIso('2030-01-08', '16:00'),
-  };
-
-  // Default della route: source 'admin', status 'confirmed', uid generato.
-  await post('events/create-singolo', {
-    ...base,
-    summary: fx.name('Call cliente'),
-    description: '  Ordine del giorno  ',
-    location: 'Online',
-    url: 'https://meet.caldes.test/call',
-  }, 200);
-  // La RRULE viene normalizzata da validateRRule (rrule.toString()).
-  await post('events/create-ricorrente', {
-    ...base,
-    summary: fx.name('Ricorrente'),
-    rrule: 'FREQ=WEEKLY;BYDAY=TU;COUNT=3',
-    exdates: [romeIso('2030-01-15', '15:00')],
-  }, 200);
-  await post('events/create-tutto-il-giorno', {
-    calendar_id: cal.id,
-    summary: fx.name('Giornata'),
-    all_day: true,
-    start_time: romeIso('2030-01-10'),
-    end_time: romeIso('2030-01-11'),
-  }, 200);
-  await post('events/create-tentative', { ...base, summary: fx.name('Forse'), status: 'tentative' }, 200);
-
-  if (isRadicaleBackend()) {
-    // Store Radicale (design §8 "Guardie", §14 "POST con source arbitraria →
-    // Whitelist"): la source dal client è ammessa solo in {admin, manual, mcp,
-    // agent}, quindi 400 e nessun evento; il caso della modifica non ha più
-    // il suo presupposto.
-    await post('events/create-source-ics-pull', {
-      ...base, summary: fx.name('Finto importato'), source: 'ics_pull', source_id: 'remoto-finto',
-    }, 400);
-    store.notApplicable('events/update-source-ics-pull-creato-da-admin',
-      "lo store Radicale non crea eventi con source 'ics_pull' dal client (design §8, §14)");
-  } else {
-    // Bug noto (design §14, "POST con source arbitraria"): la route accetta
-    // qualsiasi source ammessa dal CHECK, anche 'ics_pull', e l'evento creato
-    // dall'admin diventa di sola lettura.
-    const pulled = await post('events/create-source-ics-pull', {
-      ...base, summary: fx.name('Finto importato'), source: 'ics_pull', source_id: 'remoto-finto',
-    }, 200);
-    await contract('events/update-source-ics-pull-creato-da-admin', {
-      method: 'PUT', path: `/events/${pulled.json.event.id}`, body: { summary: fx.name('Rinominato') },
-    }, { status: 403 });
-  }
-
-  await post('events/create-calendar-id-mancante', { ...base, calendar_id: undefined, summary: fx.name('Senza calendario') }, 400);
-  await post('events/create-titolo-mancante', { ...base, summary: '   ' }, 400);
-  await post('events/create-date-non-valide', { ...base, summary: fx.name('Date'), start_time: 'domani' }, 400);
-  await post('events/create-fine-prima-inizio', { ...base, summary: fx.name('Al contrario'), end_time: base.start_time }, 400);
-  await post('events/create-rrule-non-valida', { ...base, summary: fx.name('Regola'), rrule: 'FREQ=MAI' }, 400);
-  // Errori del database mappati da app.onError: CHECK (400), cast (400), foreign key (409).
-  await post('events/create-source-non-ammessa', { ...base, summary: fx.name('Sorgente'), source: 'pippo' }, 400);
-  await post('events/create-status-non-valido', { ...base, summary: fx.name('Stato'), status: 'boh' }, 400);
-  await post('events/create-calendar-id-non-uuid', { ...base, calendar_id: cal.slug, summary: fx.name('Slug') }, 400);
-  await post('events/create-calendario-inesistente', { ...base, calendar_id: MISSING_UUID, summary: fx.name('Fantasma') }, 409);
-});
-
-// ─── Eventi: modifica ───────────────────────────────
-
-test('events: modifica parziale, spostamento, cambio di calendario, rrule rimossa e validazione', async () => {
-  const cal = await calendar('aggiornamento');
-  const target = await calendar('destinazione');
-  const series = await fx.series({
-    calendar: cal, summary: 'Serie', rrule: 'FREQ=DAILY;COUNT=5',
-    start_time: romeIso('2030-01-14', '10:00'), end_time: romeIso('2030-01-14', '11:00'),
-    overrides: [{ originalStart: romeIso('2030-01-15', '10:00'), start: romeIso('2030-01-15', '12:00'), end: romeIso('2030-01-15', '13:00') }],
-  });
-  aliases.series('serie', series, ['override']);
-  const single = await fx.event({
-    calendar: cal, summary: 'Singolo', description: 'Note', location: 'Sala B', url: 'https://meet.caldes.test/singolo',
-    start_time: romeIso('2030-01-16', '15:00'), end_time: romeIso('2030-01-16', '16:00'),
-  });
-  aliases.event('singolo', single);
-  const master = series.master;
-  const put = (caseId: string, id: string, body: unknown, status: number, effects?: ContractOptions['effects']): Promise<TestResponse> =>
-    contract(caseId, { method: 'PUT', path: `/events/${id}`, body }, { status, effects });
-
-  // Semantica parziale: una rinomina non tocca rrule, exdates e date.
-  await put('events/update-rinomina', master.id, { summary: fx.name('Serie rinominata') }, 200, () => eventRows([master.id]));
-  await put('events/update-sposta', single.id, {
-    start_time: romeIso('2030-01-16', '16:00'), end_time: romeIso('2030-01-16', '17:00'),
-  }, 200, () => eventRows([single.id]));
-  await put('events/update-campi-vuoti', single.id, { description: null, location: '', url: null }, 200, () => eventRows([single.id]));
-  await put('events/update-vuoto', single.id, {}, 200);
-  await put('events/update-fine-prima-inizio', single.id, { end_time: romeIso('2030-01-16', '15:00') }, 400);
-  await put('events/update-start-non-valido', single.id, { start_time: 'presto' }, 400);
-  await put('events/update-rrule-non-valida', master.id, { rrule: 'FREQ=MAI' }, 400);
-  await put('events/update-stato-cancellato', single.id, { status: 'cancelled' }, 200, () => eventRows([single.id]));
-  await put('events/update-inesistente', MISSING_UUID, { summary: fx.name('Fantasma') }, 404);
-
-  // Il master cambia calendario, l'override resta nel calendario di origine
-  // (anomalia OVERRIDE_CALENDAR_MISMATCH, design §13.4).
-  await put('events/update-calendario', master.id, { calendar_id: target.id }, 200, async () => ({
-    master: await eventRows([master.id]),
-    override: await overrideRows(master.id),
-  }));
-  // Rimossa la rrule, l'override resta legato al master (orfano) e compare
-  // come occorrenza autonoma accanto al master ormai singolo.
-  await put('events/update-rrule-rimossa', master.id, { rrule: null }, 200, async () => ({
-    master: await eventRows([master.id]),
-    override: await overrideRows(master.id),
-    occorrenze_destinazione: await occurrences(target.id, '2030-01-13T00:00:00.000Z', '2030-01-20T00:00:00.000Z'),
-    occorrenze_origine: await occurrences(cal.id, '2030-01-13T00:00:00.000Z', '2030-01-20T00:00:00.000Z'),
-  }));
-});
-
-// ─── Eventi: eliminazione ───────────────────────────────
-
-test('events: eliminazione di singoli, override, master e proiezioni delle prenotazioni', async () => {
-  const cal = await calendar('eliminazione');
-  const single = await fx.event({
-    calendar: cal, summary: 'Singolo', start_time: romeIso('2030-01-08', '09:00'), end_time: romeIso('2030-01-08', '10:00'),
-  });
-  aliases.event('singolo', single);
-  const byUid = await fx.event({
-    calendar: cal, summary: 'Per uid', start_time: romeIso('2030-01-08', '11:00'), end_time: romeIso('2030-01-08', '12:00'),
-  });
-  aliases.event('per-uid', byUid);
-  const series = await fx.series({
-    calendar: cal, summary: 'Serie', rrule: 'FREQ=DAILY;COUNT=3',
-    start_time: romeIso('2030-01-14', '10:00'), end_time: romeIso('2030-01-14', '11:00'),
-    overrides: [{ originalStart: romeIso('2030-01-15', '10:00'), start: romeIso('2030-01-15', '12:00'), end: romeIso('2030-01-15', '13:00') }],
-  });
-  aliases.series('serie', series, ['override']);
-  const other = await fx.series({
-    calendar: cal, summary: 'Serie da eliminare', rrule: 'FREQ=DAILY;COUNT=3',
-    start_time: romeIso('2030-01-21', '10:00'), end_time: romeIso('2030-01-21', '11:00'),
-    overrides: [{ originalStart: romeIso('2030-01-22', '10:00'), status: 'cancelled' }],
-  });
-  aliases.series('serie-2', other, ['override-2']);
-  const et = await fx.eventType({ key: 'proiezione' });
-  const active = await fx.booking({ eventType: et, start: romeIso('2030-01-09', '10:00') });
-  aliases.booking('attiva', active);
-  const cancelled = await fx.booking({ eventType: et, start: romeIso('2030-01-09', '11:00'), status: 'cancelled', project: true });
-  aliases.booking('annullata', cancelled);
-  const del = (caseId: string, id: string, status: number, effects?: ContractOptions['effects']): Promise<TestResponse> =>
-    contract(caseId, { method: 'DELETE', path: `/events/${id}` }, { status, effects });
-
-  await del('events/delete-singolo', single.id, 200, () => eventRows([single.id]));
-  // DELETE accetta anche l'uid (getEvent risolve id o uid).
-  await del('events/delete-per-uid', byUid.uid, 200, () => eventRows([byUid.id]));
-  // Un override non si cancella: diventa 'cancelled' e continua a sopprimere l'occorrenza.
-  await del('events/delete-override', series.overrides[0].id, 200, async () => ({
-    override: await eventRows([series.overrides[0].id]),
-    occorrenze: await occurrences(cal.id, '2030-01-14T00:00:00.000Z', '2030-01-17T00:00:00.000Z'),
-  }));
-  // Il master si cancella con gli override (ON DELETE CASCADE).
-  await del('events/delete-master', other.master.id, 200, () => eventRows([other.master.id, other.overrides[0].id]));
-  await del('events/delete-proiezione-attiva', active.projection!.id, 403, () => eventRows([active.projection!.id]));
-  await del('events/delete-proiezione-annullata', cancelled.projection!.id, 200, () => eventRows([cancelled.projection!.id]));
-  await del('events/delete-inesistente', MISSING_UUID, 404);
-});
-
-// ─── Eventi: eccezione su singola occorrenza ───────────────────────────────
-
-test('events: eccezione su singola occorrenza (sposta, cancella, upsert, fuori regola) e validazione', async () => {
-  const cal = await calendar('eccezioni');
-  const series = await fx.series({
-    calendar: cal, summary: 'Lezione', description: 'Aula 1', rrule: 'FREQ=WEEKLY;BYDAY=MO,WE;COUNT=6',
-    start_time: romeIso('2030-01-07', '17:00'), end_time: romeIso('2030-01-07', '18:00'),
-  });
-  aliases.series('lezione', series);
-  const single = await fx.event({
-    calendar: cal, summary: 'Singolo', start_time: romeIso('2030-01-08', '09:00'), end_time: romeIso('2030-01-08', '10:00'),
-  });
-  aliases.event('singolo', single);
-  const master = series.master;
-  const exception = (caseId: string, id: string, body: unknown, status: number, effects?: ContractOptions['effects']): Promise<TestResponse> =>
-    contract(caseId, { method: 'POST', path: `/events/${id}/exception`, body }, { status, effects });
-
-  const moved = await exception('events/exception-sposta', master.id, {
-    original_start: romeIso('2030-01-09', '17:00'),
-    new_start: romeIso('2030-01-09', '18:30'),
-    new_end: romeIso('2030-01-09', '19:30'),
-    summary: fx.name('Lezione spostata'),
-    description: 'Aula 2',
-  }, 200, () => overrideRows(master.id));
-  // Stessa occorrenza di nuovo: upsert sulla stessa riga. Senza new_start
-  // l'override torna all'orario originale; titolo e descrizione tornano quelli del master.
-  const again = await exception('events/exception-ripetuta-cancella', master.id, {
-    original_start: romeIso('2030-01-09', '17:00'),
-    status: 'cancelled',
-  }, 200, () => overrideRows(master.id));
-  assert.equal(again.json.event.id, moved.json.event.id);
-  await exception('events/exception-solo-titolo', master.uid, {
-    original_start: romeIso('2030-01-14', '17:00'),
-    summary: fx.name('Lezione con ospite'),
-  }, 200, () => overrideRows(master.id));
-  // Anomalia ORPHAN_OVERRIDE_NOT_IN_RULE (design §13.4): il martedì non è
-  // nella regola, l'override viene accettato e compare come occorrenza
-  // autonoma. Lo store Radicale non crea nuovi orfani (design §8): 409
-  // CALENDAR_CONFLICT e occorrenze invariate.
-  await exception('events/exception-fuori-regola', master.id, {
-    original_start: romeIso('2030-01-08', '17:00'),
-    summary: fx.name('Lezione extra'),
-  }, isRadicaleBackend() ? 409 : 200, async () => occurrences(cal.id, '2030-01-07T00:00:00.000Z', '2030-01-10T00:00:00.000Z'));
-
-  await exception('events/exception-original-start-mancante', master.id, { new_start: romeIso('2030-01-16', '18:00') }, 400);
-  await exception('events/exception-non-ricorrente', single.id, { original_start: romeIso('2030-01-08', '09:00') }, 400);
-  await exception('events/exception-master-inesistente', MISSING_UUID, { original_start: romeIso('2030-01-08', '09:00') }, 400);
-});
-
-// ─── Eventi: duplicazione ───────────────────────────────
-
-test('events: duplicazione di singoli e serie, con spostamento e titolo', async () => {
-  const cal = await calendar('duplicazione');
-  const single = await fx.event({
-    calendar: cal, summary: 'Workshop', description: 'Programma', location: 'Sala C', url: 'https://meet.caldes.test/workshop',
-    start_time: romeIso('2030-01-09', '14:00'), end_time: romeIso('2030-01-09', '16:00'),
-  });
-  aliases.event('workshop', single);
-  const series = await fx.series({
-    calendar: cal, summary: 'Ricorrente', rrule: 'FREQ=WEEKLY;COUNT=4',
-    start_time: romeIso('2030-01-07', '09:00'), end_time: romeIso('2030-01-07', '10:00'),
-    exdates: [romeIso('2030-01-14', '09:00')],
-    overrides: [{ originalStart: romeIso('2030-01-21', '09:00'), start: romeIso('2030-01-21', '11:00'), end: romeIso('2030-01-21', '12:00') }],
-  });
-  aliases.series('ricorrente', series, ['override']);
-  const duplicate = (caseId: string, id: string, body: unknown, status: number, withOverrides = false): Promise<TestResponse> =>
-    contract(caseId, { method: 'POST', path: `/events/${id}/duplicate`, body }, {
-      status,
-      effects: status === 200
-        ? async (res) => withOverrides
-          ? { copia: await eventRows([res.json.event.id]), override_della_copia: await overrideRows(res.json.event.id) }
-          : eventRows([res.json.event.id])
-        : undefined,
-    });
-
-  // Default: copia singola, stessi orari, source 'admin', source_id = id dell'originale.
-  await duplicate('events/duplicate-singolo', single.id, undefined, 200);
-  await duplicate('events/duplicate-spostato-con-titolo', single.id, { shiftMinutes: 1440, summary: fx.name('Workshop (copia)') }, 200);
-  // Bug noto (design §14): la copia di una serie senza copyRecurrence è un
-  // evento singolo alla data del master, non a quella dell'occorrenza.
-  await duplicate('events/duplicate-serie', series.master.id, {}, 200);
-  // Con copyRecurrence copia rrule ed exdates, non gli override.
-  await duplicate('events/duplicate-serie-con-ricorrenza', series.master.id, { copyRecurrence: true }, 200, true);
-  await duplicate('events/duplicate-inesistente', MISSING_UUID, {}, 404);
+  const [after] = await sql<Array<{ events: number; calendars: number; token: string }>>`
+    SELECT (SELECT count(*)::int FROM calendar_events) AS events, (SELECT count(*)::int FROM calendars) AS calendars,
+           (SELECT ics_feed_token FROM calendars WHERE id = ${seed.calendars.lavoro.id}::uuid) AS token
+  `;
+  assert.deepEqual(after, before);
 });
 
 // ─── Chiusure ───────────────────────────────
@@ -1415,7 +843,7 @@ test('subscriptions: creazione con sync immediato, cache ETag, errori remoti e S
   }
 });
 
-test('subscriptions: anti-wipe al sync con eventi già importati, eventi importati in sola lettura', async () => {
+test('subscriptions: anti-wipe al sync con eventi già importati', async () => {
   const cal = await calendar('iscrizione');
   const remoteUrl = `${REMOTE}/${fx.prefix}/anti-wipe.ics`;
   const { subscription, events } = await fx.subscription({
@@ -1442,25 +870,6 @@ test('subscriptions: anti-wipe al sync con eventi già importati, eventi importa
   }).install();
 
   try {
-    await contract('events/list-iscrizione', {
-      method: 'GET', path: '/events', query: { calendar_id: cal.id, from: '2030-01-07T00:00:00.000Z', to: '2030-01-14T00:00:00.000Z' },
-    }, { status: 200 });
-
-    // Gli eventi ics_pull sono di sola lettura (EventReadOnlyError → 403)...
-    await contract('events/update-ics-pull', {
-      method: 'PUT', path: `/events/${timed.id}`, body: { summary: fx.name('Rinominato') },
-    }, { status: 403, effects: () => eventRows([timed.id]) });
-    await contract('events/delete-ics-pull', { method: 'DELETE', path: `/events/${timed.id}` }, {
-      status: 403, effects: () => eventRows([timed.id]),
-    });
-    await contract('events/exception-ics-pull', {
-      method: 'POST', path: `/events/${timed.id}/exception`, body: { original_start: '2030-01-08T09:00:00.000Z' },
-    }, { status: 403 });
-    // ...ma si possono duplicare: la copia è un evento 'admin' modificabile.
-    await contract('events/duplicate-ics-pull', { method: 'POST', path: `/events/${timed.id}/duplicate` }, {
-      status: 200, effects: (res) => eventRows([res.json.event.id]),
-    });
-
     const syncEffects = async (): Promise<Record<string, unknown>> => ({
       richieste_remote: remote.takeRequests(),
       iscrizione: await subscriptionRow(subscription.id),
@@ -1481,8 +890,8 @@ test('subscriptions: anti-wipe al sync con eventi già importati, eventi importa
       assert.match(guarded.json.sync.error, /protezione anti-wipe/);
     }
     assert.equal((await subscriptionEventRows(subscription.id)).length, 2);
-    // Con force il feed "vuoto" svuota davvero l'iscrizione (la copia duplicata
-    // resta). Con lo store Radicale il feed non è vuoto: nessuna modifica.
+    // Con force il feed "vuoto" svuota davvero l'iscrizione. Con lo store
+    // Radicale il feed non è vuoto: nessuna modifica.
     const forced = await contract('subscriptions/sync-force-svuota', {
       method: 'POST', path: `/subscriptions/${subscription.id}/sync`, body: { force: true },
     }, {

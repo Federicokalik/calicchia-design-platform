@@ -34,7 +34,8 @@
  *     job in lease scaduto come lo lascia un processo ucciso): il reaper non
  *     tocca il run, il lease scaduto lo riprende (tentativo 2), l'intento
  *     pendente si adotta senza scrivere, poi zero scritture;
- *  5. shadow attivo con l'apply di recupero; modifica legacy dall'admin di un
+ *  5. shadow attivo con l'apply di recupero; modifica legacy (facade dello
+ *     store, come l'MCP: in mode postgres l'editor v2 dell'admin non scrive) di un
  *     evento a cui il device ha aggiunto VALARM e una X-prop: patch per campo,
  *     VALARM e X-prop preservati (riga adottata); giro notturno e orario della
  *     parità verdi, passo 5 del wizard in corso;
@@ -96,6 +97,8 @@ import type { ControlPlaneStatus, ControlPlaneTick } from '../../src/lib/calenda
 import { stopIndexWorker } from '../../src/lib/calendar/radicale/indexer';
 import { CollectionSyncError, configureRadicaleRuntime, drainSyncs, invalidateIdentityCache, syncAllCollections } from '../../src/lib/calendar/radicale/sync';
 import { overrideCalendarStore } from '../../src/lib/calendar/store';
+import { listCalendars } from '../../src/lib/calendar/calendars';
+import { createEvent, updateEvent } from '../../src/lib/calendar/events';
 import type { CalendarEvent } from '../../src/lib/calendar/types';
 import { databaseNow, onBeforeDatabaseClose, resetCalendarBaseline, sql, useTestDatabase } from '../helpers/db';
 import { romeIso, useFixtures } from '../helpers/fixtures';
@@ -427,23 +430,25 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
     dstOverrideId = override.id;
     fx.track('eventIds', dstOverrideId);
 
-    // Lavoro: riunione con l'email del cliente nella descrizione e la sua copia "Duplica" dalla route.
+    // Lavoro: riunione con l'email del cliente nella descrizione e la sua copia "Duplica" una settimana dopo
+    // (source_id = l'originale). In mode postgres gli eventi legacy nascono dalla facade dello store.
     const meetingDay = weekdayOnOrAfter(new Date(Date.now() + 20 * DAY_MS));
-    const created = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: {
-        calendar_id: shape.lavoro.id, summary: fx.name('Riunione con il cliente'), description: `Contatto: ${email}`,
-        location: 'Studio', start_time: rome(meetingDay, '10:00'), end_time: rome(meetingDay, '11:00'),
-      },
+    clientEvent = await createEvent({
+      calendar_id: shape.lavoro.id, summary: fx.name('Riunione con il cliente'), description: `Contatto: ${email}`,
+      location: 'Studio', start_time: rome(meetingDay, '10:00'), end_time: rome(meetingDay, '11:00'), source: 'admin',
     });
-    assert.equal(created.status, 200, created.text);
-    clientEvent = created.json.event;
     fx.track('eventIds', clientEvent.id);
-    const copy = await api.post(`/api/admin/calendar/events/${clientEvent.id}/duplicate`, { auth: 'admin', body: { shiftMinutes: 7 * 24 * 60 } });
-    assert.equal(copy.status, 200, copy.text);
-    clientCopyId = copy.json.event.id;
+    const week = 7 * DAY_MS;
+    const copy = await createEvent({
+      calendar_id: clientEvent.calendar_id, summary: clientEvent.summary, description: clientEvent.description,
+      location: clientEvent.location, url: clientEvent.url,
+      start_time: new Date(new Date(clientEvent.start_time).getTime() + week).toISOString(),
+      end_time: new Date(new Date(clientEvent.end_time).getTime() + week).toISOString(),
+      source: 'admin', source_id: clientEvent.id,
+    });
+    clientCopyId = copy.id;
     fx.track('eventIds', clientCopyId);
-    assert.equal(copy.json.event.source_id, clientEvent.id);
+    assert.equal(copy.source_id, clientEvent.id);
 
     // Personale: un giorno intero; Scadenze: una scadenza.
     const personale = await sql<Array<{ id: string }>>`SELECT id::text AS id FROM calendars WHERE slug = 'personale'`;
@@ -451,12 +456,10 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
     const allDayDate = weekdayOnOrAfter(new Date(Date.now() + 30 * DAY_MS));
     const allDayEnd = new Date(Date.parse(`${allDayDate}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
     for (const [calendarId, summary] of [[personale[0].id, 'Visita medica'], [scadenze[0].id, 'Scadenza F24']] as const) {
-      const r = await api.post('/api/admin/calendar/events', {
-        auth: 'admin',
-        body: { calendar_id: calendarId, summary: fx.name(summary), all_day: true, start_time: romeIso(allDayDate), end_time: romeIso(allDayEnd) },
+      const r = await createEvent({
+        calendar_id: calendarId, summary: fx.name(summary), all_day: true, start_time: romeIso(allDayDate), end_time: romeIso(allDayEnd), source: 'admin',
       });
-      assert.equal(r.status, 200, r.text);
-      fx.track('eventIds', r.json.event.id);
+      fx.track('eventIds', r.id);
     }
 
     // Iscrizione ICS su lavoro (bloccante) con due impegni nelle prossime settimane. Le righe legacy
@@ -681,13 +684,11 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
     const newIds: string[] = [];
     for (let i = 0; i < 6; i++) {
       const day = weekdayOnOrAfter(new Date(Date.now() + (40 + i) * DAY_MS));
-      const r = await api.post('/api/admin/calendar/events', {
-        auth: 'admin',
-        body: { calendar_id: personale[0].id, summary: fx.name(`Allenamento ${i + 1}`), start_time: rome(day, '18:00'), end_time: rome(day, '19:00') },
+      const r = await createEvent({
+        calendar_id: personale[0].id, summary: fx.name(`Allenamento ${i + 1}`), start_time: rome(day, '18:00'), end_time: rome(day, '19:00'), source: 'admin',
       });
-      assert.equal(r.status, 200, r.text);
-      newIds.push(r.json.event.id);
-      fx.track('eventIds', r.json.event.id);
+      newIds.push(r.id);
+      fx.track('eventIds', r.id);
     }
     const plan = await runToEnd('/plan', {});
     assert.equal(plan.summary.writes, 6);
@@ -782,14 +783,14 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
     const current = await svc.get(pathOf(row.collection_name, row.href));
     await svc.put(pathOf(row.collection_name, row.href), current.body.replace(/END:VEVENT\r?\n/, `${DEVICE_XPROP}${VALARM}END:VEVENT\r\n`), { ifMatch: current.etag! });
 
-    // Modifica legacy dall'admin: titolo, luogo e orario spostato di un'ora.
+    // Modifica legacy (facade dello store, la stessa delle scritture MCP): titolo, luogo e orario spostato di un'ora.
     await sql`DELETE FROM cal_jobs WHERE kind = ${SHADOW_MIRROR_JOB_KIND}`;
-    const newStart = new Date(Date.parse(clientEvent.start_time) + 3_600_000).toISOString();
-    const newEnd = new Date(Date.parse(clientEvent.end_time) + 3_600_000).toISOString();
-    const put = await api.put(`/api/admin/calendar/events/${clientEvent.id}`, {
-      auth: 'admin', body: { summary: fx.name('Riunione con il cliente (spostata)'), location: 'Sala riunioni', start_time: newStart, end_time: newEnd },
+    const newStart = new Date(new Date(clientEvent.start_time).getTime() + 3_600_000).toISOString();
+    const newEnd = new Date(new Date(clientEvent.end_time).getTime() + 3_600_000).toISOString();
+    const put = await updateEvent(clientEvent.id, {
+      summary: fx.name('Riunione con il cliente (spostata)'), location: 'Sala riunioni', start_time: newStart, end_time: newEnd,
     });
-    assert.equal(put.status, 200, put.text);
+    assert.ok(put, 'evento legacy aggiornato');
     const queued = await sql<Array<{ status: string }>>`SELECT status FROM cal_jobs WHERE kind = ${SHADOW_MIRROR_JOB_KIND} AND key = ${legacyKey}`;
     assert.equal(queued.length, 1, 'il trigger della 165 accoda un job shadow_mirror');
     await runShadowJobsNow();
@@ -866,7 +867,7 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
     assert.equal(view.blocks_availability, false, 'default della decisione 5: non bloccante');
     assert.equal(view.device_visible, false, 'default della decisione 5: nascosta ai device');
     assert.ok(view.impact && view.impact.busy_hours_per_week > 0, `impatto di "blocca disponibilità": ${JSON.stringify(view.impact)}`);
-    const calendarsBefore = (await api.get('/api/admin/calendar/calendars', { auth: 'admin' })).json.calendars.length;
+    const calendarsBefore = (await listCalendars()).length;
 
     // "Blocca disponibilità": il sidecar nasce (origin migration) e il pull porta gli impegni nell'indice.
     const blocks = await api.patch(`${BASE}/subscriptions/${subscriptionId}`, { auth: 'admin', body: { blocks_availability: true } });
@@ -878,8 +879,8 @@ describe('criterio di uscita della F3 su una copia sintetica della produzione, c
       SELECT role, origin, collection_name FROM calendars WHERE id = ${blocks.json.subscription.sidecar_calendar_id}
     `;
     assert.deepEqual({ role: sidecar.role, origin: sidecar.origin }, { role: 'subscription', origin: 'migration' });
-    // Il legacy non vede il sidecar: stessa lista dei calendari dell'admin.
-    const calendarsAfter = (await api.get('/api/admin/calendar/calendars', { auth: 'admin' })).json.calendars;
+    // Il legacy non vede il sidecar: stessa lista dei calendari dello store legacy.
+    const calendarsAfter = await listCalendars();
     assert.equal(calendarsAfter.length, calendarsBefore);
     assert.ok(!calendarsAfter.some((c: { id: string }) => c.id === blocks.json.subscription.sidecar_calendar_id));
 

@@ -1,9 +1,10 @@
 /**
  * Route, esecutore e stato del wizard della F4 senza Radicale reale
  * (routes/calendar/migration.ts, lib/calendar/migration/runs.ts; contratto
- * docs/calendar-radicale/contracts/f4-modules.md §6), più la route della saga
- * "questa e le successive" (routes/calendar/admin.ts, §6.4 punto 1) con
- * PgLegacyStore.
+ * docs/calendar-radicale/contracts/f4-modules.md §6). La route v1 della saga
+ * "questa e le successive" (POST /events/:id/split, §6.4 punto 1) non esiste
+ * più dalla fase 8: l'admin taglia le serie con PATCH /v2/objects/:id
+ * (scope this_and_future), coperto dai test della v2.
  *
  * Casi: fase F4 e PHASE_NOT_AVAILABLE sparito; criteri del passaggio della F4
  * nello stato; conferme digitate e chiave d'idempotenza obbligatoria per
@@ -51,7 +52,6 @@ onBeforeDatabaseClose(async () => {
 });
 
 const BASE = '/api/admin/calendar/migration';
-const EVENTS = '/api/admin/calendar/events';
 const VOLUME_ID = '6f0c2a7e-8a2b-4c1d-9e3f-0123456789ab';
 let keySeq = 0;
 const newKey = (): string => `f4-key-${Date.now().toString(36)}-${(keySeq++).toString(36)}-${randomUUID().slice(0, 8)}`;
@@ -776,165 +776,5 @@ describe('passo 6 (derivazione pura)', () => {
     const r = deriveWizardSteps(inputs({ f4: { criteria: criteria(false), transition, rollbackWindow: null, reverse: null } }));
     assert.equal(r.steps[5].actions.find((a) => a.id === 'rebaseline')?.enabled, true);
     assert.match(r.steps[5].summary, /Rollback concluso/);
-  });
-});
-
-// ─── Saga "questa e le successive" con PgLegacyStore ───────────────────────────────
-
-describe('POST /api/admin/calendar/events/:id/split (PgLegacyStore)', () => {
-  async function lavoroId(): Promise<string> {
-    const [row] = await sql<Array<{ id: string }>>`SELECT id::text AS id FROM calendars WHERE slug = 'lavoro'`;
-    return row.id;
-  }
-  async function createSeries(rrule = 'FREQ=DAILY;COUNT=10'): Promise<Record<string, any>> {
-    const res = await api.post(EVENTS, {
-      auth: 'admin',
-      body: {
-        calendar_id: await lavoroId(),
-        summary: 'Standup F4',
-        start_time: '2026-11-02T08:00:00.000Z',
-        end_time: '2026-11-02T08:30:00.000Z',
-        rrule,
-      },
-    });
-    assert.equal(res.status, 200, res.text);
-    return res.json.event;
-  }
-
-  test('sposta questa e le successive: master troncato a cutoff − 60 s e nuova serie con COUNT residuo, nella stessa transazione', async () => {
-    await clearAll();
-    const master = await createSeries();
-    const res = await api.post(`${EVENTS}/${master.id}/split`, {
-      auth: 'admin',
-      body: { original_start: '2026-11-04T08:00:00.000Z', start_time: '2026-11-04T09:00:00.000Z', end_time: '2026-11-04T10:00:00.000Z' },
-    });
-    assert.equal(res.status, 200, res.text);
-    assert.equal(res.json.whole_series, false);
-    assert.match(res.json.head.rrule, /UNTIL=20261104T075900Z/);
-    assert.doesNotMatch(res.json.head.rrule, /COUNT=/);
-    assert.equal(new Date(res.json.tail.start_time).toISOString(), '2026-11-04T09:00:00.000Z');
-    assert.equal(new Date(res.json.tail.end_time).toISOString(), '2026-11-04T10:00:00.000Z');
-    assert.match(res.json.tail.rrule, /COUNT=8/, 'COUNT residuo: 10 occorrenze, 2 prima del taglio (parità con splitSeries di calendar-core)');
-    assert.equal(res.json.tail.source, 'admin');
-    assert.equal(res.json.tail.summary, 'Standup F4');
-    assert.equal('caldes_object_id' in res.json.tail, false, 'solo le colonne legacy');
-    const rows = await sql`SELECT id FROM calendar_events WHERE id IN (${master.id}::uuid, ${res.json.tail.id}::uuid)`;
-    assert.equal(rows.length, 2);
-  });
-
-  test('F4R3-03: COUNT=10 con EXDATE e override dopo il taglio → 10 occorrenze totali, nessun duplicato, EXDATE rispettata, override spostati con lo scarto', async () => {
-    await clearAll();
-    const master = await createSeries('FREQ=DAILY;COUNT=10');
-    // Occorrenze: 2026-11-02 … 2026-11-11 alle 08:00Z (la serie parte il 2026-11-02T08:00Z). EXDATE del 08/11 (dopo il taglio) e
-    // override spostato del 07/11.
-    const exdate = '2026-11-08T08:00:00.000Z';
-    const overrideRid = '2026-11-07T08:00:00.000Z';
-    await sql`UPDATE calendar_events SET exdates = ${sql.json([exdate] as never)} WHERE id = ${master.id}::uuid`;
-    const [ov] = await sql<Array<{ id: string }>>`
-      INSERT INTO calendar_events (calendar_id, uid, summary, start_time, end_time, recurrence_master_id, recurrence_id, source, status)
-      SELECT calendar_id, uid || '-ov', 'Spostata dopo il taglio', '2026-11-07T14:00:00Z', '2026-11-07T14:30:00Z', id, ${overrideRid}::timestamptz, 'admin', 'confirmed'
-      FROM calendar_events WHERE id = ${master.id}::uuid
-      RETURNING id
-    `;
-    // Taglio a 2026-11-05 (4ª occorrenza) con spostamento di +1 h.
-    const res = await api.post(`${EVENTS}/${master.id}/split`, {
-      auth: 'admin',
-      body: { original_start: '2026-11-05T08:00:00.000Z', start_time: '2026-11-05T09:00:00.000Z', end_time: '2026-11-05T09:30:00.000Z' },
-    });
-    assert.equal(res.status, 200, res.text);
-    assert.match(res.json.tail.rrule, /COUNT=7/, '3 occorrenze nella testa → 7 residue');
-    const rows = await sql<Array<{ id: string; recurrence_master_id: string | null; recurrence_id: Date | null; exdates: string[] }>>`
-      SELECT id::text AS id, recurrence_master_id::text AS recurrence_master_id, recurrence_id, exdates FROM calendar_events WHERE id IN (${master.id}::uuid, ${res.json.tail.id}::uuid, ${ov.id}::uuid)
-    `;
-    const head = rows.find((r) => r.id === master.id)!;
-    const tail = rows.find((r) => r.id === res.json.tail.id)!;
-    const moved = rows.find((r) => r.id === ov.id)!;
-    assert.deepEqual(head.exdates, [], 'EXDATE dopo il taglio tolta dalla testa');
-    assert.deepEqual(tail.exdates, ['2026-11-08T09:00:00.000Z'], 'EXDATE traslata dello scarto (+1 h) nella nuova serie');
-    assert.equal(moved.recurrence_master_id, res.json.tail.id, 'override passato alla nuova serie');
-    assert.equal(moved.recurrence_id?.toISOString(), '2026-11-07T09:00:00.000Z', 'recurrence_id traslato');
-
-    const { listOccurrences } = await import('../../src/lib/calendar/legacy/events-pg');
-    const occ = await listOccurrences({ fromIso: '2026-11-01T00:00:00Z', toIso: '2026-12-31T00:00:00Z' });
-    const ids = new Set([master.id, res.json.tail.id, ov.id]);
-    const mine = occ.filter((o) => ids.has(o.id));
-    assert.equal(mine.length, 10 - 1, '10 occorrenze meno quella esclusa dall\'EXDATE (l\'override è l\'occorrenza del 07/11, non una in più)');
-    const starts = mine.map((o) => new Date(o.start_time).toISOString());
-    assert.equal(new Set(starts).size, starts.length, 'nessun duplicato');
-    assert.ok(!starts.includes('2026-11-08T09:00:00.000Z') && !starts.includes('2026-11-08T08:00:00.000Z'), 'EXDATE rispettata');
-    assert.ok(starts.includes('2026-11-07T14:00:00.000Z'), 'override spostato presente');
-    assert.ok(!starts.includes('2026-11-07T09:00:00.000Z'), 'l\'occorrenza sostituita dall\'override non ricompare');
-  });
-
-  test('elimina questa e le successive: solo il taglio; prima occorrenza = tutta la serie', async () => {
-    await clearAll();
-    const master = await createSeries('FREQ=DAILY');
-    const before = (await sql`SELECT id FROM calendar_events WHERE summary = 'Standup F4'`).length;
-    const res = await api.post(`${EVENTS}/${master.id}/split`, { auth: 'admin', body: { original_start: '2026-11-05T08:00:00.000Z', delete: true } });
-    assert.equal(res.status, 200, res.text);
-    assert.equal(res.json.tail, null);
-    assert.match(res.json.head.rrule, /UNTIL=20261105T075900Z/);
-    assert.equal((await sql`SELECT id FROM calendar_events WHERE summary = 'Standup F4'`).length, before, 'nessuna serie nuova');
-
-    const second = await createSeries();
-    const first = await api.post(`${EVENTS}/${second.id}/split`, {
-      auth: 'admin',
-      body: { original_start: '2026-11-02T08:00:00.000Z', start_time: '2026-11-02T07:00:00.000Z', end_time: '2026-11-02T07:45:00.000Z' },
-    });
-    assert.equal(first.status, 200, first.text);
-    assert.equal(first.json.whole_series, true);
-    assert.equal(new Date(first.json.tail.start_time).toISOString(), '2026-11-02T07:00:00.000Z');
-    assert.equal(first.json.tail.rrule, second.rrule, 'la regola della serie intera non cambia');
-  });
-
-  test('F4R3-06: difesa CSRF — text/plain → 415, Sec-Fetch-Site cross-site → 403 CSRF_REJECTED, Origin estranea → 403; same-origin passa', async () => {
-    await clearAll();
-    const master = await createSeries();
-    const json = JSON.stringify({ original_start: '2026-11-04T08:00:00.000Z', delete: true });
-    const plain = await api.post(`${EVENTS}/${master.id}/split`, { auth: 'admin', body: json, headers: { 'Content-Type': 'text/plain' } });
-    assert.equal(plain.status, 415, plain.text);
-    const cross = await api.post(`${EVENTS}/${master.id}/split`, {
-      auth: 'admin', body: json, headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'cross-site' },
-    });
-    assert.equal(cross.status, 403, cross.text);
-    assert.equal(cross.json.code, 'CSRF_REJECTED');
-    const foreign = await api.post(`${EVENTS}/${master.id}/split`, {
-      auth: 'admin', body: json, headers: { 'Content-Type': 'application/json', Origin: 'https://evil.caldes.test' },
-    });
-    assert.equal(foreign.status, 403, foreign.text);
-    assert.equal(foreign.json.code, 'CSRF_REJECTED');
-    const [intact] = await sql`SELECT rrule FROM calendar_events WHERE id = ${master.id}::uuid`;
-    assert.equal(intact.rrule, master.rrule, 'nessuna scrittura per le richieste rifiutate');
-    const ok = await api.post(`${EVENTS}/${master.id}/split`, {
-      auth: 'admin', body: json, headers: { 'Content-Type': 'application/json', 'Sec-Fetch-Site': 'same-origin' },
-    });
-    assert.equal(ok.status, 200, ok.text);
-  });
-
-  test('validazione: original_start, master ricorrente, delete con orari, 404; 503 durante una transizione', async () => {
-    await clearAll();
-    const master = await createSeries();
-    const noStart = await api.post(`${EVENTS}/${master.id}/split`, { auth: 'admin', body: {} });
-    assert.equal(noStart.status, 400);
-    const both = await api.post(`${EVENTS}/${master.id}/split`, { auth: 'admin', body: { original_start: '2026-11-04T08:00:00.000Z', delete: true, start_time: '2026-11-04T09:00:00.000Z' } });
-    assert.equal(both.status, 400);
-    const missing = await api.post(`${EVENTS}/${randomUUID()}/split`, { auth: 'admin', body: { original_start: '2026-11-04T08:00:00.000Z' } });
-    assert.equal(missing.status, 404);
-    const single = await api.post(EVENTS, {
-      auth: 'admin',
-      body: { calendar_id: await lavoroId(), summary: 'Singolo F4', start_time: '2026-11-02T08:00:00.000Z', end_time: '2026-11-02T08:30:00.000Z' },
-    });
-    const notSeries = await api.post(`${EVENTS}/${single.json.event.id}/split`, { auth: 'admin', body: { original_start: '2026-11-02T08:00:00.000Z' } });
-    assert.equal(notSeries.status, 400);
-
-    await sql`UPDATE calendar_backend_state SET mode = 'cutover', volume_id = ${VOLUME_ID}::uuid, epoch = 1, write_freeze = true WHERE id`;
-    invalidateBackendModeCache();
-    try {
-      const frozen = await api.post(`${EVENTS}/${master.id}/split`, { auth: 'admin', body: { original_start: '2026-11-04T08:00:00.000Z', delete: true } });
-      assert.equal(frozen.status, 503, frozen.text);
-      assert.equal(frozen.json.code, 'CALENDAR_UNAVAILABLE');
-    } finally {
-      await clearAll();
-    }
   });
 });

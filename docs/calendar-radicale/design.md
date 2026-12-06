@@ -1164,7 +1164,7 @@ Il formato v1 resta (è un contratto).
 | B: business | prenotazioni, event types, disponibilità, app-password, reminders | sì | come oggi; per le app-password le revoche del database corrente restano e, se il ripristino toglie credenziali valide, `credential_epoch` + 1 |
 
 Precisazioni dell'implementazione (F1, `apps/api/src/routes/backup.ts`):
-- S è un elenco esplicito più il prefisso `cal_migration_`, non una regola `cal_*`: `cal_bookings`, `cal_sync_log` e `cal_webhook_logs` (Cal.com, migrazione 023) sono business. Le migrazioni 163-165 devono usare esattamente questi nomi.
+- S è un elenco esplicito più il prefisso `cal_migration_`, non una regola `cal_*`: `cal_bookings`, `cal_sync_log` e `cal_webhook_logs` (Cal.com, migrazione 023, eliminate dalla 185 nella fase 8) erano business. Le migrazioni 163-165 devono usare esattamente questi nomi.
 - `schema_migrations` sta in S: il ripristino non cambia lo schema, quindi il ledger delle migrazioni non torna mai indietro (da un backup precedente alla 162 toglierebbe la riga della 162).
 - Le tabelle B si svuotano senza CASCADE, su un insieme chiuso rispetto alle FK: se una tabella protetta (S, `calendars`, D fuori da `mode=postgres`) referenzia una tabella da svuotare, l'import risponde 409 prima di toccare i dati.
 - `caldav_app_passwords` (B): nella stessa transazione dell'import le revoche del database corrente tornano sulle righe che il backup riporta attive, perché una revoca (un telefono rubato) non si annulla con un ripristino. Le credenziali valide prima e assenti dopo (create dopo il backup) fanno incrementare `credential_epoch` nella stessa UPDATE della guardia, così `caldes_auth` svuota anche la cache persistita; la risposta lo segnala negli avvisi (contratto control-plane §9.6).

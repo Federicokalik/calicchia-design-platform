@@ -79,10 +79,6 @@ const FAMILY: Readonly<Record<string, Exclude<CalendarToolFamily, 'unclassified'
   reschedule_booking: 'booking',
   update_booking_location: 'booking',
   cancel_booking: 'booking',
-  list_cal_bookings: 'booking',
-  create_cal_booking: 'booking',
-  update_cal_booking: 'booking',
-  cancel_cal_booking: 'booking',
   list_calendars: 'events',
   list_events: 'events',
   get_events_for_today: 'events',
@@ -133,7 +129,7 @@ export interface CalendarToolContract {
     /** Scope dei token MCP che lo vedono in /tools e lo eseguono in /execute. */
     scopes: McpScope[];
   };
-  /** Tool che condividono lo stesso executor (alias legacy *_cal_booking), null se unico. */
+  /** Tool che condividono lo stesso executor (alias), null se unico. */
   sharedExecutor: string[] | null;
 }
 
