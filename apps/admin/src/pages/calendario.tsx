@@ -1142,7 +1142,7 @@ export default function CalendarioPage() {
               center: 'title',
               right: 'dayGridMonth,timeGridWeek,timeGridDay',
             }}
-            locale={locale}
+            locale="it"
             timeZone="UTC"
             now={() => isoToCalendarDate(new Date().toISOString())}
             firstDay={1}
