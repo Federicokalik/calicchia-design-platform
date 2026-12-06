@@ -8,7 +8,7 @@ import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useLocalizedNavigate } from '@/hooks/use-localized-navigation';
+import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import {
   NOTIFICATIONS_QUERY_KEY,
@@ -29,7 +29,7 @@ export default function NotifichePage() {
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [archived, setArchived] = useState(false);
   const [pages, setPages] = useState(1);
-  const navigate = useLocalizedNavigate();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const { data, isLoading } = useQuery({

@@ -1,19 +1,14 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
-import {
-  LayoutDashboard, Kanban, Users, BookUser, FolderKanban, Calendar,
-  FileText, Image, Sparkles, Globe, Receipt, ReceiptText, Banknote, BarChart3, Settings,
-  FileSignature, Plus, User,
-  StickyNote, PenTool, GitBranch, Workflow, Brain,
-  type LucideIcon,
-} from 'lucide-react';
+import { Plus, StickyNote, User, type LucideIcon } from 'lucide-react';
 import {
   CommandDialog, CommandEmpty, CommandGroup, CommandInput,
   CommandItem, CommandList, CommandSeparator,
 } from '@/components/ui/command';
 import { useI18n } from '@/hooks/use-i18n';
-import { useLocalizedNavigate } from '@/hooks/use-localized-navigation';
 import { apiFetch } from '@/lib/api';
+import { NAVIGATION, NAV_DESTINATIONS } from '@/lib/navigation';
 
 interface CommandPaletteProps {
   open: boolean;
@@ -26,30 +21,6 @@ interface CommandLink {
   path: string;
 }
 
-const pages: CommandLink[] = [
-  { labelKey: 'nav.dashboard', icon: LayoutDashboard, path: '/' },
-  { labelKey: 'nav.pipeline', icon: Kanban, path: '/pipeline' },
-  { labelKey: 'nav.clients', icon: Users, path: '/clienti' },
-  { labelKey: 'nav.people', icon: BookUser, path: '/persone' },
-  { labelKey: 'nav.quotes', icon: FileSignature, path: '/preventivi' },
-  { labelKey: 'nav.projects', icon: FolderKanban, path: '/progetti' },
-  { labelKey: 'nav.calendar', icon: Calendar, path: '/calendario' },
-  { labelKey: 'nav.blog', icon: FileText, path: '/blog' },
-  { labelKey: 'nav.portfolio', icon: Image, path: '/portfolio' },
-  { labelKey: 'nav.aiGenerator', icon: Sparkles, path: '/blog/ai' },
-  { labelKey: 'nav.secondBrain', icon: Brain, path: '/brain' },
-  { labelKey: 'nav.notes', icon: StickyNote, path: '/notes' },
-  { labelKey: 'nav.sketch', icon: PenTool, path: '/boards/sketch' },
-  { labelKey: 'nav.mindMaps', icon: GitBranch, path: '/boards/mindmap' },
-  { labelKey: 'nav.workflow', icon: Workflow, path: '/workflows' },
-  { labelKey: 'nav.domains', icon: Globe, path: '/domini' },
-  { labelKey: 'nav.income', icon: Banknote, path: '/incassi' },
-  { labelKey: 'nav.einvoices', icon: ReceiptText, path: '/fatture' },
-  { labelKey: 'nav.billing', icon: Receipt, path: '/fatturazione' },
-  { labelKey: 'nav.analytics', icon: BarChart3, path: '/analytics' },
-  { labelKey: 'nav.settings', icon: Settings, path: '/impostazioni' },
-];
-
 const quickActions: CommandLink[] = [
   { labelKey: 'command.newQuote', icon: Plus, path: '/preventivi/new' },
   { labelKey: 'command.newBlogPost', icon: Plus, path: '/blog/new' },
@@ -59,27 +30,27 @@ const quickActions: CommandLink[] = [
   { labelKey: 'command.newMindMap', icon: Plus, path: '/boards/mindmap' },
 ];
 
-export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
-  const localizedNavigate = useLocalizedNavigate();
+/**
+ * Command palette (⌘K). Le pagine sono le stesse voci della sidebar
+ * (lib/navigation.ts), raggruppate come lì; la ricerca trova anche clienti e
+ * note. Caricata su richiesta al primo ⌘K (cmdk resta fuori dal bundle di avvio).
+ */
+export default function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
+  const navigate = useNavigate();
   const { t } = useI18n();
   const [search, setSearch] = useState('');
+  const searching = open && search.trim().length >= 2;
 
   const { data: customerResults } = useQuery({
     queryKey: ['cmd-customers', search],
     queryFn: () => apiFetch(`/api/customers?search=${encodeURIComponent(search)}&limit=5`),
-    enabled: open && search.length >= 2,
-  });
-
-  const { data: _leadResults } = useQuery({
-    queryKey: ['cmd-leads', search],
-    queryFn: () => apiFetch(`/api/leads?search=${encodeURIComponent(search)}`),
-    enabled: open && search.length >= 2,
+    enabled: searching,
   });
 
   const { data: noteResults } = useQuery({
     queryKey: ['cmd-notes', search],
     queryFn: () => apiFetch(`/api/notes?search=${encodeURIComponent(search)}&limit=5`),
-    enabled: open && search.length >= 2,
+    enabled: searching,
   });
 
   const customers = customerResults?.customers || [];
@@ -90,7 +61,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
   }, [open]);
 
   const runAction = (path: string) => {
-    localizedNavigate(path);
+    navigate(path);
     onOpenChange(false);
   };
 
@@ -134,17 +105,27 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           </>
         )}
 
-        <CommandGroup heading={t('command.pages')}>
-          {pages.map((page) => {
-            const label = t(page.labelKey);
-            return (
-              <CommandItem key={page.path} value={label} onSelect={() => runAction(page.path)}>
-                <page.icon className="mr-2 h-4 w-4" />
-                {label}
-              </CommandItem>
-            );
-          })}
-        </CommandGroup>
+        {NAVIGATION.map((entry) => {
+          const destinations = NAV_DESTINATIONS.filter((d) => d.entry === entry);
+          const groupLabel = t(entry.labelKey);
+          return (
+            <CommandGroup key={entry.id} heading={groupLabel}>
+              {destinations.map((dest) => {
+                const label = t(dest.labelKey);
+                return (
+                  <CommandItem
+                    key={dest.path}
+                    value={`${label} ${groupLabel} ${dest.keywords ?? ''} ${dest.path}`}
+                    onSelect={() => runAction(dest.path)}
+                  >
+                    <dest.icon className="mr-2 h-4 w-4" />
+                    {label}
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          );
+        })}
 
         <CommandSeparator />
 
@@ -152,7 +133,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
           {quickActions.map((action) => {
             const label = t(action.labelKey);
             return (
-              <CommandItem key={action.path} value={label} onSelect={() => runAction(action.path)}>
+              <CommandItem key={action.labelKey} value={label} onSelect={() => runAction(action.path)}>
                 <action.icon className="mr-2 h-4 w-4" />
                 {label}
               </CommandItem>

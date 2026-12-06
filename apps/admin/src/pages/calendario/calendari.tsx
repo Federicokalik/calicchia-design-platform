@@ -36,7 +36,6 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { LoadingState } from '@/components/shared/loading-state';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { useConfirm } from '@/hooks/use-confirm';
@@ -725,7 +724,6 @@ function slugFromName(value: string): string {
 function CalendariV2Page({ caps }: { caps: CalV2Capabilities }) {
   const queryClient = useQueryClient();
   const confirm = useConfirm();
-  const localizedPath = useLocalizedPath();
   const [form, setForm] = useState<CalV2CalendarView | 'new' | null>(null);
   const [importing, setImporting] = useState<CalV2CalendarView | null>(null);
 
@@ -882,7 +880,7 @@ function CalendariV2Page({ caps }: { caps: CalV2Capabilities }) {
                   cal={cal}
                   caps={caps}
                   canWrite={canWrite}
-                  healthHref={caps.health_page ? localizedPath('/calendario/salute') : null}
+                  healthHref={caps.health_page ? '/calendario/salute' : null}
                   onEdit={() => setForm(cal)}
                   onImport={() => setImporting(cal)}
                   onDelete={() => { void removeCalendar(cal); }}

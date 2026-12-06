@@ -409,7 +409,7 @@ function ClienteDetailPage() {
       <Tabs value={activeTab} className="space-y-4" onValueChange={setTab}>
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="overview">Panoramica</TabsTrigger>
           <TabsTrigger value="persone" className="gap-1.5">
             <Users className="h-3.5 w-3.5" />
             Persone

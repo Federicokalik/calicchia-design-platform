@@ -7,7 +7,6 @@ import { NotificationBell } from '@/components/layout/notification-bell';
 import { CopyLinkButton } from '@/components/shared/copy-link-button';
 import { useTopbarState } from '@/hooks/use-topbar';
 import { cn } from '@/lib/utils';
-import { LanguageToggle } from './language-toggle';
 import { TimerWidget } from './timer-widget';
 
 interface TopbarProps {
@@ -73,7 +72,6 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
         <TimerWidget />
         <InboxDropdown />
         <NotificationBell />
-        <LanguageToggle />
         <ThemeToggle />
       </div>
 
@@ -110,7 +108,6 @@ export function Topbar({ onMenuClick, onSearchClick, sidebarCollapsed }: TopbarP
             <TimerWidget />
             <InboxDropdown />
             <NotificationBell />
-            <LanguageToggle />
             <ThemeToggle />
           </PopoverContent>
         </Popover>

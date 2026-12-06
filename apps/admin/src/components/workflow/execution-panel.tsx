@@ -79,7 +79,7 @@ function formatDuration(ms?: number) {
 
 export function ExecutionPanel({ steps, executionStatus }: ExecutionPanelProps) {
   const [expanded, setExpanded] = useState(true);
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
 
   const completedCount = steps.filter((s) => s.status === 'completed').length;
   const failedCount = steps.filter((s) => s.status === 'failed').length;
@@ -173,7 +173,7 @@ export function ExecutionPanel({ steps, executionStatus }: ExecutionPanelProps) 
                       </td>
                       <td className="px-4 py-1.5">
                         <span className="text-xs text-foreground">
-                          {locale === 'en' ? step.node_type.replace(/_/g, ' ') : (nodeTypeLabels[step.node_type] ?? step.node_type)}
+                          {nodeTypeLabels[step.node_type] ?? step.node_type}
                         </span>
                       </td>
                       <td className="px-4 py-1.5 text-right">

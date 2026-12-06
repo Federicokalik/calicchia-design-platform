@@ -12,7 +12,6 @@ import { sendWhatsAppText, isWhatsAppConfigured } from '../whatsapp';
 import { canSendWhatsApp, type WhatsAppCategory } from '../whatsapp-policy';
 import { sendTelegramMessage, isTelegramConfigured } from '../telegram';
 import { addFact } from '../agent/memory';
-import type { AdminLocale } from '../admin-locale';
 import { logger } from '../logger';
 
 const log = logger.child({ scope: 'workflow-nodes' });
@@ -577,38 +576,15 @@ REGOLE TASSATIVE:
   },
 };
 
-const NODE_TYPE_I18N: Record<string, Partial<Record<AdminLocale, { label: string; description: string }>>> = {
-  trigger_cron: { en: { label: 'Timer / Cron', description: 'Runs the workflow on a regular schedule' } },
-  trigger_event: { en: { label: 'Event', description: 'Starts when an event happens (new lead, signature, etc.)' } },
-  trigger_manual: { en: { label: 'Manual', description: 'Run manually with one click' } },
-  trigger_webhook: { en: { label: 'Webhook', description: 'Receives data from an external URL' } },
-  trigger_telegram: { en: { label: 'Telegram Command', description: 'Starts from a specific Telegram command' } },
-  llm_chat: { en: { label: 'AI Chat', description: 'Calls an LLM with a prompt' } },
-  llm_summarize: { en: { label: 'Summarize', description: 'Generates a summary from input content' } },
-  llm_classify: { en: { label: 'Classify', description: 'Classifies input into configured categories' } },
-  tool_db_query: { en: { label: 'DB Query', description: 'Runs a SQL query on the database' } },
-  tool_send_email: { en: { label: 'Send Email', description: 'Sends an email' } },
-  tool_send_whatsapp: { en: { label: 'Send WhatsApp', description: 'Sends a WhatsApp message. Honours opt-outs in `communication_preferences` for the chosen category (transactional/operational/marketing).' } },
-  tool_send_telegram: { en: { label: 'Telegram Notification', description: 'Sends a Telegram message' } },
-  tool_http_request: { en: { label: 'HTTP Request', description: 'Calls an external API' } },
-  logic_condition: { en: { label: 'Condition', description: 'If/else split based on a condition' } },
-  logic_delay: { en: { label: 'Delay', description: 'Pauses before continuing' } },
-  logic_loop: { en: { label: 'For each', description: 'Iterates over an array of items' } },
-  tool_generate_cover: { en: { label: 'Generate Cover Image', description: 'Generates a cover image from content with Z-Image' } },
-  tool_generate_code_demo: { en: { label: 'Generate Code Demo', description: 'Generates an interactive HTML/CSS/JS demo from article content' } },
-  tool_create_project: { en: { label: 'Create Project from Quote', description: 'Creates a project with AI-generated tasks from a quote' } },
-  output_log: { en: { label: 'Log', description: 'Writes a message to the log' } },
-  output_brain_fact: { en: { label: 'Save to Memory', description: 'Saves a fact in Second Brain memory' } },
-};
-
-export function getNodeTypes(locale: AdminLocale = 'it') {
+/** Tipi di nodo per l'editor dei workflow (etichette in italiano). */
+export function getNodeTypes() {
   return Object.values(NODE_TYPES).map((n) => ({
     type: n.type,
-    label: NODE_TYPE_I18N[n.type]?.[locale]?.label || n.label,
+    label: n.label,
     category: n.category,
     color: n.color,
     icon: n.icon,
-    description: NODE_TYPE_I18N[n.type]?.[locale]?.description || n.description,
+    description: n.description,
     configSchema: n.configSchema,
   }));
 }

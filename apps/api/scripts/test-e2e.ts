@@ -120,18 +120,18 @@ async function testAuth() {
   ok('/me returns user.email', (meData?.user as Record<string, unknown>)?.email === EMAIL.toLowerCase().trim());
 
   // No cookie → 401
-  const noAuth = await req('GET', '/api/dashboard/counts', undefined, false);
+  const noAuth = await req('GET', '/api/home', undefined, false);
   ok('Protected route without auth → 401', noAuth.status === 401);
 }
 
 async function testDashboard() {
-  console.log('\n📊 Dashboard');
-  const { status, data } = await req('GET', '/api/dashboard/counts');
-  ok('GET /api/dashboard/counts → 200', status === 200);
-  const d = data as Record<string, unknown>;
-  ok('has customers count', typeof d?.customers === 'number');
-  ok('has posts count', typeof d?.posts === 'number');
-  ok('has projects count', typeof d?.projects === 'number');
+  console.log('\n📊 Home');
+  const { status, data } = await req('GET', '/api/home');
+  ok('GET /api/home → 200', status === 200);
+  const d = data as { today?: unknown; counts?: Record<string, unknown>; projects?: Record<string, unknown> };
+  ok('has Rome day', typeof d?.today === 'string');
+  ok('has todo count', typeof d?.counts?.todo === 'number');
+  ok('has active projects count', typeof d?.projects?.active_count === 'number');
 }
 
 async function testBlog() {

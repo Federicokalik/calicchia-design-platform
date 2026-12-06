@@ -107,8 +107,7 @@ import { portal } from './routes/portal/index';
 import { cookieConsent } from './routes/cookie-consent';
 import { gdprRequests } from './routes/gdpr-requests';
 import { portalAdmin } from './routes/portal-admin';
-import { inbox } from './routes/inbox';
-import { myWork } from './routes/my-work';
+import { home } from './routes/home';
 import { mail } from './routes/mail';
 import { mcp } from './routes/mcp';
 import { mcpTokens } from './routes/mcp-tokens';
@@ -542,8 +541,7 @@ const protectedPaths = [
   '/api/knowledge',
   '/api/brain',
   '/api/portal-admin',
-  '/api/inbox',
-  '/api/my-work',
+  '/api/home',
   '/api/mail',
   '/api/mcp-tokens',
   '/api/caldav-tokens',
@@ -627,8 +625,7 @@ app.route('/api/ai/knowledge', aiKnowledge);
 app.route('/api/knowledge', knowledge);
 app.route('/api/brain', brain);
 app.route('/api/portal-admin', portalAdmin);
-app.route('/api/inbox', inbox);
-app.route('/api/my-work', myWork);
+app.route('/api/home', home);
 app.route('/api/mail', mail);
 app.route('/api/mcp-tokens', mcpTokens);
 app.route('/api/device', device);  // auth device propria (Bearer dvt_*), NON in protectedPaths

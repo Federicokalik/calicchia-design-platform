@@ -28,7 +28,6 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch, apiFetchRaw } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import { calV2Keys, getSyncStateV2, useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
 import { cn } from '@/lib/utils';
 
@@ -1097,7 +1096,6 @@ function formatDateTime(iso: string): string {
  */
 function BackupCalendarHealth() {
   const { caps } = useCalendarV2Capabilities();
-  const localizedPath = useLocalizedPath();
   const enabled = caps?.health_page === true;
   const { data } = useQuery({
     queryKey: calV2Keys.syncState,
@@ -1143,11 +1141,11 @@ function BackupCalendarHealth() {
           </p>
         )}
         <p>
-          <Link to={localizedPath('/calendario/salute')} className="underline underline-offset-2 hover:text-foreground">Salute del calendario</Link>
+          <Link to="/calendario/salute" className="underline underline-offset-2 hover:text-foreground">Salute del calendario</Link>
           {caps?.trash && (
             <>
               {' · '}
-              <Link to={localizedPath('/calendario/cestino')} className="underline underline-offset-2 hover:text-foreground">Cestino</Link>
+              <Link to="/calendario/cestino" className="underline underline-offset-2 hover:text-foreground">Cestino</Link>
               {' e cronologia delle versioni di ogni evento, per recuperare quello che serve senza un ripristino da file'}
             </>
           )}

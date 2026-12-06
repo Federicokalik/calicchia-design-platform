@@ -40,7 +40,6 @@ import type {
   CalV2WriteResult,
 } from '@calicchia/shared';
 import { API_BASE, refreshAdminSession, sessionState } from './api';
-import { getStoredAdminLocale, toIntlLocale } from './i18n-storage';
 
 export const CAL_V2_BASE = '/api/admin/calendar/v2';
 
@@ -145,9 +144,6 @@ async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs: numbe
 async function v2Fetch(path: string, init: RequestInit = {}, retryAuth = true, timeoutMs?: number): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body) headers.set('Content-Type', 'application/json');
-  const locale = getStoredAdminLocale();
-  headers.set('Accept-Language', toIntlLocale(locale));
-  headers.set('X-Admin-Locale', locale);
   const res = await fetchWithTimeout(`${API_BASE}${CAL_V2_BASE}${path}`, { ...init, headers, credentials: 'include' }, timeoutMs);
   if (res.ok) {
     sessionState.lastActivity = Date.now();
