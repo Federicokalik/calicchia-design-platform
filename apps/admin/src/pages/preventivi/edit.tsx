@@ -188,7 +188,8 @@ export default function PreventivoEditorPage() {
   });
 
   // quote.settings drives the default materials list and the global contract
-  // articles the per-quote override editor falls back to.
+  // articles the per-quote override editor falls back to (the supplier comes
+  // from the company profile, see PdfPreview).
   const { data: settingsData } = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch('/api/settings'),
@@ -1003,6 +1004,7 @@ export default function PreventivoEditorPage() {
             <div className="space-y-2">
               <h4 className="text-xs font-medium text-muted-foreground">Preview PDF (live)</h4>
               <PdfPreview
+                supplierSnapshot={data?.quote?.status === 'signed' ? data.quote.supplier_snapshot : null}
                 data={{
                   title,
                   subtitle,

@@ -22,7 +22,7 @@ import type { AddressInfo } from 'node:net';
 import { after, before, describe, test } from 'node:test';
 import { zipSync } from 'fflate';
 import { onBeforeDatabaseClose, onDatabaseReady, sql, useTestDatabase } from '../helpers/db';
-import { TEST_BUSINESS_PROFILE, ensureMailKey, findChrome, useCrmFixtures } from '../helpers/crm';
+import { TEST_BANK_ACCOUNTS, TEST_BUSINESS_PROFILE, ensureMailKey, findChrome, useCrmFixtures } from '../helpers/crm';
 import { purgeEInvoices } from '../helpers/einvoices';
 import { startFakeImap, startFakeSmtp, type FakeImapServer, type FakeSmtpServer } from '../helpers/mail-servers';
 import { api } from '../helpers/http';
@@ -65,9 +65,10 @@ const marker = `einv-${randomUUID().slice(0, 8)}`;
 const YEAR_ISSUE = 2003;
 const YEAR_IMPORT = 2002;
 
-const QUOTE_SETTINGS = { iban: 'IT60X0542811101000000123456', banca: 'Banca di test', soglia_bollo: 77.47, importo_bollo: 2 };
+const QUOTE_SETTINGS = { soglia_bollo: 77.47, importo_bollo: 2 };
 const SETTINGS: Record<string, unknown> = {
   'business.profile': TEST_BUSINESS_PROFILE,
+  'billing.bank_accounts': TEST_BANK_ACCOUNTS,
   'quote.settings': QUOTE_SETTINGS,
   'billing.einvoice': { number_template: '{n}/{yyyy}', payment_method: 'MP05', payment_due_days: 15, send_courtesy_email: false },
   'freelancer.studio': { vat_regime: 'forfettario' },

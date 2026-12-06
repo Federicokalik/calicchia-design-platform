@@ -15,7 +15,7 @@
     "./linkify": "./src/linkify.ts"
   },
   "scripts": {
-    "test": "tsx --test src/palette/palette.test.ts src/linkify.test.ts"
+    "test": "tsx --test src/palette/palette.test.ts src/linkify.test.ts src/company-profile.test.ts src/quote-template.test.ts"
   },
   "dependencies": {
     "zod": "^3.25.0"

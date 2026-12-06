@@ -2,7 +2,9 @@ import { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Maximize2, X } from 'lucide-react';
 import {
+  documentSupplier,
   renderQuoteHtml,
+  type DocumentSupplier,
   type QuoteTemplateInput,
   type QuoteTemplateSettings,
 } from '@calicchia/shared';
@@ -12,6 +14,8 @@ import { apiFetch } from '@/lib/api';
 
 interface PdfPreviewProps {
   data: QuotePreviewData;
+  /** Preventivo firmato: il fornitore congelato alla firma (quotes.supplier_snapshot). */
+  supplierSnapshot?: Partial<DocumentSupplier> | null;
 }
 
 export interface QuotePreviewData {
@@ -35,11 +39,12 @@ const PREVIEW_FONT_CSS = `
 @font-face { font-family: 'Funnel Sans'; font-style: italic; font-weight: 300 800; font-display: swap; src: url('${FONT_BASE}/funnel-sans-italic-latin.woff2') format('woff2'); }
 `;
 
-export function PdfPreview({ data }: PdfPreviewProps) {
+export function PdfPreview({ data, supplierSnapshot }: PdfPreviewProps) {
   const [fullscreen, setFullscreen] = useState(false);
 
-  // Same settings row the server passes to the PDF renderer — the preview and
-  // the generated PDF share one template, so they must share its inputs too.
+  // Stessi input del PDF generato dall'API (lib/quotes/pdf.ts): quote.settings
+  // per diciture e contratto, fornitore dal profilo aziendale e dai conti
+  // (documentSupplier) oppure dallo snapshot della firma.
   const { data: settingsData } = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch('/api/settings'),
@@ -47,8 +52,11 @@ export function PdfPreview({ data }: PdfPreviewProps) {
   });
   const settings: QuoteTemplateSettings = useMemo(() => {
     const all = ((settingsData as any)?.settings ?? settingsData) || {};
-    return (all['quote.settings'] || {}) as QuoteTemplateSettings;
-  }, [settingsData]);
+    return {
+      ...(all['quote.settings'] || {}),
+      supplier: supplierSnapshot ?? documentSupplier(all['business.profile'], all['billing.bank_accounts']),
+    } as QuoteTemplateSettings;
+  }, [settingsData, supplierSnapshot]);
 
   const html = useMemo(() => {
     const input: QuoteTemplateInput = {

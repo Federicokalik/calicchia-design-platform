@@ -155,7 +155,7 @@ function buildPortalAccessMessage(opts: { name: string | null; link: string; cod
   return [
     greeting,
     '',
-    'ti ho preparato l\'accesso alla tua area clienti Calicchia Design.',
+    'ti ho preparato l\'accesso alla tua area clienti.',
     `Link diretto: ${opts.link}`,
     `Codice accesso: ${opts.code}`,
     '',
@@ -563,7 +563,7 @@ customers.post('/:id/send-portal-access', async (c) => {
     const message = buildPortalAccessMessage({ name, link, code: access.code });
     const email = await sendEmail({
       to: person.email,
-      subject: 'Accesso area clienti - Calicchia Design',
+      subject: 'Accesso alla tua area clienti',
       html: message.replace(/\n/g, '<br />'),
       text: message,
       transport: 'critical',

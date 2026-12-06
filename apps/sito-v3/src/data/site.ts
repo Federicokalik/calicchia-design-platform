@@ -26,6 +26,7 @@ export const SITE: SiteConfig = {
     email: 'federico@calicchia.design',
     phone: '+39 351 777 3467',
     address: 'Via Scifelli 74, Ceccano 03023 FR',
+    street: 'Via Scifelli 74',
     vat: 'P.IVA 03160480608',
     cal: '/prenota/consulenza-gratuita-30min'
   },

@@ -463,7 +463,15 @@ function buildContactNotificationHtml(contact: ContactForEmail): string {
 
 export async function sendContactNotification(contact: ContactForEmail): Promise<SendResult> {
   const { renderContactFormEmail } = await import('../templates/contact-form');
-  const adminEmail = process.env.ADMIN_EMAIL || 'federico@calicchia.design';
+  // ADMIN_EMAIL, altrimenti l'email del profilo aziendale (nessun indirizzo nel codice).
+  const adminEmail = process.env.ADMIN_EMAIL || await import('./company-profile')
+    .then((m) => m.loadCompanyProfile())
+    .then((p) => p.email)
+    .catch((err: unknown) => {
+      logger.error({ err }, 'contact notification: profilo aziendale non leggibile');
+      return '';
+    });
+  if (!adminEmail) return { success: false, error: 'Destinatario non configurato: ADMIN_EMAIL o email del profilo aziendale' };
   const sourceParts = [contact.source_page, contact.source_service, contact.source_profession]
     .filter(Boolean)
     .join(' · ');

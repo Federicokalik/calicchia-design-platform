@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { sql } from '../db';
 import { sanitizeBlogHtml, renderBlogContent } from '../lib/html-sanitize';
 import { logger } from '../lib/logger';
+import { loadCompanyProfile, type CompanyProfile } from '../lib/company-profile';
 import { isBotUA } from '../lib/analytics/ua';
 
 const log = logger.child({ scope: 'public' });
@@ -497,23 +498,17 @@ publicRoutes.get('/blog-demos/:postId/:index', async (c) => {
 // site_settings has been admin-editable since mig 001 but the site never
 // consumed it. This endpoint exposes the editable subset:
 //
-//   - business.profile      → contact email/phone, vat, legal_name, address
+//   - profilo aziendale (loadCompanyProfile, business.profile) → nome,
+//     email/telefono/PEC, P.IVA, codice destinatario, indirizzo
 //   - site.public           → brand, description, social[] (new key, optional)
 //
 // Both are read with COALESCE-style fallback: an empty string / missing key
 // returns null so the caller can fall back to the file-defined defaults in
 // data/site.ts. Never throws — public endpoint, must degrade gracefully on
-// DB outage or missing rows. Short cache + SWR matches /api/config.
+// DB outage, missing rows or an invalid profile. Short cache + SWR matches
+// /api/config.
 // ─────────────────────────────────────────────────────────────
 publicRoutes.get('/site-config', async (c) => {
-  type BizProfile = {
-    company_name?: string; legal_name?: string; vat_number?: string;
-    fiscal_code?: string; pec_email?: string; sdi_code?: string;
-    email?: string; phone?: string; website?: string;
-    address?: { street?: string; city?: string; postal_code?: string; country?: string };
-    // Chiavi piatte scritte dal form Impostazioni → Profilo (passthrough).
-    pec?: string; address_street?: string; address_zip?: string; address_city?: string;
-  };
   type SitePublic = {
     brand?: string;
     description?: string;
@@ -522,46 +517,44 @@ publicRoutes.get('/site-config', async (c) => {
     cal?: string;
   };
 
-  let bizProfile: BizProfile = {};
+  // Drop empty strings so the consumer's fallback chain sees them as missing.
+  function nz(s: string | null | undefined): string | null {
+    return s && s.trim() ? s.trim() : null;
+  }
+
+  let profile: CompanyProfile | null = null;
   let sitePublic: SitePublic = {};
   try {
-    const rows = await sql`
-      SELECT key, value FROM site_settings WHERE key IN ('business.profile', 'site.public')
-    ` as Array<{ key: string; value: unknown }>;
-    for (const r of rows) {
-      if (r.key === 'business.profile' && r.value && typeof r.value === 'object') {
-        bizProfile = r.value as BizProfile;
-      } else if (r.key === 'site.public' && r.value && typeof r.value === 'object') {
-        sitePublic = r.value as SitePublic;
-      }
-    }
+    profile = await loadCompanyProfile();
+  } catch (err) {
+    log.warn({ err }, 'site-config: profilo aziendale non leggibile, uso i default del sito');
+  }
+  try {
+    const [row] = await sql`SELECT value FROM site_settings WHERE key = 'site.public'` as Array<{ value: unknown }>;
+    if (row?.value && typeof row.value === 'object') sitePublic = row.value as SitePublic;
   } catch (err) {
     log.warn({ err }, 'site-config read failed — falling back to empty');
   }
 
-  // Drop empty strings so the consumer's fallback chain sees them as missing.
-  function nz(s: string | null | undefined): string | null {
-    return s && s.trim() ? s : null;
-  }
-
-  const addr = bizProfile.address ?? {};
+  const addr = profile?.address;
   const config = {
     brand: nz(sitePublic.brand),
-    legalName: nz(bizProfile.legal_name) ?? nz(bizProfile.company_name),
+    // Il sito usa legalName come nome dell'attività (footer, JSON-LD
+    // ProfessionalService): il nome commerciale, altrimenti la denominazione.
+    legalName: nz(profile?.display_name),
     description: nz(sitePublic.description),
     contact: {
-      email: nz(bizProfile.email),
-      phone: nz(bizProfile.phone),
-      // Impostazioni → Profilo salva chiavi piatte (pec, address_*): senza
-      // fallback le modifiche non arrivavano mai a footer, contatti e JSON-LD.
-      pec: nz(bizProfile.pec_email) ?? nz(bizProfile.pec),
-      vat: nz(bizProfile.vat_number),
-      sdi: nz(bizProfile.sdi_code),
+      email: nz(profile?.email),
+      phone: nz(profile?.phone),
+      pec: nz(profile?.pec_email),
+      vat: nz(profile?.vat_number),
+      sdi: nz(profile?.sdi_code),
       address: {
-        street: nz(bizProfile.address_street) ?? nz(addr.street),
-        city: nz(bizProfile.address_city) ?? nz(addr.city),
-        postalCode: nz(bizProfile.address_zip) ?? nz(addr.postal_code),
-        country: nz(addr.country),
+        street: nz(addr?.street),
+        city: nz(addr?.city),
+        postalCode: nz(addr?.postal_code),
+        province: nz(addr?.province),
+        country: nz(addr?.country),
       },
       cal: nz(sitePublic.cal),
     },

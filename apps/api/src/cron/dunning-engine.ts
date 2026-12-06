@@ -14,6 +14,7 @@
 import { sql, sqlv } from '../db';
 import { sendEmail } from '../lib/email';
 import { logger } from '../lib/logger';
+import { companyBrand } from '../lib/company-profile';
 import { reportJobProblem } from '../lib/jobs/report';
 import { billingRecipients } from '../lib/customer-recipients';
 
@@ -110,7 +111,7 @@ export async function runDunningEngine(): Promise<void> {
           await sendEmail({
             to,
             subject: `Sospensione abbonamento "${row.name}" - ritardo pagamento`,
-            html: renderSuspendHtml(row, daysLate),
+            html: renderSuspendHtml(row, daysLate, (await companyBrand()).name),
             transport: 'critical',
           })
             .then((res) => {
@@ -132,7 +133,7 @@ export async function runDunningEngine(): Promise<void> {
         const sent: SendEmailResult | { success: false } = await sendEmail({
           to,
           subject: `Promemoria pagamento "${row.name}" - ${daysLate} giorni di ritardo`,
-          html: renderReminderHtml(row, daysLate),
+          html: renderReminderHtml(row, daysLate, (await companyBrand()).name),
           transport: 'critical',
         }).catch((err: unknown) => {
           log.error({ err }, 'reminder mail error');
@@ -185,7 +186,7 @@ async function writeAudit(dunningAction: 'REMINDER' | 'SUSPEND', row: DunningRow
   `.catch((err: unknown) => log.error({ err }, 'audit error'));
 }
 
-function renderReminderHtml(row: DunningRow, daysLate: number): string {
+function renderReminderHtml(row: DunningRow, daysLate: number, brand: string): string {
   const name = String(row.contact_name ?? row.company_name ?? 'Cliente');
   const subName = String(row.name ?? 'Abbonamento');
   const amount = Number(row.amount ?? 0);
@@ -195,18 +196,18 @@ function renderReminderHtml(row: DunningRow, daysLate: number): string {
     <p>il pagamento dell'abbonamento <strong>${escapeHtml(subName)}</strong> risulta in ritardo di <strong>${daysLate} giorni</strong>.</p>
     <p>Importo dovuto: <strong>${amount.toFixed(2)} ${escapeHtml(currency)}</strong></p>
     <p>Per regolarizzare la posizione e mantenere il servizio attivo, ti chiediamo di procedere al pagamento il prima possibile.</p>
-    <p>Grazie,<br/>Calicchia Design</p>
+    <p>Grazie${brand ? `,<br/>${escapeHtml(brand)}` : '.'}</p>
   `;
 }
 
-function renderSuspendHtml(row: DunningRow, daysLate: number): string {
+function renderSuspendHtml(row: DunningRow, daysLate: number, brand: string): string {
   const name = String(row.contact_name ?? row.company_name ?? 'Cliente');
   const subName = String(row.name ?? 'Abbonamento');
   return `
     <p>Ciao ${escapeHtml(name)},</p>
     <p>l'abbonamento <strong>${escapeHtml(subName)}</strong> e' stato <strong>sospeso</strong> a causa di un ritardo di ${daysLate} giorni nel pagamento.</p>
     <p>Per riattivarlo, contattaci e completa il pagamento. Il rinnovo automatico e' stato disattivato.</p>
-    <p>Calicchia Design</p>
+    ${brand ? `<p>${escapeHtml(brand)}</p>` : ''}
   `;
 }
 

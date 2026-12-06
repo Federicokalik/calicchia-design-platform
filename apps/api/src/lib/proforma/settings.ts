@@ -1,37 +1,28 @@
 /**
- * Impostazioni usate da una proforma, lette da site_settings:
- * - quote.settings: brand (logo, colore), fornitore (ragione sociale,
- *   indirizzo, P.IVA, contatti, IBAN), diciture (nota_iva, marca_bollo_nota),
- *   soglia e importo del bollo. Sono le stesse dei preventivi;
- * - business.profile e billing.bank_accounts come ripiego per P.IVA,
- *   indirizzo e IBAN se quote.settings li lascia vuoti;
+ * Impostazioni usate da una proforma (e dal PDF di cortesia delle fatture):
+ * - fornitore, logo, colore e IBAN dal profilo aziendale
+ *   (lib/company-profile.ts: business.profile + billing.bank_accounts);
+ * - diciture (nota_iva, marca_bollo_nota), soglia e importo del bollo da
+ *   quote.settings, le stesse dei preventivi;
  * - freelancer.studio.vat_regime per il regime.
  *
  * All'emissione fornitore e diciture vengono congelati nella proforma
  * (metadata.supplier, legal_notes): una modifica successiva delle
  * impostazioni non cambia una proforma già emessa.
  */
+import type { DocumentSupplier } from '@calicchia/shared';
+import { loadDocumentSupplier } from '../company-profile';
 import { loadSetting } from '../settings-store';
 import { currentVatRegime, type VatRegime } from '../tax/default-rate';
 import type { StampDutyRule } from './totals';
 
 export const NOT_FISCAL_NOTICE = 'Documento non valido ai fini fiscali. La fattura sarà emessa al ricevimento del pagamento.';
 
-export interface ProformaSupplier {
-  name: string;
-  address: string;
-  vat_number: string;
-  fiscal_code: string;
-  email: string;
-  phone: string;
-  website: string;
-  iban: string;
-  bank: string;
-  bic: string;
-  holder: string;
-  logo_url: string;
-  color: string;
-}
+/**
+ * Fornitore sul documento. Le proforma emesse prima della migrazione 187
+ * hanno uno snapshot senza `legal_name` e `representative`.
+ */
+export type ProformaSupplier = DocumentSupplier;
 
 export interface ProformaSettings {
   regime: VatRegime;
@@ -42,41 +33,18 @@ export interface ProformaSettings {
   defaultDueDays: number;
 }
 
-type Rec = Record<string, unknown>;
 const s = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
 
-export async function loadProformaSettings(): Promise<ProformaSettings> {
-  const [quote, profile, banks, regime] = await Promise.all([
-    loadSetting('quote.settings') as Promise<Rec>,
-    loadSetting('business.profile') as Promise<Rec>,
-    loadSetting('billing.bank_accounts') as Promise<Rec>,
+/** `supplier`: fornitore già letto dal profilo (stessa lettura dell'XML). */
+export async function loadProformaSettings(opts: { supplier?: DocumentSupplier } = {}): Promise<ProformaSettings> {
+  const [quote, supplier, regime] = await Promise.all([
+    loadSetting('quote.settings'),
+    opts.supplier ?? loadDocumentSupplier(),
     currentVatRegime(),
   ]);
-  const address = (profile.address && typeof profile.address === 'object' ? profile.address : {}) as Rec;
-  const profileAddress = [
-    s(profile.address_street) || s(address.street),
-    [s(profile.address_zip) || s(address.postal_code), s(profile.address_city) || s(address.city), s(profile.address_province)].filter(Boolean).join(' '),
-  ].filter(Boolean).join(', ');
-  const accounts = Array.isArray(banks.accounts) ? (banks.accounts as Rec[]) : [];
-  const bank = accounts.find((a) => a.is_default) ?? accounts[0] ?? {};
-
   return {
     regime,
-    supplier: {
-      name: s(quote.ragione_sociale) || s(profile.legal_name) || s(profile.company_name),
-      address: s(quote.indirizzo) || profileAddress,
-      vat_number: s(quote.piva) || s(profile.vat_number),
-      fiscal_code: s(profile.fiscal_code) || s(profile.tax_code),
-      email: s(quote.email_fornitore) || s(profile.email),
-      phone: s(quote.telefono) || s(profile.phone),
-      website: s(quote.sito_web) || s(profile.website),
-      iban: s(quote.iban) || s(bank.iban),
-      bank: s(quote.banca) || s(bank.label),
-      bic: s(quote.bic) || s(bank.bic),
-      holder: s(bank.holder_name) || s(quote.ragione_sociale) || s(profile.legal_name) || s(profile.company_name),
-      logo_url: s(quote.logo_url) || s(profile.logo_url),
-      color: s(quote.colore_primario) || '#f57f44',
-    },
+    supplier,
     notaIva: s(quote.nota_iva),
     bolloNota: s(quote.marca_bollo_nota),
     stampDuty: {

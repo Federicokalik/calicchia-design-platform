@@ -6,6 +6,7 @@ import { MonoLabel } from '@/components/ui/MonoLabel';
 import { PrivacyRequestForm } from '@/components/forms/PrivacyRequestForm';
 import { StructuredData } from '@/components/seo/StructuredData';
 import { breadcrumbSchema } from '@/data/structured-data';
+import { getSiteConfig } from '@/lib/site-config';
 import { buildCanonical, buildOgLocale } from '@/lib/canonical';
 import { buildOgImage, buildTwitterCard } from '@/lib/og-image';
 
@@ -34,7 +35,8 @@ export const metadata: Metadata = {
   ),
 };
 
-export default function PrivacyRequestPage() {
+export default async function PrivacyRequestPage() {
+  const site = await getSiteConfig();
   return (
     <>
       <StructuredData
@@ -74,7 +76,7 @@ export default function PrivacyRequestPage() {
               Hai sei diritti concreti sui tuoi dati personali. Compila il modulo
               indicando quale vuoi esercitare. Rispondo entro 30 giorni come previsto
               dall'art. 12 GDPR. Se hai bisogno di una risposta più rapida, scrivi
-              direttamente a mail@calicchia.design.
+              direttamente a {site.contact.email}.
             </p>
             <MonoLabel as="p">
               Modulo riservato · non indicizzato

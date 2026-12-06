@@ -1,6 +1,16 @@
-import { compileMjml } from './_compile';
+import { compileMjml, esc } from './_compile';
+import { companyBrand } from '../lib/company-profile';
 
 const SITE_URL = process.env.SITE_URL || 'https://calicchia.design';
+
+/** Etichetta del link al sito nel piè di pagina: l'host di SITE_URL. */
+function siteLabel(): string {
+  try {
+    return new URL(SITE_URL).host;
+  } catch {
+    return SITE_URL;
+  }
+}
 
 interface LayoutInput {
   /** Email-client preview text (visible in inbox preview, max ~90 chars). */
@@ -11,6 +21,8 @@ interface LayoutInput {
   sectionsMjml: string;
   /** Locale label for accessibility (`lang` attr). */
   lang?: 'it' | 'en';
+  /** Nome nell'intestazione; default il nome commerciale del profilo aziendale. */
+  brand?: string | null;
 }
 
 /**
@@ -27,6 +39,14 @@ interface LayoutInput {
  */
 export async function renderBrandedEmail(input: LayoutInput): Promise<{ html: string; text: string }> {
   const { preview, title, sectionsMjml, lang = 'it' } = input;
+  const brand = (input.brand ?? (await companyBrand()).name).trim();
+  const header = brand
+    ? `<mj-section padding="24px 24px 8px">
+      <mj-column>
+        <mj-text mj-class="eyebrow" align="left">${esc(brand)}</mj-text>
+      </mj-column>
+    </mj-section>`
+    : '<mj-section padding="24px 24px 0"><mj-column><mj-spacer height="1px" /></mj-column></mj-section>';
 
   const mjml = `<mjml lang="${lang}">
   <mj-head>
@@ -50,18 +70,14 @@ export async function renderBrandedEmail(input: LayoutInput): Promise<{ html: st
     </mj-style>
   </mj-head>
   <mj-body background-color="#FAFAF7" width="560px">
-    <mj-section padding="24px 24px 8px">
-      <mj-column>
-        <mj-text mj-class="eyebrow" align="left">Calicchia Design</mj-text>
-      </mj-column>
-    </mj-section>
+    ${header}
 
     ${sectionsMjml}
 
     <mj-section padding="16px 24px 32px">
       <mj-column>
         <mj-text mj-class="muted" align="center">
-          <a href="${SITE_URL}" class="brand">calicchia.design</a>
+          <a href="${SITE_URL}" class="brand">${esc(siteLabel())}</a>
           &nbsp;·&nbsp;
           <a href="${SITE_URL}/privacy-policy">Privacy</a>
         </mj-text>

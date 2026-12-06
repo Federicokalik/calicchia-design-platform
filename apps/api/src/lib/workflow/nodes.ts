@@ -58,8 +58,9 @@ const ALLOWED_QUERY_TABLES = new Set<string>([
   'leads', 'contacts', 'customers', 'people', 'customer_people', 'communication_preferences',
   'client_projects', 'project_tasks', 'project_phases', 'project_deliverables',
   'project_comments', 'project_revisions',
-  'quotes', 'quotes',
-  'invoices', 'invoice_settings', 'invoice_numbering',
+  'quotes',
+  // invoice_settings e invoice_numbering: eliminate nella 187.
+  'invoices',
   'payments', 'payment_schedules', 'payment_records', 'payment_links',
   'payment_tracker', 'payment_receipts',
   'subscriptions', 'services', 'expenses', 'time_entries',
