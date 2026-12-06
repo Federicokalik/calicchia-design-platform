@@ -12,10 +12,11 @@
     "./utils": "./src/utils.ts",
     "./calendar-v2": "./src/calendar-v2.ts",
     "./palette": "./src/palette/index.ts",
-    "./linkify": "./src/linkify.ts"
+    "./linkify": "./src/linkify.ts",
+    "./sentry-tunnel": "./src/sentry-tunnel.ts"
   },
   "scripts": {
-    "test": "tsx --test src/palette/palette.test.ts src/linkify.test.ts src/company-profile.test.ts src/quote-template.test.ts"
+    "test": "tsx --test src/palette/palette.test.ts src/linkify.test.ts src/company-profile.test.ts src/quote-template.test.ts src/sentry-tunnel.test.ts"
   },
   "dependencies": {
     "zod": "^3.25.0"

@@ -7,6 +7,9 @@ const RELEASE = process.env.NEXT_PUBLIC_APP_RELEASE ?? '@calicchia/sito-v3@0.1.0
 Sentry.init({
   dsn: DSN,
   enabled: Boolean(DSN),
+  // Gli errori passano dal nostro dominio (/api/monitoring inoltra al
+  // collettore): gli adblock bloccano le richieste dirette con sentry_key.
+  tunnel: '/api/monitoring',
   release: RELEASE,
   environment: process.env.NODE_ENV,
   integrations: [],

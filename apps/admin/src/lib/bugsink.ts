@@ -28,6 +28,9 @@ class Bugsink {
     Sentry.init({
       dsn: config.dsn,
       enabled: enabled && Boolean(config.dsn),
+      // Gli errori passano dall'API (POST /api/monitoring inoltra al
+      // collettore): gli adblock bloccano le richieste dirette con sentry_key.
+      tunnel: '/api/monitoring',
       release: config.release ?? 'admin@1.0.0',
       environment: import.meta.env.MODE,
       integrations: [],
