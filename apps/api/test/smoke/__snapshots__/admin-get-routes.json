@@ -165,6 +165,7 @@
   "GET /api/email-marketing/campaigns/:id": "tested",
   "GET /api/email-marketing/campaigns/:id/audience-preview": "tested",
   "GET /api/email-marketing/campaigns/:id/report": "tested",
+  "GET /api/email-marketing/consent-report": "tested",
   "GET /api/email-marketing/contacts": "tested",
   "GET /api/email-marketing/contacts/:id": "tested",
   "GET /api/email-marketing/forms": "tested",
@@ -179,7 +180,6 @@
   "GET /api/export/customers": "tested",
   "GET /api/export/domains": "tested",
   "GET /api/export/invoices": "tested",
-  "GET /api/export/newsletter": "tested",
   "GET /api/gdpr-requests": "tested",
   "GET /api/gdpr-requests/export/:email": "tested",
   "GET /api/home": "tested",
@@ -218,13 +218,6 @@
   "GET /api/money/receivables": "tested",
   "GET /api/money/receivables/:id": "tested",
   "GET /api/money/receivables/suggest": "tested",
-  "GET /api/newsletter": "tested",
-  "GET /api/newsletter/confirm": {
-    "skip": "pubblica: conferma del double opt-in dal link dell'email, non è una GET admin (prefisso con auth inline)"
-  },
-  "GET /api/newsletter/unsubscribe": {
-    "skip": "pubblica: disiscrizione dal link dell'email, non è una GET admin (prefisso con auth inline)"
-  },
   "GET /api/notes": "tested",
   "GET /api/notes/:id": "tested",
   "GET /api/notifications": "tested",
