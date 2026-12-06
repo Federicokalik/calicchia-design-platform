@@ -14,6 +14,10 @@
  * Due passi, come l'import degli incassi: anteprima (nessuna scrittura) e
  * applicazione (una transazione). Idempotente: una fattura già presente
  * (stesso anno e numero, o stesso file) si salta.
+ *
+ * Serie (migrazione 191): il progressivo è univoco per anno e serie, quindi
+ * "1-2023" e "1-2023-FE" coesistono. Un cessionario che non è tra i clienti
+ * si può creare dalla fattura (`createCustomers`).
  */
 
 import { createHash } from 'node:crypto';
@@ -25,7 +29,8 @@ import { savePrivateFile } from '../private-files';
 import { romeDate, type Tx } from '../money/ledger';
 import { fatturaXmlFrom } from './p7m';
 import { documentTotalCents, parseFatturaPA, type ParsedDocument, type ParsedInvoice, type ParsedParty } from './parse';
-import { bumpInvoiceSeq, DEFAULT_NUMBER_TEMPLATE, numberTemplate, seqFromNumber, templateFromNumber } from './numbering';
+import { bumpInvoiceSeq, DEFAULT_NUMBER_TEMPLATE, numberTemplate, seqFromNumber, seriesFromNumber, templateFromNumber } from './numbering';
+import { createCustomer, draftFromParty, draftKey, findCustomer, type CustomerDraft } from './import-customers';
 import { storeReceived } from './sdi';
 import { EInvoiceError } from './service';
 import type { SdiState } from './providers/types';
@@ -34,13 +39,15 @@ import { statusForState } from './sdi';
 export interface UploadedFile {
   name: string;
   data: Buffer;
+  /** Percorso dentro lo zip, se viene da uno zip. */
+  path?: string;
 }
 
 const MAX_FILES = 5000;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
-/** File da importare, con gli zip espansi (anche annidati di un livello). */
-export function expandFiles(files: UploadedFile[]): UploadedFile[] {
+/** File da importare, con gli zip espansi (anche annidati di un livello). Tiene solo le estensioni di `accept`. */
+export function expandFiles(files: UploadedFile[], accept: RegExp = /\.(xml|p7m)$/i): UploadedFile[] {
   const out: UploadedFile[] = [];
   let total = 0;
   const push = (f: UploadedFile) => {
@@ -59,11 +66,11 @@ export function expandFiles(files: UploadedFile[]): UploadedFile[] {
       }
       for (const [name, bytes] of Object.entries(entries)) {
         if (name.endsWith('/') || /(^|\/)(__MACOSX|\.)/.test(name)) continue;
-        walk({ name: name.split('/').pop() ?? name, data: Buffer.from(bytes) }, depth + 1);
+        walk({ name: name.split('/').pop() ?? name, data: Buffer.from(bytes), path: name }, depth + 1);
       }
       return;
     }
-    if (/\.(xml|p7m)$/i.test(f.name)) push(f);
+    if (accept.test(f.name)) push(f);
   };
   for (const f of files) walk(f, 0);
   return out;
@@ -120,11 +127,15 @@ export interface ImportItem {
   date?: string;
   year?: number;
   seq?: number | null;
+  /** Serie di numerazione ("{n}-{yyyy}-FE"). */
+  series?: string | null;
   total_cents?: number;
   counterpart?: string | null;
   counterpart_vat?: string | null;
   customer_id?: string | null;
   customer_name?: string | null;
+  /** Cessionario non tra i clienti: si crea all'applicazione se richiesto. */
+  new_customer?: CustomerDraft | null;
   payment_ids?: string[];
   sdi_state?: SdiState | null;
 }
@@ -133,8 +144,8 @@ export interface ImportPreview {
   items: ImportItem[];
   counts: Record<ImportAction, number>;
   receipts: number;
-  /** Prossimo numero per anno dopo l'import. */
-  next_numbers: Array<{ year: number; next_seq: number }>;
+  /** Prossimo numero per anno e serie dopo l'import. */
+  next_numbers: Array<{ year: number; series: string; next_seq: number }>;
   /** Formato dei numeri letto dall'archivio (es. "{n}/{yyyy}"), se diverso da quello impostato. */
   suggested_template: string | null;
   current_template: string;
@@ -168,19 +179,6 @@ async function ownIds(): Promise<{ vat: string; cf: string }> {
 const isUs = (p: ParsedParty, own: { vat: string; cf: string }) =>
   (!!own.vat && normVat(p.vat) === own.vat) || (!!own.cf && (p.fiscal_code ?? '').toUpperCase() === own.cf);
 
-async function matchCustomer(tx: Tx, p: ParsedParty): Promise<{ id: string; name: string } | null> {
-  const vat = normVat(p.vat);
-  const cf = (p.fiscal_code ?? '').toUpperCase().trim();
-  if (!vat && !cf) return null;
-  const [c] = await tx`
-    SELECT id, COALESCE(NULLIF(company_name, ''), contact_name, email) AS name FROM customers
-    WHERE (${vat} <> '' AND upper(regexp_replace(COALESCE(vat_number, ''), '^IT|[^0-9A-Za-z]', '', 'gi')) = ${vat})
-       OR (${cf} <> '' AND upper(trim(COALESCE(fiscal_code, ''))) = ${cf})
-    ORDER BY created_at LIMIT 1
-  `;
-  return c ? { id: String(c.id), name: String(c.name ?? '') } : null;
-}
-
 /** Incassi del cliente che la fattura importata documenta (stesso importo, date vicine, non già collegati). */
 async function matchPayments(tx: Tx, customerId: string, totalCents: number, date: string, taken: Set<string>): Promise<string[]> {
   const rows = await tx`
@@ -202,6 +200,7 @@ async function prepare(tx: Tx, files: UploadedFile[]): Promise<{ prepared: Prepa
   const prepared: Prepared[] = [];
   const receipts: Receipt[] = [];
   const seenKeys = new Set<string>();
+  const seenSeqs = new Map<string, string>();
   const takenPayments = new Set<string>();
   for (const file of expanded) {
     let xml: string;
@@ -261,6 +260,7 @@ async function prepare(tx: Tx, files: UploadedFile[]): Promise<{ prepared: Prepa
     }
     const year = Number(doc.date.slice(0, 4));
     const seq = seqFromNumber(doc.number, year);
+    const series = seriesFromNumber(doc.number, year);
     const key = `${year}|${doc.number}`;
     if (seenKeys.has(key)) {
       prepared.push({ file, item: { ...base, year, seq, action: 'duplicate', reason: 'Stesso numero già presente nel caricamento' } });
@@ -274,23 +274,35 @@ async function prepare(tx: Tx, files: UploadedFile[]): Promise<{ prepared: Prepa
       prepared.push({ file, item: { ...base, year, seq, action: 'duplicate', reason: 'Già nel gestionale' } });
       continue;
     }
-    if (!seq) {
-      prepared.push({ file, item: { ...base, year, seq, action: 'conflict', reason: 'Progressivo non leggibile dal numero' } });
+    if (!seq || !series) {
+      prepared.push({ file, item: { ...base, year, seq, series, action: 'conflict', reason: 'Progressivo non leggibile dal numero' } });
       continue;
     }
-    const [clash] = await tx`SELECT number FROM e_invoices WHERE year = ${year} AND seq = ${seq} LIMIT 1`;
+    const seqKey = `${year}|${series}|${seq}`;
+    const batchClash = seenSeqs.get(seqKey);
+    if (batchClash) {
+      prepared.push({ file, item: { ...base, year, seq, series, action: 'conflict', reason: `Progressivo ${seq} della serie ${series} (${year}) già usato dalla fattura ${batchClash} di questo caricamento` } });
+      continue;
+    }
+    const [clash] = await tx`SELECT number FROM e_invoices WHERE year = ${year} AND series = ${series} AND seq = ${seq} LIMIT 1`;
     if (clash) {
-      prepared.push({ file, item: { ...base, year, seq, action: 'conflict', reason: `Progressivo ${seq}/${year} già usato dalla fattura ${clash.number}` } });
+      prepared.push({ file, item: { ...base, year, seq, series, action: 'conflict', reason: `Progressivo ${seq} della serie ${series} (${year}) già usato dalla fattura ${clash.number}` } });
       continue;
     }
-    const customer = await matchCustomer(tx, parsed.customer);
+    seenSeqs.set(seqKey, doc.number);
+    const customer = await findCustomer(tx, { vat: parsed.customer.vat, fiscal_code: parsed.customer.fiscal_code });
+    const newCustomer = customer ? null : draftFromParty(parsed.customer);
     const paymentIds = customer && doc.document_type === 'TD01'
       ? await matchPayments(tx, customer.id, documentTotalCents(doc), doc.date, takenPayments)
       : [];
     paymentIds.forEach((id) => takenPayments.add(id));
     prepared.push({
       file, xml, parsed, doc,
-      item: { ...base, year, seq, action: 'import', customer_id: customer?.id ?? null, customer_name: customer?.name ?? null, payment_ids: paymentIds },
+      item: {
+        ...base, year, seq, series, action: 'import',
+        customer_id: customer?.id ?? null, customer_name: customer?.name ?? newCustomer?.name ?? null,
+        new_customer: newCustomer, payment_ids: paymentIds,
+      },
     });
   }
   // Esiti dalle ricevute: per nome file (senza .p7m).
@@ -309,13 +321,15 @@ async function prepare(tx: Tx, files: UploadedFile[]): Promise<{ prepared: Prepa
   return { prepared, receipts };
 }
 
-function summarize(prepared: Prepared[], receipts: Receipt[], currentTemplate: string, maxByYear: Map<number, number>): ImportPreview {
+function summarize(prepared: Prepared[], receipts: Receipt[], currentTemplate: string, maxBySeries: Map<string, number>): ImportPreview {
   const counts = { import: 0, duplicate: 0, conflict: 0, received: 0, received_duplicate: 0, skip: 0 } as Record<ImportAction, number>;
   for (const p of prepared) counts[p.item.action]++;
   const imported = prepared.filter((p) => p.item.action === 'import');
+  const touched = new Set<string>();
   for (const p of imported) {
-    const y = p.item.year!;
-    maxByYear.set(y, Math.max(maxByYear.get(y) ?? 0, p.item.seq ?? 0));
+    const k = `${p.item.year}|${p.item.series}`;
+    touched.add(k);
+    maxBySeries.set(k, Math.max(maxBySeries.get(k) ?? 0, p.item.seq ?? 0));
   }
   const latest = [...imported].sort((a, b) => (a.item.date! < b.item.date! ? 1 : -1))[0];
   const suggested = latest ? templateFromNumber(latest.item.number!, latest.item.year!) : null;
@@ -323,15 +337,18 @@ function summarize(prepared: Prepared[], receipts: Receipt[], currentTemplate: s
     items: prepared.map((p) => p.item),
     counts,
     receipts: receipts.length,
-    next_numbers: [...maxByYear.entries()].sort(([a], [b]) => a - b).map(([year, max]) => ({ year, next_seq: max + 1 })),
+    next_numbers: [...maxBySeries.entries()]
+      .filter(([k]) => touched.has(k))
+      .map(([k, max]) => { const [y, ...rest] = k.split('|'); return { year: Number(y), series: rest.join('|'), next_seq: max + 1 }; })
+      .sort((a, b) => a.year - b.year || a.series.localeCompare(b.series)),
     suggested_template: suggested && suggested !== currentTemplate ? suggested : null,
     current_template: currentTemplate,
   };
 }
 
-async function sequenceMax(tx: Tx): Promise<Map<number, number>> {
-  const rows = await tx`SELECT year, last_number FROM document_sequences WHERE kind = 'invoice'`;
-  return new Map(rows.map((r: Record<string, unknown>) => [Number(r.year), Number(r.last_number)]));
+async function sequenceMax(tx: Tx): Promise<Map<string, number>> {
+  const rows = await tx`SELECT year, series, last_number FROM document_sequences WHERE kind = 'invoice'`;
+  return new Map(rows.map((r: Record<string, unknown>) => [`${r.year}|${r.series}`, Number(r.last_number)]));
 }
 
 export async function previewImport(files: UploadedFile[]): Promise<ImportPreview> {
@@ -367,13 +384,15 @@ const partySnapshot = (p: ParsedParty) => ({
 export interface ImportResult extends ImportPreview {
   imported: number;
   received_imported: number;
+  customers_created: number;
   template_applied: string | null;
 }
 
-export async function applyImport(files: UploadedFile[], opts: { applyTemplate?: boolean; createdBy?: string | null } = {}): Promise<ImportResult> {
+export async function applyImport(files: UploadedFile[], opts: { applyTemplate?: boolean; createCustomers?: boolean; createdBy?: string | null } = {}): Promise<ImportResult> {
   const currentTemplate = await numberTemplate();
   let preview: ImportPreview | null = null;
   let imported = 0;
+  let customersCreated = 0;
   const receivedToStore: Prepared[] = [];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   await sql.begin(async (tx: any) => {
@@ -382,6 +401,7 @@ export async function applyImport(files: UploadedFile[], opts: { applyTemplate?:
     const { prepared, receipts } = await prepare(tx, files);
     const receiptByFile = new Map(receipts.map((r) => [r.file_name.replace(/\.p7m$/i, '').toLowerCase(), r]));
     const importedByNumber = new Map<string, string>();
+    const createdCustomers = new Map<string, string>();
     // TD01 prima delle note di credito, così la nota trova la fattura che storna.
     const ordered = prepared
       .filter((p) => p.item.action === 'import')
@@ -410,11 +430,22 @@ export async function applyImport(files: UploadedFile[], opts: { applyTemplate?:
       }
       const receipt = receiptByFile.get(p.file.name.replace(/\.p7m$/i, '').toLowerCase()) ?? null;
       const sdiState = receipt ? RECEIPT_STATE[receipt.kind] : null;
+      if (!p.item.customer_id && p.item.new_customer && opts.createCustomers) {
+        const key = draftKey(p.item.new_customer);
+        let id = createdCustomers.get(key);
+        if (!id) {
+          id = (await createCustomer(tx, p.item.new_customer, `Creato dall'import della fattura ${doc.number}`)).id;
+          createdCustomers.set(key, id);
+          customersCreated++;
+        }
+        p.item.customer_id = id;
+      }
       const [row] = await tx`
         INSERT INTO e_invoices ${tx({
           document_type: doc.document_type,
           status: 'imported',
           year: p.item.year,
+          series: p.item.series,
           seq: p.item.seq,
           number: doc.number,
           issue_date: doc.date,
@@ -453,7 +484,7 @@ export async function applyImport(files: UploadedFile[], opts: { applyTemplate?:
           VALUES (${row.id}, ${paymentId}, ${total}) ON CONFLICT DO NOTHING
         `;
       }
-      await bumpInvoiceSeq(tx, p.item.year!, p.item.seq!);
+      await bumpInvoiceSeq(tx, p.item.year!, p.item.seq!, p.item.series!);
       // I nomi file importati occupano progressivi SDI: la sequenza dei file li supera.
       const fileProg = /^IT[0-9A-Z]+_([0-9A-Z]{1,5})\.xml/i.exec(p.file.name)?.[1];
       if (fileProg) {
@@ -492,6 +523,7 @@ export async function applyImport(files: UploadedFile[], opts: { applyTemplate?:
     ...(preview as unknown as ImportPreview),
     imported,
     received_imported: receivedImported,
+    customers_created: customersCreated,
     template_applied: template && template !== currentTemplate ? template : null,
   };
 }

@@ -48,6 +48,7 @@ import {
   Workflow,
   type LucideIcon,
 } from 'lucide-react';
+import { ChiliPepper } from '@/components/icons/chili-pepper';
 
 /**
  * Navigazione dell'admin (§4 del piano): una sola fonte per la sidebar e per
@@ -132,6 +133,7 @@ export const NAVIGATION: readonly NavEntry[] = [
       { labelKey: 'nav.einvoices', icon: ReceiptText, path: '/fatture', keywords: 'fatture elettroniche sdi' },
       { labelKey: 'nav.billing', icon: Receipt, path: '/fatturazione', keywords: 'rate link proforma abbonamenti' },
       { labelKey: 'nav.expenses', icon: Wallet, path: '/spese' },
+      { labelKey: 'nav.peperoni', icon: ChiliPepper, path: '/peperoni', keywords: 'accordi gratuiti permuta favori fatturati da terzi percentuale pepperoni' },
       { labelKey: 'nav.taxes', icon: Calculator, path: '/tasse', keywords: 'f24 inps forfettario' },
       { labelKey: 'nav.domains', icon: Globe, path: '/domini', keywords: 'rinnovi hosting' },
       { labelKey: 'nav.servicesCatalog', icon: Package, path: '/servizi', keywords: 'prodotti prezzi' },

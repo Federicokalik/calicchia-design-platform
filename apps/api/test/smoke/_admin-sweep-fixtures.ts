@@ -312,6 +312,11 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     xml_filename: xmlName, xml_path: `einvoices/${xmlName}`, causale: p('fattura elettronica'),
   })).id;
 
+  // Peperoni (192): un accordo gratuito del cliente.
+  ids.specialAgreement = (await insert('special_agreements', {
+    title: p('accordo'), kind: 'free', customer_id: customer.id, value_cents: 10_000, counterpart: p('in cambio'),
+  })).id;
+
   // Registro dei soldi (fase 3): un incasso, un credito e il loro abbinamento.
   ids.payment = (await insert('payments', {
     customer_id: customer.id, project_id: project.id, amount_cents: 5000, received_on: '2026-11-20',
@@ -641,6 +646,7 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM payment_schedules WHERE title LIKE ${like} OR project_id = ANY(${projectIds}::uuid[]) RETURNING id`);
     // Fatture elettroniche (180): le emesse non si cancellano (trigger), qui sì.
     await tx`ALTER TABLE e_invoices DISABLE TRIGGER e_invoices_immutable`;
+    del(await tx`DELETE FROM special_agreements WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);
     await tx`UPDATE proformas SET converted_einvoice_id = NULL WHERE customer_id = ANY(${customerIds}::uuid[])`;
     del(await tx`DELETE FROM e_invoices WHERE customer_id = ANY(${customerIds}::uuid[]) AND document_type = 'TD04' RETURNING id`);
     del(await tx`DELETE FROM e_invoices WHERE customer_id = ANY(${customerIds}::uuid[]) RETURNING id`);

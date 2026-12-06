@@ -33,6 +33,8 @@ import {
   syncSent,
 } from '../lib/einvoice/sdi';
 import { applyImport, previewImport, type UploadedFile } from '../lib/einvoice/import-desksite';
+import { numberTemplate, seriesOf } from '../lib/einvoice/numbering';
+import { applyPaperImport, previewPaperImport, type PaperRow } from '../lib/einvoice/import-paper';
 import { getProvider, ProviderError } from '../lib/einvoice/providers';
 import { SDI_STATES } from '../lib/einvoice/providers/types';
 import { LedgerError } from '../lib/money/ledger';
@@ -160,7 +162,7 @@ einvoices.get('/summary', async (c) => {
       count(*) FILTER (WHERE document_type = 'TD04') AS credit_notes
     FROM e_invoices WHERE year = ${year} AND status <> 'draft'
   `;
-  const [seq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${year}`;
+  const [seq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = ${seriesOf(await numberTemplate())} AND year = ${year}`;
   const [uninvoiced] = await sql`
     SELECT count(*) AS n, COALESCE(sum(rest), 0) AS cents FROM (
       SELECT p.amount_cents - p.refunded_cents - COALESCE((
@@ -294,8 +296,63 @@ einvoices.post('/import/apply', async (c) => {
   const files = await uploadedFiles(c);
   if (files instanceof Response) return files;
   const applyTemplate = c.req.query('apply_template') === 'true';
+  const createCustomers = c.req.query('create_customers') === 'true';
   try {
-    return c.json(await applyImport(files, { applyTemplate, createdBy: currentUserId(c) }));
+    return c.json(await applyImport(files, { applyTemplate, createCustomers, createdBy: currentUserId(c) }));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// ─── Import fatture cartacee (PDF) ───────────────────────────────
+
+const paperRowSchema = z.object({
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  number: z.string().trim().min(1).max(40),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  total_cents: z.number().int().positive().max(100_000_000),
+  stamp_duty_cents: z.number().int().min(0).max(10_000).optional(),
+  description: z.string().trim().max(500).nullable().optional(),
+  customer_id: UUID.nullable().optional(),
+  new_customer: z.object({
+    name: z.string().trim().min(1).max(200),
+    kind: z.enum(['company', 'individual']).optional(),
+    vat_number: z.string().trim().max(30).nullable().optional(),
+    fiscal_code: z.string().trim().max(16).nullable().optional(),
+  }).strict().nullable().optional(),
+}).strict();
+
+einvoices.post('/import/paper/preview', async (c) => {
+  const files = await uploadedFiles(c);
+  if (files instanceof Response) return files;
+  try {
+    return c.json(await previewPaperImport(files));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+// multipart: files (PDF o zip) + rows (JSON con le righe confermate).
+einvoices.post('/import/paper/apply', async (c) => {
+  if (!(c.req.header('content-type') ?? '').includes('multipart/form-data')) {
+    return c.json({ error: 'Carica i file come multipart/form-data (campi "files" e "rows")' }, 400);
+  }
+  const form = await c.req.parseBody({ all: true });
+  const rawRows = Array.isArray(form.rows) ? form.rows[0] : form.rows;
+  let rows: PaperRow[];
+  try {
+    const parsed = z.array(paperRowSchema).min(1).max(1000).safeParse(JSON.parse(typeof rawRows === 'string' ? rawRows : ''));
+    if (!parsed.success) return c.json({ error: 'Righe non valide', details: parsed.error.flatten() }, 400);
+    rows = parsed.data as PaperRow[];
+  } catch {
+    return c.json({ error: 'Campo "rows" mancante o non JSON' }, 400);
+  }
+  const raw = form.files ?? form['files[]'];
+  const list = (Array.isArray(raw) ? raw : raw ? [raw] : []).filter((f): f is File => typeof f === 'object' && f !== null && 'arrayBuffer' in f);
+  if (!list.length) return c.json({ error: 'Nessun file caricato' }, 400);
+  const files = await Promise.all(list.map(async (f) => ({ name: f.name || 'fattura.pdf', data: Buffer.from(await f.arrayBuffer()) })));
+  try {
+    return c.json(await applyPaperImport(files, rows, { createdBy: currentUserId(c) }));
   } catch (err) {
     return fail(c, err);
   }

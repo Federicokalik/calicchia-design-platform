@@ -29,7 +29,7 @@ import { romeDate, type Tx } from '../money/ledger';
 import { buildCedenteConfig, buildCessionarioCustomer } from './parties';
 import { documentSupplier } from '@calicchia/shared';
 import { CompanyProfileError, loadCompanyProfile, type CompanyProfile } from '../company-profile';
-import { allocateInvoiceSeq, formatInvoiceNumber, numberTemplate } from './numbering';
+import { allocateInvoiceSeq, formatInvoiceNumber, numberTemplate, seriesOf } from './numbering';
 
 const log = logger.child({ scope: 'einvoice' });
 
@@ -57,6 +57,10 @@ export interface EInvoiceRow {
   status: EInvoiceStatus;
   year: number | null;
   seq: number | null;
+  /** Serie di numerazione (migrazione 191). */
+  series?: string | null;
+  /** xml: elettronica; paper: cartacea importata dal PDF. */
+  format?: 'xml' | 'paper';
   number: string | null;
   issue_date: string | null;
   customer_id: string | null;
@@ -621,14 +625,15 @@ export async function issueInvoice(id: string, opts: { issueDate?: string } = {}
     if (issueDate > today) throw new EInvoiceError('La data della fattura non può essere futura', 422);
     const year = Number(issueDate.slice(0, 4));
     // Data non anteriore all'ultima fattura emessa dell'anno: numeri e date crescono insieme.
+    const series = seriesOf(template);
     const [last] = await tx`
       SELECT number, issue_date FROM e_invoices
-      WHERE year = ${year} AND status <> 'draft' AND issue_date > ${issueDate}::date
+      WHERE year = ${year} AND series = ${series} AND format = 'xml' AND status <> 'draft' AND issue_date > ${issueDate}::date
       ORDER BY seq DESC LIMIT 1
     `;
     if (last) throw new EInvoiceError(`Data anteriore alla fattura ${last.number} del ${romeDate(last.issue_date as Date)}: usa una data uguale o successiva`, 422);
     const parties = await partiesFor(tx, current.customer_id);
-    const seq = await allocateInvoiceSeq(tx, year);
+    const seq = await allocateInvoiceSeq(tx, year, series);
     const number = formatInvoiceNumber(template, seq, year);
     const settings = await loadSetting('billing.einvoice') as { payment_due_days?: number };
     const dueDays = Number(settings.payment_due_days ?? 0);
@@ -636,7 +641,7 @@ export async function issueInvoice(id: string, opts: { issueDate?: string } = {}
     due.setUTCDate(due.getUTCDate() + dueDays);
     await tx`
       UPDATE e_invoices SET
-        status = 'issued', year = ${year}, seq = ${seq}, number = ${number}, issue_date = ${issueDate},
+        status = 'issued', year = ${year}, series = ${series}, seq = ${seq}, number = ${number}, issue_date = ${issueDate},
         customer_snapshot = ${jsonb(parties.customerSnapshot)}, supplier_snapshot = ${jsonb(parties.supplierSnapshot)},
         payment_details = ${jsonb({ due_date: due.toISOString().slice(0, 10) })},
         issued_at = now(), updated_at = now()
@@ -665,6 +670,8 @@ export async function generatePdf(id: string): Promise<EInvoiceRow> {
   const row = await getInvoice(id);
   if (!row) throw new EInvoiceError('Fattura non trovata', 404);
   if (!row.number || !row.issue_date || !row.customer_snapshot) throw new EInvoiceError('Fattura non emessa: nessun PDF', 409);
+  // Della cartacea vale solo il PDF originale importato: non se ne genera un altro.
+  if (row.format === 'paper') throw new EInvoiceError('PDF originale della fattura cartacea non disponibile', 404);
   const customer = row.customer_snapshot as Record<string, unknown>;
   const supplier = (row.supplier_snapshot as { pdf?: Record<string, unknown> } | null)?.pdf ?? {};
   const settings = await loadProformaSettings();
@@ -730,6 +737,7 @@ export async function createCreditNote(invoiceId: string, opts: { lines?: LineIn
   const original = await getInvoice(invoiceId);
   if (!original) throw new EInvoiceError('Fattura non trovata', 404);
   if (original.document_type !== 'TD01') throw new EInvoiceError('Si storna solo una fattura', 422);
+  if (original.format === 'paper') throw new EInvoiceError('Fattura cartacea: lo storno non passa dal gestionale', 422);
   if (original.status === 'draft') throw new EInvoiceError('Una bozza non si storna: modificala o eliminala', 409);
   if (!original.customer_id) throw new EInvoiceError('Fattura senza cliente', 422);
   const lines = opts.lines?.length
