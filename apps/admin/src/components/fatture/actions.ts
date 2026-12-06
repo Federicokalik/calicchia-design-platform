@@ -59,7 +59,8 @@ export function invoiceActions(inv: EInvoice, provider: ProviderInfo | undefined
       return out;
     }
     case 'imported':
-      return td01 ? [{ key: 'credit-note', label: 'Nota di credito', tone: 'default' }] : [];
+      // Cartacea: solo consultazione, lo storno non passa dal gestionale.
+      return td01 && inv.format !== 'paper' ? [{ key: 'credit-note', label: 'Nota di credito', tone: 'default' }] : [];
     default:
       return [];
   }

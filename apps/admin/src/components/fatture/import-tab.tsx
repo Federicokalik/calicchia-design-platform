@@ -25,6 +25,7 @@ import {
   type ImportResult,
 } from '@/lib/einvoices';
 import { Notice } from './fatture-ui';
+import { PaperImport } from './paper-import';
 
 const ACCEPT = '.xml,.p7m,.zip,application/xml,text/xml,application/zip';
 const ACCEPTED = /\.(xml|p7m|zip)$/i;
@@ -55,6 +56,7 @@ const columns: ResponsiveTableColumn<ImportItem>[] = [
         <p className="truncate">
           {it.number ? <span className="font-medium tabular-nums">{it.number}</span> : <span className="text-muted-foreground">Senza numero</span>}
           {it.document_type && <span className="text-xs text-muted-foreground"> · {docType(it.document_type)}</span>}
+          {it.series && it.series !== '{n}' && <span className="text-xs text-muted-foreground"> · serie <code>{it.series}</code></span>}
         </p>
         <p className="truncate text-xs text-muted-foreground" title={it.file}>{it.file}</p>
       </div>
@@ -67,7 +69,10 @@ const columns: ResponsiveTableColumn<ImportItem>[] = [
     cell: (it) => (
       <div className="min-w-0 lg:max-w-[26ch]">
         <p className="truncate">{it.customer_name || it.counterpart || '—'}</p>
-        {it.action === 'import' && !it.customer_id && it.counterpart && (
+        {it.action === 'import' && !it.customer_id && it.new_customer && (
+          <p className="truncate text-[11px] text-status-info-foreground">nuovo cliente{it.new_customer.vat_number ? ` · P.IVA ${it.new_customer.vat_number}` : ''}</p>
+        )}
+        {it.action === 'import' && !it.customer_id && !it.new_customer && it.counterpart && (
           <p className="truncate text-[11px] text-status-warning-foreground">cliente non trovato in anagrafica</p>
         )}
       </div>
@@ -96,12 +101,37 @@ const columns: ResponsiveTableColumn<ImportItem>[] = [
   },
 ];
 
+/** Import dello storico: fatture elettroniche (XML) o cartacee (PDF). */
+export function ImportTab() {
+  const [mode, setMode] = useState<'xml' | 'paper'>('xml');
+  return (
+    <div className="space-y-4">
+      <div role="radiogroup" aria-label="Tipo di fatture" className="inline-flex rounded-sm border bg-card p-0.5">
+        {([['xml', 'Elettroniche (XML)'], ['paper', 'Cartacee (PDF)']] as const).map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={mode === value}
+            onClick={() => setMode(value)}
+            className={cn('rounded-[2px] px-3 py-1.5 text-sm', mode === value ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {mode === 'xml' ? <XmlImport /> : <PaperImport />}
+    </div>
+  );
+}
+
 /**
  * Import dello storico (Desksite o altro gestionale): XML, .p7m o zip con
  * fatture e ricevute SDI. Prima l'anteprima per azione, poi l'import, con la
- * scelta di continuare il formato dei numeri dell'archivio.
+ * scelta di continuare il formato dei numeri dell'archivio e di creare i
+ * clienti che mancano.
  */
-export function ImportTab() {
+function XmlImport() {
   const confirm = useConfirm();
   const inputRef = useRef<HTMLInputElement>(null);
   const [files, setFiles] = useState<File[]>([]);
@@ -109,6 +139,7 @@ export function ImportTab() {
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [result, setResult] = useState<ImportResult | null>(null);
   const [applyTemplate, setApplyTemplate] = useState(true);
+  const [createCustomers, setCreateCustomers] = useState(true);
   const [open, setOpen] = useState<Set<ImportAction>>(new Set());
 
   const addFiles = (list: FileList | File[] | null) => {
@@ -136,12 +167,12 @@ export function ImportTab() {
   });
 
   const applyMutation = useMutation({
-    mutationFn: () => einvoiceApi.importApply(files, applyTemplate && !!preview?.suggested_template),
+    mutationFn: () => einvoiceApi.importApply(files, applyTemplate && !!preview?.suggested_template, createCustomers && newCustomers > 0),
     onSuccess: (res) => {
       setResult(res);
       setPreview(null);
       setFiles([]);
-      toast.success(`${plural(res.imported, 'documento importato', 'documenti importati')}, ${plural(res.received_imported, 'fattura passiva', 'fatture passive')}`);
+      toast.success(`${plural(res.imported, 'documento importato', 'documenti importati')}, ${plural(res.received_imported, 'fattura passiva', 'fatture passive')}${res.customers_created ? `, ${plural(res.customers_created, 'cliente creato', 'clienti creati')}` : ''}`);
     },
     onError: (err: Error) => toast.error(err.message || 'Import non riuscito'),
   });
@@ -153,14 +184,23 @@ export function ImportTab() {
   }, [preview]);
 
   const toImport = (preview?.counts.import ?? 0) + (preview?.counts.received ?? 0);
-  const template = preview ? (applyTemplate && preview.suggested_template ? preview.suggested_template : preview.current_template) : '{n}';
+  /** Clienti distinti da creare (stessa P.IVA, CF o nome = uno). */
+  const newCustomers = useMemo(() => {
+    const keys = new Set<string>();
+    for (const it of preview?.items ?? []) {
+      if (it.action !== 'import' || it.customer_id || !it.new_customer) continue;
+      const d = it.new_customer;
+      keys.add(d.vat_number ? `v:${d.vat_number}` : d.fiscal_code ? `c:${d.fiscal_code}` : `n:${d.name.toLowerCase()}`);
+    }
+    return keys.size;
+  }, [preview]);
 
   const runImport = async () => {
     if (!preview) return;
     const ok = await confirm({
       title: `Importare ${plural(preview.counts.import, 'documento emesso', 'documenti emessi')} e ${plural(preview.counts.received, 'fattura passiva', 'fatture passive')}?`,
       description:
-        'I documenti emessi entrano come "importati" (solo consultazione, con il loro esito SDI) e la numerazione riparte dopo l\'ultimo numero di ogni anno. ' +
+        'I documenti emessi entrano come "importati" (solo consultazione, con il loro esito SDI) e la numerazione di ogni serie riparte dopo l\'ultimo numero dell\'anno. ' +
         'Doppioni e conflitti vengono saltati.',
       confirmText: 'Importa',
       variant: 'default',
@@ -193,7 +233,10 @@ export function ImportTab() {
                 Formato dei numeri impostato su <code className="rounded-sm bg-muted px-1">{result.template_applied}</code>.
               </p>
             )}
-            <NextNumbers preview={result} template={result.template_applied ?? result.current_template} />
+            {result.customers_created > 0 && (
+              <p className="text-muted-foreground">{plural(result.customers_created, 'cliente creato', 'clienti creati')} dalle fatture: completa email e telefono dalla scheda.</p>
+            )}
+            <NextNumbers preview={result} />
           </div>
         </SectionCard>
       )}
@@ -281,7 +324,20 @@ export function ImportTab() {
             </div>
           )}
 
-          <NextNumbers preview={preview} template={template} />
+          {newCustomers > 0 && (
+            <div className="flex items-start gap-3 rounded-sm border bg-card px-4 py-3">
+              <Switch id="imp-customers" checked={createCustomers} onCheckedChange={setCreateCustomers} className="mt-0.5" />
+              <Label htmlFor="imp-customers" className="space-y-1 font-normal">
+                <span className="block text-sm font-medium">Crea {plural(newCustomers, 'il cliente mancante', 'i clienti mancanti')}</span>
+                <span className="block text-xs text-muted-foreground">
+                  Dai dati della fattura: nome, P.IVA o codice fiscale, indirizzo, codice destinatario e PEC. Email e telefono si aggiungono dopo dalla scheda.
+                  Se lo spegni, le fatture entrano senza cliente collegato.
+                </span>
+              </Label>
+            </div>
+          )}
+
+          <NextNumbers preview={preview} />
 
           {preview.counts.conflict > 0 && (
             <Notice tone="danger" title="Alcuni numeri si scontrano con fatture già presenti">
@@ -345,16 +401,16 @@ export function ImportTab() {
   );
 }
 
-/** Prossimo numero di ogni anno dopo l'import, nel formato scelto. */
-function NextNumbers({ preview, template }: { preview: ImportPreview; template: string }) {
+/** Prossimo numero di ogni anno e serie dopo l'import (le serie coesistono: "1-2023" e "1-2023-FE"). */
+function NextNumbers({ preview }: { preview: ImportPreview }) {
   if (!preview.next_numbers.length) return null;
   return (
     <div className="space-y-1">
-      <p className="text-xs text-muted-foreground">Prossimo numero dopo l'import</p>
+      <p className="text-xs text-muted-foreground">Prossimo numero dopo l'import, per serie</p>
       <ul className="flex flex-wrap gap-x-4 gap-y-1 text-sm">
         {preview.next_numbers.map((n) => (
-          <li key={n.year} className="tabular-nums">
-            {n.year}: <span className="font-medium">{formatInvoiceNumber(template, n.next_seq, n.year)}</span>
+          <li key={`${n.year}|${n.series}`} className="tabular-nums">
+            {n.year}: <span className="font-medium">{formatInvoiceNumber(n.series, n.next_seq, n.year)}</span>
           </li>
         ))}
       </ul>

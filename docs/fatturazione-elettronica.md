@@ -23,6 +23,12 @@
 
 Senza chiave il provider è **manuale**: emetti, scarica l'XML, caricalo sul portale dell'Agenzia e segna l'esito a mano.
 
+## Serie di numerazione e fatture cartacee (migrazione 191)
+
+- **Serie**: ogni fattura ha la serie del suo numero, cioè il formato con progressivo e anno come segnaposto (`1-2023` → `{n}-{yyyy}`, `1-2023-FE` → `{n}-{yyyy}-FE`). Il numero è univoco per **anno, serie e progressivo**: serie diverse coesistono nello stesso anno, ognuna con il suo progressivo e la sua sequenza. Le fatture emesse dal gestionale usano la serie del formato impostato in Impostazioni.
+- **Import XML**: il progressivo si legge escludendo l'anno ovunque compaia (prima `1-2023-FE` dava 2023 e quindi "progressivo già usato"). Un progressivo ripetuto nella stessa serie e nello stesso caricamento è un conflitto in anteprima. Con **Crea i clienti mancanti** il cessionario che non è tra i clienti (P.IVA o codice fiscale) diventa cliente con i dati della fattura: nome, P.IVA/CF, indirizzo, codice destinatario, PEC. Email e telefono si aggiungono dopo dalla scheda.
+- **Fatture cartacee** (Fatture → Importa → Cartacee): i PDF degli anni senza obbligo di fattura elettronica. Dal nome del file (`Fattura 7-2022 Nome Cliente.pdf`) vengono numero, anno e cliente, riconosciuto per nome o creato. Data, totale e bollo si confermano a mano guardando il PDF: il testo delle scansioni non è affidabile e non viene letto. Si importa tutto insieme o niente. La fattura entra come *importata*, `format = 'paper'`, con il PDF originale allegato: niente XML, niente SDI, niente nota di credito né PDF rigenerato. I due file con lo stesso numero vengono segnalati come copia.
+
 ## Impostazioni
 
 `billing.einvoice` (Impostazioni → Fattura elettronica): formato del numero (`{n}`, `{nnn}`, `{yyyy}`, `{yy}`), modalità di pagamento di default (MP05 bonifico), giorni per la scadenza, copia di cortesia automatica. IBAN e banca dell'XML vengono dalle impostazioni dei preventivi (o dal conto predefinito).
