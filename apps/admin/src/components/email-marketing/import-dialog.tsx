@@ -17,8 +17,17 @@ import { parseCsv } from '@/lib/csv';
 
 const CANONICAL_FIELDS = [
   'email', 'phone', 'first_name', 'last_name', 'company',
-  'role', 'website', 'industry', 'city', 'country', 'ignore',
+  'role', 'website', 'industry', 'city', 'country',
+  // Prova del double opt-in raccolto altrove: data e IP della conferma.
+  'optin_confirmed_at', 'optin_confirmed_ip', 'optin_user_agent', 'ignore',
 ] as const;
+
+const FIELD_LABEL: Partial<Record<(typeof CANONICAL_FIELDS)[number], string>> = {
+  optin_confirmed_at: 'data conferma',
+  optin_confirmed_ip: 'IP conferma',
+  optin_user_agent: 'user agent conferma',
+  ignore: '— ignora —',
+};
 
 interface PreviewResult {
   total: number;
@@ -27,12 +36,14 @@ interface PreviewResult {
   duplicate_in_file: number;
   phone_only: number;
   invalid: number;
+  /** Righe con data e IP della conferma del double opt-in: le sole che riceveranno campagne. */
+  with_optin_proof: number;
   mapping: Record<string, string>;
   invalid_samples: { row: number; reason: string }[];
   sample: Record<string, unknown>[];
 }
 
-interface ListOption { id: string; name: string }
+interface ListOption { id: string; name: string; system_key: string | null }
 
 export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const queryClient = useQueryClient();
@@ -47,7 +58,6 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
   const [newListName, setNewListName] = useState('');
   const [existingListId, setExistingListId] = useState('');
   const [audienceType, setAudienceType] = useState('cold');
-  const [legalBasis, setLegalBasis] = useState('legitimate_interest_b2b');
   const [tagsInput, setTagsInput] = useState('');
   const [onDuplicate, setOnDuplicate] = useState<'merge' | 'skip'>('merge');
 
@@ -106,7 +116,6 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           list_id: listMode === 'existing' ? existingListId : undefined,
           new_list_name: listMode === 'new' ? newListName : undefined,
           audience_type: audienceType,
-          email_legal_basis: legalBasis,
           consent_source: `import:${fileName || 'csv'}`,
           tags,
           on_duplicate: onDuplicate,
@@ -129,7 +138,9 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
           <DialogTitle>Importa contatti da CSV</DialogTitle>
           <DialogDescription>
             Standard Apify e simili. Le colonne riconosciute vengono mappate
-            automaticamente; le altre sono conservate nei metadata.
+            automaticamente; le altre sono conservate nei metadata. I contatti
+            importati non ricevono campagne, salvo le righe con data e IP della
+            conferma del double opt-in.
           </DialogDescription>
         </DialogHeader>
 
@@ -161,6 +172,11 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                   <Stat label="Già presenti" value={preview.duplicate_existing + preview.duplicate_in_file} tone="muted" />
                   <Stat label="Non validi" value={preview.invalid} tone={preview.invalid ? 'warn' : 'muted'} />
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  {preview.with_optin_proof > 0
+                    ? `${preview.with_optin_proof} righe hanno la prova del double opt-in (data e IP della conferma) e riceveranno campagne; le altre entrano senza consenso.`
+                    : 'Nessuna riga ha la prova del double opt-in (data e IP della conferma): i contatti entrano nell’audience ma non ricevono campagne.'}
+                </p>
 
                 <div className="space-y-2">
                   <Label className="text-xs uppercase text-muted-foreground">Mappatura colonne</Label>
@@ -172,7 +188,7 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                           <SelectTrigger className="w-40 h-8"><SelectValue /></SelectTrigger>
                           <SelectContent>
                             {CANONICAL_FIELDS.map((f) => (
-                              <SelectItem key={f} value={f}>{f === 'ignore' ? '— ignora —' : f}</SelectItem>
+                              <SelectItem key={f} value={f}>{FIELD_LABEL[f] ?? f}</SelectItem>
                             ))}
                           </SelectContent>
                         </Select>
@@ -207,7 +223,10 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                         <Select value={existingListId} onValueChange={setExistingListId}>
                           <SelectTrigger className="flex-1"><SelectValue placeholder="Scegli lista" /></SelectTrigger>
                           <SelectContent>
-                            {(listsData?.lists ?? []).map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}
+                            {/* Nella Newsletter si entra solo con il double opt-in. */}
+                            {(listsData?.lists ?? []).filter((l) => !l.system_key).map((l) => (
+                              <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>
+                            ))}
                           </SelectContent>
                         </Select>
                       )}
@@ -220,17 +239,6 @@ export function ImportDialog({ open, onOpenChange }: { open: boolean; onOpenChan
                       <SelectContent>
                         <SelectItem value="cold">Freddo (scraped/B2B)</SelectItem>
                         <SelectItem value="warm">Caldo (ha interagito)</SelectItem>
-                      </SelectContent>
-                    </Select>
-                  </div>
-                  <div className="space-y-1.5">
-                    <Label className="text-xs">Base giuridica</Label>
-                    <Select value={legalBasis} onValueChange={setLegalBasis}>
-                      <SelectTrigger><SelectValue /></SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="legitimate_interest_b2b">Legittimo interesse B2B</SelectItem>
-                        <SelectItem value="soft_optin">Soft opt-in</SelectItem>
-                        <SelectItem value="consent">Consenso esplicito</SelectItem>
                       </SelectContent>
                     </Select>
                   </div>

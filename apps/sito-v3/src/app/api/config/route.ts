@@ -20,7 +20,6 @@ export type CaptchaFormId =
   | 'admin_login'
   | 'portal_login'
   | 'contact_form'
-  | 'newsletter_subscribe'
   | 'gdpr_request'
   | 'booking_create'
   | 'booking_reschedule'
@@ -68,7 +67,6 @@ const FORM_IDS: CaptchaFormId[] = [
   'admin_login',
   'portal_login',
   'contact_form',
-  'newsletter_subscribe',
   'gdpr_request',
   'booking_create',
   'booking_reschedule',

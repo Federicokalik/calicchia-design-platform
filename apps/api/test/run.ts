@@ -52,6 +52,9 @@ const SUITES: Record<string, string> = {
   // Fase 3: registro dei soldi (incassi, crediti, abbinamenti), KPI, tasse per
   // cassa, import dello storico.
   money: 'test/money/**/*.test.ts',
+  // Fase 8: marketing e consenso (migrazione 186, regola stretta, disiscrizione
+  // unica, sequenze dei lead, GDPR dei contatti marketing).
+  marketing: 'test/marketing/**/*.test.ts',
 };
 
 /** Opzioni di node --test che accettano il valore come argomento separato. */

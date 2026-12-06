@@ -568,8 +568,24 @@ function PreviewBlock({ b }: { b: Block }) {
 }
 
 // ── Audience preview ──────────────────────────────────
+/** Perché i contatti restano fuori (mkt_email_block_reason, stessa regola dell'Audience). */
+const EXCLUSION_REASON: Record<string, string> = {
+  no_email: 'senza email',
+  archived: 'archiviati',
+  bounced: 'email rimbalzata',
+  complained: 'segnalata come spam',
+  revoked: 'disiscritti',
+  suppressed: 'in soppressione',
+  opposed: 'opposti nelle preferenze',
+  confirmed_without_proof: 'confermati senza prova',
+  awaiting_confirmation: 'in attesa di conferma',
+  no_consent: 'senza consenso (lead, importati)',
+};
+
 function AudiencePreview({ campaignId, onSaveNeeded }: { campaignId: string; onSaveNeeded?: () => Promise<unknown> }) {
-  const [data, setData] = useState<{ total: number; eligible: number; skipped: number } | null>(null);
+  const [data, setData] = useState<{
+    total: number; eligible: number; skipped: number; by_reason?: { reason: string; n: number }[];
+  } | null>(null);
   const [loading, setLoading] = useState(false);
   async function run() {
     setLoading(true);
@@ -595,6 +611,12 @@ function AudiencePreview({ campaignId, onSaveNeeded }: { campaignId: string; onS
           <div className="rounded border p-2"><div className="text-xl font-semibold text-emerald-600">{data.eligible}</div><span className="text-[10px] text-muted-foreground">invii consentiti</span></div>
           <div className="rounded border p-2"><div className="text-xl font-semibold text-amber-600 flex items-center justify-center gap-1"><Ban className="h-4 w-4" />{data.skipped}</div><span className="text-[10px] text-muted-foreground">esclusi (consenso)</span></div>
         </div>
+      )}
+      {data?.by_reason && data.by_reason.length > 0 && (
+        <p className="text-xs text-muted-foreground">
+          Esclusi: {data.by_reason.map((r) => `${r.n} ${EXCLUSION_REASON[r.reason] ?? r.reason}`).join(' · ')}.
+          Ricevono email solo i double opt-in con prova e i clienti che hanno comprato.
+        </p>
       )}
     </div>
   );

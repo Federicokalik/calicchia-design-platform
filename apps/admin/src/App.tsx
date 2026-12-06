@@ -76,7 +76,6 @@ import WhatsAppEventsPage from '@/pages/whatsapp/events';
 import ContattiPage from '@/pages/contatti';
 import GdprRequestsPage from '@/pages/privacy/gdpr-requests';
 import CookieConsentAuditPage from '@/pages/privacy/cookie-consent';
-import NewsletterPage from '@/pages/marketing/newsletter';
 import CampagnePage from '@/pages/marketing/campagne';
 import CampagnaDetailPage from '@/pages/marketing/campagne/detail';
 import AudiencePage from '@/pages/email-marketing/audience';
@@ -279,7 +278,6 @@ export default function App() {
         <Route path="privacy/cookie-consent" element={<CookieConsentAuditPage />} />
 
         {/* Marketing (audit J-09) */}
-        <Route path="marketing/newsletter" element={<NewsletterPage />} />
         <Route path="marketing/campagne" element={<CampagnePage />} />
         <Route path="marketing/campagne/:id" element={<CampagnaDetailPage />} />
         <Route path="marketing/campaigns" element={<CampagnePage />} />

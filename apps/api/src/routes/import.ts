@@ -87,39 +87,6 @@ importRoutes.post('/customers', async (c) => {
   return c.json({ success: true, results, total: rows.length });
 });
 
-importRoutes.post('/newsletter', async (c) => {
-  const formData = await c.req.formData();
-  const file = formData.get('file') as File | null;
-
-  if (!file) return c.json({ error: 'No file provided' }, 400);
-
-  const rows = parseCSV(await file.text());
-  if (rows.length === 0) return c.json({ error: 'No data found in CSV' }, 400);
-
-  const results = { created: 0, skipped: 0, errors: [] as string[] };
-
-  for (const row of rows) {
-    try {
-      const email = row.email || row.Email;
-      const name = row.name || row.Name || null;
-
-      if (!email) { results.errors.push(`Missing email: ${JSON.stringify(row)}`); continue; }
-
-      const [existing] = await sql`SELECT id FROM newsletter_subscribers WHERE LOWER(email) = LOWER(${email})`;
-      if (existing) { results.skipped++; continue; }
-
-      // 'active' non è ammesso dal CHECK (pending/confirmed/unsubscribed):
-      // ogni riga falliva. Un import di iscritti già acquisiti vale 'confirmed'.
-      await sql`INSERT INTO newsletter_subscribers ${sql({ email, name, status: 'confirmed', confirmed_at: new Date().toISOString() })}`;
-      results.created++;
-    } catch (err) {
-      results.errors.push(`Error importing ${row.email}: ${(err as Error).message}`);
-    }
-  }
-
-  return c.json({ success: true, results, total: rows.length });
-});
-
 importRoutes.post('/collaborators', async (c) => {
   const formData = await c.req.formData();
   const file = formData.get('file') as File | null;

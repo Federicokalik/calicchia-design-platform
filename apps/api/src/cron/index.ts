@@ -413,8 +413,8 @@ const jobs: CronJob[] = [
     },
   },
   {
-    // Marketing audience projection: CRM (subscribers/leads/customers) → mkt_contacts.
-    // Daily; the newsletter-confirm escalation happens inline. Idempotent.
+    // Marketing audience projection: lead e clienti → mkt_contacts, poi ricalcolo
+    // della base del consenso (incassi e preventivi firmati). Idempotente.
     name: 'marketing-audience-sync',
     label: 'Pubblico marketing',
     schedule: dailyAt(4),

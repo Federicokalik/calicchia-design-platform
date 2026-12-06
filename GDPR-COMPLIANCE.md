@@ -56,13 +56,14 @@ Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
 
 | # | Requisito | Stato | Note |
 |---|-----------|-------|------|
-| D1 | Double opt-in | ✅ | Implementato con confirmation_token |
+| D1 | Double opt-in | ✅ | Dalla migrazione 186 (fase 8) gli iscritti sono contatti dell'audience (`mkt_contacts`, lista di sistema "Newsletter"); conferma dal link con `double_optin_token`, che cambia dopo l'uso. Form marketing sempre in double opt-in |
 | D2 | Consenso separato (non accorpato ad altri consensi) | ✅ | Form dedicato |
-| D3 | Link unsubscribe in ogni email | ✅ | sendNewsletterEmail() con footer unsubscribe |
-| D4 | Prova del consenso (timestamp, IP, versione policy) | ✅ | Timestamp + IP + user-agent al subscribe e al confirm (migration 103, 2026-05-24) |
+| D3 | Link unsubscribe in ogni email | ✅ | Campagne, automazioni, brand kit e sequenze dei lead (audit e palette) hanno il link e List-Unsubscribe one-click. Una sola disiscrizione (`lib/marketing/consent.ts`): da qualunque strada (link, newsletter, sequenze, preferenze pubbliche e del portale, admin) il contatto è revocato (`consent_revoked_at/_via`), l'email va in `mkt_suppression`, `email_marketing` si spegne nelle preferenze e le sequenze si chiudono |
+| D4 | Prova del consenso (timestamp, IP, versione policy) | ✅ | Richiesta: IP e user agent (`consent_ip`, `consent_user_agent`). Conferma: data, IP e user agent del clic (`optin_confirmed_at/_ip`, `optin_user_agent`, migrazione 186; prima la 103 per `newsletter_subscribers`) |
+| D8 | Regola stretta sull'invio | ✅ | Migrazione 186: inviabili solo il double opt-in con prova (data e IP della conferma) e i clienti che hanno comprato (incasso valido o preventivo firmato, soft opt-in art. 130 c. 4 Codice privacy). Lead, importati senza prova e confermati senza prova restano nell'audience ma non ricevono campagne; base calcolata (`consent_basis`) e motivo (`mkt_email_block_reason`) visibili nell'Audience. Nessuna richiesta di conferma inviata in automatico. Report della migrazione in `mkt_consent_migration_report` |
 | D5 | Informativa al punto di iscrizione | ✅ | Testo sotto SubscribeForm |
 | D6 | Link privacy policy sul form di iscrizione | ✅ | Link a /privacy-policy |
-| D7 | Brand kit in PDF della Palette di settore (iscrizione con regalo) | ⚠️ | 2026-10-16, migrazione 172. Scopo dichiarato: iscrizione alla newsletter (lista "Newsletter · Palette di settore"); il PDF arriva dopo il double opt-in. Checkbox non preselezionata, testo versionato (`KIT_CONSENT_VERSION` in `packages/shared/src/palette/kit.ts`, salvato su ogni richiesta con IP/UA di richiesta e conferma). Conferma in POST dalla pagina dell'API (i link in GET non confermano). List-Unsubscribe one-click sull'email del kit; PDF non conservato. Pulizia: non confermati dopo 7 giorni, palette dei disiscritti dopo 30. Export GDPR `palette_brand_kits`, cancellazione in cascata con mkt_contacts. **Da validare con un legale**: regalo legato all'iscrizione (art. 7(4) GDPR) e testo del consenso. |
+| D7 | Brand kit in PDF della Palette di settore (iscrizione con regalo) | ⚠️ | 2026-10-16, migrazione 172. Scopo dichiarato: iscrizione alla newsletter (lista di sistema "Newsletter", dalla 186; prima "Newsletter · Palette di settore"); il PDF arriva dopo il double opt-in. Checkbox non preselezionata, testo versionato (`KIT_CONSENT_VERSION` in `packages/shared/src/palette/kit.ts`, salvato su ogni richiesta con IP/UA di richiesta e conferma). Conferma in POST dalla pagina dell'API (i link in GET non confermano). List-Unsubscribe one-click sull'email del kit; PDF non conservato. Pulizia: non confermati dopo 7 giorni, palette dei disiscritti dopo 30. Export GDPR `palette_brand_kits`, cancellazione in cascata con mkt_contacts. **Da validare con un legale**: regalo legato all'iscrizione (art. 7(4) GDPR) e testo del consenso. |
 
 ## E. ANALYTICS & TRACCIAMENTO
 
@@ -97,7 +98,7 @@ Legenda: ✅ Conforme | ⚠️ Parziale | ❌ Mancante | 🔧 In corso
 | G2 | Risposta entro 30 giorni | ✅ | Email notifica admin con reminder |
 | G3 | Diritto di accesso (export dati personali) | ✅ | Endpoint /gdpr-requests/export/:email |
 | G4 | Diritto di rettifica | ✅ | Via form o email + gestione admin |
-| G5 | Diritto di cancellazione (oblio) | ✅ | Endpoint /gdpr-requests/erase/:email — elimina contacts/newsletter/preferenze/WhatsApp/portal_login_events e **anonimizza** customers/leads (fatture e pagamenti collegati restano per obbligo fiscale 10 anni) |
+| G5 | Diritto di cancellazione (oblio) | ✅ | Endpoint /gdpr-requests/erase/:email — elimina contacts/audience marketing (iscritti alla newsletter compresi, anche per persona e telefono)/report del consenso/preferenze/WhatsApp/portal_login_events e **anonimizza** customers/leads (fatture e pagamenti collegati restano per obbligo fiscale 10 anni) |
 | G6 | Diritto alla portabilità (CSV/JSON) | ✅ | Export in JSON + export admin CSV |
 | G7 | Diritto di opposizione | ✅ | Via form privacy-request |
 | G8 | Diritto di limitazione del trattamento | ✅ | Via form privacy-request |
@@ -181,7 +182,7 @@ Tre categorie con basi giuridiche distinte, gestite via tabella `communication_p
 | A. Cookie & Consenso | 10 | 0 | 0 | 10 |
 | B. Privacy Policy | 14 | 0 | 0 | 14 |
 | C. Form di Contatto | 6 | 0 | 0 | 6 |
-| D. Newsletter | 6 | 0 | 0 | 6 |
+| D. Newsletter | 7 | 1 | 0 | 8 |
 | E. Analytics | 5 | 0 | 0 | 5 |
 | F. Admin & Sicurezza | 9 | 1 | 0 | 10 |
 | G. Diritti Interessato | 8 | 0 | 0 | 8 |
@@ -190,9 +191,9 @@ Tre categorie con basi giuridiche distinte, gestite via tabella `communication_p
 | J. Documentazione | 7 | 0 | 0 | 7 |
 | K. Portale Pubblico | 5 | 0 | 0 | 5 |
 | L. WhatsApp (GOWA) | 16 | 0 | 0 | 16 |
-| **TOTALE** | **95** | **6** | **0** | **101** |
+| **TOTALE** | **96** | **7** | **0** | **103** |
 
-**Conformità: ~94% (95/101 pienamente conformi)**
+**Conformità: ~93% (96/103 pienamente conformi)**
 **Nessun requisito mancante (❌ = 0)**
 
 ### Elementi ⚠️ rimanenti (azioni manuali richieste):

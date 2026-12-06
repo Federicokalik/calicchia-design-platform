@@ -1,53 +1,52 @@
 /**
- * Send-eligibility — the GDPR hard-filter applied at enqueue time.
+ * Idoneità all'invio marketing — regola stretta sul consenso (migrazione 186).
  *
- * Email: a contact is sendable only if it is active, reachable, NOT opted-out /
- * suppressed, and the consent basis permits marketing:
- *   - explicit consent requires double-opt-in confirmation (email_consent='confirmed'), OR
- *   - legitimate_interest_b2b (cold B2B), OR
- *   - soft_optin (existing relationship: leads/customers).
- * A 'consent'-basis contact that hasn't confirmed is NOT sent (protects against
- * emailing unconfirmed sign-ups).
+ * Email: un contatto riceve campagne e automazioni solo se
+ *   - ha una base giuridica: double opt-in con prova (data e IP della
+ *     conferma) oppure cliente che ha comprato (almeno un incasso valido o un
+ *     preventivo firmato: soft opt-in, art. 130 c. 4 Codice privacy);
+ *   - è attivo, ha l'email, non ha revocato (disiscrizione da qualunque
+ *     strada), non è in mkt_suppression, non si è opposto nelle preferenze.
+ * Lead, contatti importati e confermati senza prova restano nell'audience ma
+ * non ricevono nulla finché non confermano con il double opt-in.
  *
- * WhatsApp: reachable by phone AND explicit marketing opt-in (wa_consent). The
- * authoritative per-send re-check still happens via canSendWhatsApp() at drain.
+ * La regola vive in Postgres (mkt_email_block_reason in 186): la stessa
+ * funzione dà l'esito qui, nelle anteprime e il motivo nell'Audience.
+ *
+ * WhatsApp: telefono e opt-in esplicito (wa_consent); la verifica per singolo
+ * invio resta canSendWhatsApp() al momento dello scarico.
  */
 import { sql } from '../../db';
 
-// postgres-js composed fragments don't carry a clean public TS type; `any` keeps
-// embedding (`${emailEligibility()}`) friction-free, matching the codebase style.
-/** Fragment usable as `... WHERE mc.status='active' ${emailEligibility()}` (alias mc). */
+// I frammenti composti di postgres-js non hanno un tipo pubblico pulito: `any`
+// li lascia inserire (`${emailEligibility()}`) come nel resto del codice.
+/** Frammento per `... WHERE mc.status='active' ${emailEligibility()}` (alias mc). */
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export function emailEligibility(): any {
-  return sql`
-    AND mc.email IS NOT NULL
-    AND mc.email_consent NOT IN ('unsubscribed','bounced','complained')
-    AND (mc.email_consent = 'confirmed'
-         OR mc.email_legal_basis IN ('legitimate_interest_b2b','soft_optin'))
-    AND NOT EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = mc.email_norm)
-    -- Opposizione espressa nelle preferenze (portale/admin): "email marketing"
-    -- disattivato vince sul soft opt-in di clienti e lead. Le righe create in
-    -- automatico e mai modificate (updated_via NULL) non sono una scelta.
-    AND NOT EXISTS (
-      SELECT 1 FROM communication_preferences cp
-      WHERE cp.email_marketing = false AND cp.updated_via IS NOT NULL
-        AND ((mc.customer_id IS NOT NULL AND cp.customer_id = mc.customer_id)
-          OR (mc.lead_id IS NOT NULL AND cp.lead_id = mc.lead_id)
-          OR (cp.email IS NOT NULL AND lower(btrim(cp.email)) = mc.email_norm)))`;
+  return sql`AND mkt_email_block_reason(mc) IS NULL`;
 }
 
 /**
- * true se il contatto può ricevere email marketing adesso. Stessa regola delle
- * campagne (emailEligibility): le automazioni prima controllavano solo
- * unsubscribed/bounced/complained e scrivevano anche a iscritti double
- * opt-in non ancora confermati.
+ * Aggiorna la base giuridica salvata (consent_basis) di tutti i contatti:
+ * incassi e preventivi firmati la cambiano senza toccare il contatto. Gira
+ * ogni notte e prima di accodare una campagna; l'esito dell'invio non dipende
+ * da questo (mkt_email_block_reason ricalcola sempre), i filtri per base sì.
  */
+export async function refreshConsentBasis(): Promise<number> {
+  const [row] = await sql<Array<{ n: number }>>`SELECT mkt_refresh_consent_basis() AS n`;
+  return row?.n ?? 0;
+}
+
+/** Motivo per cui il contatto non riceve email marketing adesso (null = inviabile). */
+export async function emailBlockReason(contactId: string): Promise<string | null> {
+  const [row] = await sql<Array<{ reason: string | null }>>`
+    SELECT mkt_email_block_reason(mc) AS reason FROM mkt_contacts mc WHERE mc.id = ${contactId}`;
+  return row ? row.reason : 'no_email';
+}
+
+/** true se il contatto può ricevere email marketing adesso (automazioni). */
 export async function isEmailEligible(contactId: string): Promise<boolean> {
-  const rows = await sql`
-    SELECT 1 FROM mkt_contacts mc
-    WHERE mc.id = ${contactId} AND mc.status = 'active' ${emailEligibility()}
-    LIMIT 1`;
-  return rows.length > 0;
+  return (await emailBlockReason(contactId)) === null;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

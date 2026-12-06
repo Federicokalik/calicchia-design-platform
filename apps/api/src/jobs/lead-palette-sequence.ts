@@ -5,12 +5,22 @@
  * Stesso meccanismo della sequenza audit (jobs/lead-audit-sequence.ts):
  * tabella email_sequences, cron orario in cron/index.ts, step successivo
  * pianificato solo dopo un invio riuscito, stop se il lead prenota una call
- * o risponde. In più ogni email porta un link di disiscrizione firmato
- * (GET/POST /api/palette/unsubscribe) e gli header List-Unsubscribe.
+ * o risponde. Ogni email porta il link di disiscrizione unico delle sequenze
+ * (/api/mkt-track/sequenza, lib/marketing/consent.ts) e gli header
+ * List-Unsubscribe; i link già spediti (/api/palette/unsubscribe) restano
+ * validi e fanno la stessa disiscrizione.
  *
  * Step: 1 subito (la palette applicata), 2 dopo 48 h (un caso studio),
  * 3 dopo altre 72 h (invito alla call). La lingua viene da
  * brand_palette.locale: contacts non salva la lingua del visitatore.
+ *
+ * Consenso (regola stretta, migrazione 186). Lo step 1 risponde alla
+ * richiesta appena fatta dal visitatore (ha scritto con la sua palette e la
+ * riceve applicata): è un'email di servizio e parte comunque. Gli step 2 e 3
+ * (caso studio, invito alla call) sono promozionali: partono solo con una
+ * base valida (double opt-in con prova o cliente che ha comprato) e senza
+ * opposizione; altrimenti la sequenza si chiude. Nessuna richiesta di
+ * conferma viene mandata in automatico.
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -19,6 +29,7 @@ import { sql } from '../db';
 import { sendEmail } from '../lib/email';
 import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
+import { leadSequenceConsent, leadSequenceUnsubscribeUrl, revokeFromFormContact } from '../lib/marketing/consent';
 import { hasClientRespondedOrBooked } from './lead-audit-sequence';
 import type { PaletteEmailBase } from '../templates/_palette';
 import { renderPaletteEmail1 } from '../templates/palette-email-1';
@@ -39,10 +50,6 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 // Letti a ogni chiamata (non all'import) come nel resto dei job recenti.
 function siteUrl(): string {
   return (process.env.PUBLIC_SITE_URL || process.env.SITE_URL || 'https://calicchia.design').replace(/\/$/, '');
-}
-
-function apiUrl(): string {
-  return (process.env.API_URL || 'http://localhost:3001').replace(/\/$/, '');
 }
 
 /** Stessa pagina di prenotazione della sequenza audit. */
@@ -88,9 +95,14 @@ export function verifyPaletteUnsubscribe(contactId: string, token: string): bool
   return provided.length === expected.length && timingSafeEqual(provided, expected);
 }
 
-export function paletteUnsubscribeUrl(contactId: string): string {
-  const params = new URLSearchParams({ c: contactId, t: signPaletteUnsubscribe(contactId) });
-  return `${apiUrl()}/api/palette/unsubscribe?${params}`;
+/**
+ * Link /api/palette/unsubscribe delle email già spedite: chiude la sequenza
+ * palette (anche gli step futuri) e fa la disiscrizione unica dal marketing.
+ */
+export async function unsubscribeFromPaletteLink(contactId: string): Promise<boolean> {
+  const found = await unsubscribePaletteSequence(contactId);
+  if (found) await revokeFromFormContact(contactId, 'palette');
+  return found;
 }
 
 /**
@@ -141,7 +153,11 @@ interface PaletteSequenceRow {
   brand_palette: unknown;
   cal_booking_uid: string | null;
   contact_created_at: string;
+  lead_id: string | null;
 }
+
+/** Step che consegnano ciò che il visitatore ha chiesto (servizio, partono sempre). */
+const SERVICE_STEPS = new Set([1]);
 
 function sectorLabel(palette: BrandPalette): string | null {
   // Gli slug sono italiani (seo-professions.ts): in inglese meglio nessuna etichetta.
@@ -212,7 +228,7 @@ async function renderStep(row: PaletteSequenceRow, palette: BrandPalette) {
     preset: palette.preset,
     sectorLabel: sectorLabel(palette),
     shareUrl: shareUrl(palette),
-    unsubscribeUrl: paletteUnsubscribeUrl(row.contact_id),
+    unsubscribeUrl: leadSequenceUnsubscribeUrl(row.contact_id),
   };
   if (row.step === 1) return renderPaletteEmail1(base);
   if (row.step === 2) {
@@ -248,8 +264,20 @@ async function processSequenceRow(row: PaletteSequenceRow): Promise<void> {
     return;
   }
 
+  // Dopo lo step di servizio: niente a chi si è opposto, e le email
+  // promozionali solo con una base valida. Chiudere lo step in attesa chiude
+  // la sequenza (il successivo nasce solo da un invio riuscito).
+  if (!SERVICE_STEPS.has(row.step)) {
+    const consent = await leadSequenceConsent(row);
+    if (!consent.consent) {
+      log.info({ contactId: row.contact_id, step: row.step, opposed: consent.opposed }, 'sequenza chiusa: manca il consenso al marketing');
+      await closePendingRow(row.id);
+      return;
+    }
+  }
+
   const rendered = await renderStep(row, parsed.data);
-  const unsubscribeUrl = paletteUnsubscribeUrl(row.contact_id);
+  const unsubscribeUrl = leadSequenceUnsubscribeUrl(row.contact_id);
   const result = await sendEmail({
     to: row.email,
     subject: rendered.subject,
@@ -288,7 +316,8 @@ export async function runLeadPaletteSequence(): Promise<void> {
       c.email,
       c.brand_palette,
       c.cal_booking_uid,
-      c.created_at AS contact_created_at
+      c.created_at AS contact_created_at,
+      c.lead_id
     FROM email_sequences es
     JOIN contacts c ON c.id = es.contact_id
     WHERE es.sequence_type = ${SEQUENCE_TYPE}

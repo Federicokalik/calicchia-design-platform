@@ -31,7 +31,7 @@ export function CaptchaSection() {
           <p className="text-xs text-muted-foreground max-w-2xl">
             Dashboard del container Cap self-hosted. Gestisci da qui le{' '}
             <em>site key</em> per i form pubblici (login portale, contatti, prenotazioni,
-            newsletter, GDPR). Niente terze parti, niente tracking — il PoW gira sul tuo VPS.
+            GDPR). Niente terze parti, niente tracking — il PoW gira sul tuo VPS.
           </p>
         </div>
         <Button asChild variant="ghost" size="sm">

@@ -410,8 +410,20 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
   })).id;
 
   // ─── Marketing ───
-  const newsletterSubscriber = await insert('newsletter_subscribers', { email: email('news'), name: p('iscritto'), status: 'confirmed' });
+  // Iscritto alla newsletter: un contatto dell'Audience con la prova del
+  // double opt-in, nella lista di sistema Newsletter (migrazione 186).
+  const newsletterSubscriber = await insert('mkt_contacts', {
+    email: email('news'),
+    first_name: p('iscritto'),
+    email_consent: 'confirmed',
+    consent_source: 'newsletter',
+    optin_confirmed_at: new Date(),
+    optin_confirmed_ip: '203.0.113.10',
+    optin_user_agent: 'sweep',
+  });
   ids.newsletterSubscriber = newsletterSubscriber.id;
+  const [newsletterList] = await sql<Array<{ id: string }>>`SELECT id FROM mkt_lists WHERE system_key = 'newsletter'`;
+  await insert('mkt_list_members', { list_id: newsletterList.id, contact_id: newsletterSubscriber.id });
 
   const mktList = await insert('mkt_lists', { name: p('lista') });
   ids.mktList = mktList.id;
@@ -419,7 +431,6 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     email: email('mkt'),
     first_name: 'Sweep',
     email_consent: 'confirmed',
-    email_legal_basis: 'consent',
     wa_consent: 'none',
     audience_type: 'warm',
     status: 'active',
@@ -672,7 +683,6 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM notes WHERE title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM boards WHERE title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM media WHERE original_name LIKE ${like} RETURNING id`);
-    del(await tx`DELETE FROM newsletter_subscribers WHERE email LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM mkt_campaigns WHERE name LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM mkt_forms WHERE name LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM mkt_lists WHERE name LIKE ${like} RETURNING id`);
