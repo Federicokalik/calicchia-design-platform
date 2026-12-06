@@ -5,7 +5,6 @@ import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import type { EventClickArg, EventInput } from '@fullcalendar/core';
 import type { ProjectTask, TaskStatus } from '@/types/projects';
-import { useI18n } from '@/hooks/use-i18n';
 
 interface TaskCalendarViewProps {
   tasks: ProjectTask[];
@@ -21,7 +20,6 @@ const STATUS_COLORS: Record<TaskStatus, { bg: string; border: string; text: stri
 };
 
 export function TaskCalendarView({ tasks, onItemClick }: TaskCalendarViewProps) {
-  const { locale } = useI18n();
   const events: EventInput[] = useMemo(() => {
     return tasks
       .filter((t) => t.due_date)
@@ -55,7 +53,7 @@ export function TaskCalendarView({ tasks, onItemClick }: TaskCalendarViewProps) 
           center: 'title',
           right: 'dayGridMonth,timeGridWeek',
         }}
-        locale={locale}
+        locale="it"
         firstDay={1}
         height="auto"
         events={events}
@@ -63,11 +61,11 @@ export function TaskCalendarView({ tasks, onItemClick }: TaskCalendarViewProps) 
         eventDisplay="block"
         dayMaxEvents={4}
         buttonText={{
-          today: locale === 'en' ? 'Today' : 'Oggi',
-          month: locale === 'en' ? 'Month' : 'Mese',
-          week: locale === 'en' ? 'Week' : 'Settimana',
+          today: 'Oggi',
+          month: 'Mese',
+          week: 'Settimana',
         }}
-        noEventsText={locale === 'en' ? 'No tasks with deadlines' : 'Nessun task con scadenza'}
+        noEventsText="Nessun task con scadenza"
       />
     </div>
   );

@@ -16,7 +16,6 @@
  */
 
 import { API_BASE, apiFetchRaw, refreshAdminSession, sessionState } from './api';
-import { getStoredAdminLocale, toIntlLocale } from './i18n-storage';
 
 const BASE = '/api/admin/calendar/migration';
 
@@ -934,9 +933,6 @@ function isAuthRedirectExempt(): boolean {
 async function migrationFetch(path: string, init: RequestInit = {}, retryAuth = true): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const locale = getStoredAdminLocale();
-  headers.set('Accept-Language', toIntlLocale(locale));
-  headers.set('X-Admin-Locale', locale);
   const res = await fetch(`${API_BASE}${BASE}${path}`, { ...init, headers, credentials: 'include' });
   if (res.ok) {
     sessionState.lastActivity = Date.now();

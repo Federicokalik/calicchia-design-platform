@@ -30,7 +30,6 @@ import { CalendarTabs } from '@/components/layout/calendar-tabs';
 import { JobProgress } from '@/components/calendar/job-progress';
 import { formatWhen } from '@/components/calendar/history-format';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import {
   CalV2ApiError,
   calV2ErrorMessage,
@@ -315,7 +314,6 @@ function formatBackupAge(hours: number | null): string {
 }
 
 function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: boolean }) {
-  const localizedPath = useLocalizedPath();
   const [hold, setHold] = useState<{ collection: CalV2CollectionState; action: HoldAction } | null>(null);
   const queryClient = useQueryClient();
   const guardActive = !!state.restore_guard_until && new Date(state.restore_guard_until).getTime() > Date.now();
@@ -465,7 +463,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
                     {q.has_last_good_version ? ' · c\'è un\'ultima versione buona' : ''}
                   </p>
                   <Link
-                    to={`${localizedPath('/calendario')}?evento=${encodeURIComponent(q.object_id)}`}
+                    to={`/calendario?evento=${encodeURIComponent(q.object_id)}`}
                     className="mt-1 inline-block underline underline-offset-2 hover:text-foreground"
                   >
                     Apri nell&apos;editor
@@ -508,7 +506,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
               </ul>
             )}
             {state.booking_conflicts.length > 0 && (
-              <Link to={localizedPath('/calendario/prenotazioni')} className="text-xs underline underline-offset-2 hover:text-foreground">
+              <Link to="/calendario/prenotazioni" className="text-xs underline underline-offset-2 hover:text-foreground">
                 Vai alle prenotazioni
               </Link>
             )}

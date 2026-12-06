@@ -5,6 +5,48 @@ import react from '@vitejs/plugin-react';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+/**
+ * Code splitting (fase 8). Le pagine sono `React.lazy` (App.tsx) e Rollup
+ * divide da solo le librerie: recharts, Excalidraw, xyflow/elkjs, tiptap,
+ * FullCalendar, react-markdown e cmdk arrivano solo con le pagine (o i
+ * pannelli) che le usano.
+ *
+ * Gruppi a mano solo per la base di ogni pagina: React con il router e
+ * react-query, in chunk stabili tra un deploy e l'altro. Un gruppo a mano si
+ * porta dentro anche le dipendenze non assegnate altrove: prima `dataViz`
+ * univa react-query e recharts (recharts sempre caricato all'avvio) e
+ * `diagrams` univa Excalidraw, xyflow ed elkjs (precaricati anche loro); un
+ * gruppo per recharts si prendeva `clsx`, che serve a ogni pagina.
+ */
+const BASE_CHUNKS: Array<[name: string, pattern: RegExp]> = [
+  ['react', /\/node_modules\/(react|react-dom|scheduler|react-router|react-router-dom)\//],
+  ['react-query', /\/node_modules\/@tanstack\/(react-query|query-core)\//],
+];
+
+function baseChunk(id: string): string | undefined {
+  return BASE_CHUNKS.find(([, pattern]) => pattern.test(id))?.[0];
+}
+
+/** Nomi leggibili per i chunk condivisi delle librerie pesanti (solo il nome del file). */
+const LIBRARY_NAMES: Array<[name: string, pattern: RegExp]> = [
+  ['recharts', /\/node_modules\/recharts\//],
+  ['xyflow', /\/node_modules\/@xyflow\/react\//],
+  ['elkjs', /\/node_modules\/elkjs\//],
+  ['tiptap', /\/node_modules\/@tiptap\/core\//],
+  ['fullcalendar', /\/node_modules\/@fullcalendar\/core\//],
+  ['markdown', /\/node_modules\/react-markdown\//],
+  ['cmdk', /\/node_modules\/cmdk\//],
+];
+
+function chunkFileName(chunk: { isDynamicEntry: boolean; moduleIds: readonly string[] }): string {
+  // Solo i chunk condivisi: quelli delle pagine tengono il nome della pagina.
+  if (!chunk.isDynamicEntry) {
+    const lib = LIBRARY_NAMES.find(([, pattern]) => chunk.moduleIds.some((id) => pattern.test(id)));
+    if (lib) return `assets/${lib[0]}-[hash].js`;
+  }
+  return 'assets/[name]-[hash].js';
+}
+
 export default defineConfig({
   plugins: [react()],
   root: __dirname,
@@ -35,51 +77,14 @@ export default defineConfig({
   },
   build: {
     outDir: 'dist',
-    chunkSizeWarningLimit: 5000,
+    // Il bundle di avvio è ~0,8 MB (entry + React + react-query); oltre 1 MB
+    // ci sono solo Excalidraw (editor, font, sottoinsieme dei font: 1,8 MB) ed
+    // elkjs della mappa mentale, scaricati aprendo quelle pagine. Prima 5000.
+    chunkSizeWarningLimit: 2000,
     rollupOptions: {
       output: {
-        manualChunks: {
-          react: ['react', 'react-dom', 'react-router-dom'],
-          radix: [
-            '@radix-ui/react-accordion',
-            '@radix-ui/react-alert-dialog',
-            '@radix-ui/react-avatar',
-            '@radix-ui/react-checkbox',
-            '@radix-ui/react-dialog',
-            '@radix-ui/react-dropdown-menu',
-            '@radix-ui/react-label',
-            '@radix-ui/react-popover',
-            '@radix-ui/react-select',
-            '@radix-ui/react-separator',
-            '@radix-ui/react-slot',
-            '@radix-ui/react-switch',
-            '@radix-ui/react-tabs',
-            '@radix-ui/react-toast',
-            '@radix-ui/react-tooltip',
-          ],
-          editor: [
-            '@tiptap/extension-character-count',
-            '@tiptap/extension-highlight',
-            '@tiptap/extension-image',
-            '@tiptap/extension-link',
-            '@tiptap/extension-placeholder',
-            '@tiptap/extension-table',
-            '@tiptap/extension-table-cell',
-            '@tiptap/extension-table-header',
-            '@tiptap/extension-table-row',
-            '@tiptap/extension-task-item',
-            '@tiptap/extension-task-list',
-            '@tiptap/extension-text-align',
-            '@tiptap/extension-typography',
-            '@tiptap/extension-youtube',
-            '@tiptap/markdown',
-            '@tiptap/react',
-            '@tiptap/starter-kit',
-            '@tiptap/suggestion',
-          ],
-          diagrams: ['@excalidraw/excalidraw', 'elkjs', '@xyflow/react'],
-          dataViz: ['@tanstack/react-query', '@tanstack/react-table', 'recharts'],
-        },
+        manualChunks: baseChunk,
+        chunkFileNames: chunkFileName,
       },
     },
   },

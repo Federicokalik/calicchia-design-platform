@@ -1,6 +1,6 @@
 /**
  * Esplorazione automatica dell'admin: visita ogni rotta di App.tsx (una per
- * pagina, alias inglesi esclusi), apre ogni tab e registra, per pagina e per
+ * pagina, redirect esclusi), apre ogni tab e registra, per pagina e per
  * tab: errori di console, eccezioni JS, risposte /api >= 400, richieste
  * fallite, toast di errore, pagine vuote. Salva uno screenshot per stato.
  *
@@ -58,17 +58,25 @@ interface StateResult {
 }
 interface PageResult { path: string; element: string; finalUrl: string; states: StateResult[]; dialogsOnLoad: string[] }
 
+/**
+ * Rotte protette di App.tsx. Le pagine sono componenti `React.lazy`
+ * (`const XPage = page(() => import('@/pages/x'))`) montati come
+ * `<Route path="x" element={<XPage …/>} />` dentro `<AppLayout />`; i
+ * redirect (`element={<Navigate … />}`, es. /oggi → /) non sono pagine.
+ */
 function routesFromApp(): Array<{ path: string; element: string }> {
   const src = readFileSync(APP_TSX, 'utf8');
-  const protectedPart = src.slice(src.indexOf('<AppLayout />'));
-  const re = /<Route\s+(?:index\s+)?(?:path="([^"]*)"\s+)?element=\{<([A-Za-z]+)([^/]*)\/>\}/g;
+  const layoutAt = src.indexOf('<AppLayout />');
+  if (layoutAt < 0) throw new Error('App.tsx: <AppLayout /> non trovato, il formato delle rotte è cambiato');
+  const protectedPart = src.slice(layoutAt);
+  const re = /<Route\s+(?:index\s+)?(?:path="([^"]*)"\s+)?element=\{<([A-Za-z]+)((?:\s+[a-zA-Z]+(?:="[^"]*")?)*)\s*\/>\}/g;
   const seen = new Set<string>();
   const out: Array<{ path: string; element: string }> = [];
   for (const m of protectedPart.matchAll(re)) {
     const path = m[1] ?? '';
-    if (path === '*') continue;
+    if (path === '*' || m[2] === 'Navigate') continue;
     const key = `${m[2]}${m[3].trim()}`;
-    if (seen.has(key)) continue; // alias (EN) della stessa pagina
+    if (seen.has(key)) continue; // stessa pagina su più percorsi (es. editor nuovo/modifica)
     seen.add(key);
     let resolved = path;
     if (path.includes(':')) {

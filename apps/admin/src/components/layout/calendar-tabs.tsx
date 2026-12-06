@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks/use-i18n';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import { useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
 
 /**
@@ -26,7 +25,6 @@ const TABS: Array<{ labelKey: string; path: string; end?: boolean; requires?: 't
 
 export function CalendarTabs() {
   const { t } = useI18n();
-  const localizedPath = useLocalizedPath();
   const { caps } = useCalendarV2Capabilities();
   const tabs = TABS.filter((tab) => !tab.requires || caps?.[tab.requires] === true);
 
@@ -36,7 +34,7 @@ export function CalendarTabs() {
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}
-            to={localizedPath(tab.path)}
+            to={tab.path}
             end={tab.end}
             className={({ isActive }) =>
               cn(
