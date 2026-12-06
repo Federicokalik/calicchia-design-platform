@@ -65,7 +65,8 @@ const E2E_CALENDARS = [
   { slug: 'e2e-archivio', name: 'E2E Archivio', color: '#d97706' },
 ] as const;
 
-type Mode = 'radicale' | 'postgres';
+/** Modi del backend che gli scenari possono imporre: la baseline, il ritorno al database e la finestra di rollback (sola lettura). */
+type Mode = 'radicale' | 'postgres' | 'rollback';
 
 async function main(): Promise<void> {
   const availability = radicaleAvailability();
@@ -153,7 +154,9 @@ async function main(): Promise<void> {
         }
         if (req.method === 'POST' && path === '/mode') {
           const { mode } = await readJson(req);
-          if (mode !== 'radicale' && mode !== 'postgres') return send(res, 400, { error: 'mode atteso: radicale | postgres' });
+          if (mode !== 'radicale' && mode !== 'postgres' && mode !== 'rollback') {
+            return send(res, 400, { error: 'mode atteso: radicale | postgres | rollback' });
+          }
           await setMode(mode);
           return send(res, 200, { mode });
         }

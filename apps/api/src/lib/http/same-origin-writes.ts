@@ -1,7 +1,7 @@
 /**
  * Difesa CSRF delle route admin che scrivono (F3 contratto §10.1, estratta da
  * routes/calendar/migration.ts nella F4R3-06 per usarla anche da
- * routes/calendar/admin.ts, che ha la route distruttiva POST /events/:id/split).
+ * routes/calendar/admin.ts e da routes/calendar/admin-v2.ts).
  *
  * Il cookie di sessione dell'admin (Better Auth) è SameSite=Lax, che non ferma le richieste da un
  * sottodominio dello stesso sito. Per POST, PATCH, PUT e DELETE: Fetch Metadata

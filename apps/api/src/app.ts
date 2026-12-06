@@ -59,7 +59,6 @@ import { projectTasks } from './routes/project-tasks';
 import { milestones } from './routes/milestones';
 import { timeEntries } from './routes/time-entries';
 import { projectComments } from './routes/project-comments';
-import { calcom } from './routes/calcom';
 import { calendarPublic } from './routes/calendar/public';
 import { calendarAdmin } from './routes/calendar/admin';
 import { calendarFeed } from './routes/calendar/feed';
@@ -507,7 +506,6 @@ const protectedPaths = [
   '/api/milestones',
   '/api/time-entries',
   '/api/project-comments',
-  '/api/calcom',
   '/api/admin/calendar',
   '/api/notifications',
   '/api/dashboard',
@@ -587,7 +585,6 @@ app.route('/api/project-tasks', projectTasks);
 app.route('/api/milestones', milestones);
 app.route('/api/time-entries', timeEntries);
 app.route('/api/project-comments', projectComments);
-app.route('/api/calcom', calcom);
 // Strumento di migrazione del calendario a Radicale (F3, contratto f3-modules
 // §10): montato PRIMA di /api/admin/calendar, stesso JWT admin (protectedPaths).
 app.route('/api/admin/calendar/migration', calendarMigration);

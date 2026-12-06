@@ -1,14 +1,16 @@
 /**
  * Editor v2 dell'evento contro lo stack reale (API vera + Radicale 3.7.8):
  * ambiti di modifica di una serie, eliminazione e cestino, cronologia, tutto il
- * giorno, fuso, promemoria, invitati, editor ICS grezzo e conflitto 412.
+ * giorno, fuso, promemoria, invitati, editor ICS grezzo e conflitto 412; stato
+ * del calendario senza capacità v2 (errore, timeout, mode postgres, rollback),
+ * che dalla fase 8 sostituisce il ripiego sull'editor v1.
  * Selettori `data-testid` di contratto §9.2.5; i gesti sono quelli di un utente.
  */
 
 import { expect, test } from './support/test';
 import {
   calendarBySlug, confirmDialog, createEvent, deleteObject, deviceEdit, eventChip, getObject, gotoCalendar, isoDate, listOccurrences,
-  openEditor, openEvent, romeToday, toastWith, unfold, uniq, weekMonday, weekWindow,
+  openEditor, openEvent, romeToday, selectEvent, setBackendMode, toastWith, unfold, uniq, V2, weekMonday, weekWindow,
   type StackCalendar,
 } from './support/calendar';
 
@@ -302,5 +304,122 @@ test.describe('conflitti di versione', () => {
     await confirmDialog(page);
     await expect(toastWith(page, 'Testo ICS salvato')).toBeVisible();
     expect((await getObject(request, created.id)).ics).toContain(`SUMMARY:${title} dal testo`);
+  });
+});
+
+// ─── Calendario non disponibile (fase 8: niente editor v1 di ripiego) ───────────────────────────────
+
+test.describe('calendario non disponibile', () => {
+  test('capacità in errore: stato con «Riprova», nessun evento né editor; dopo «Riprova» la vista si carica', async ({ page, request }) => {
+    const title = uniq('Capacità in errore');
+    await createEvent(request, { calendar: lavoro, title, day: romeToday() });
+
+    let failing = true;
+    await page.route(`**${V2}/capabilities`, async (route) => {
+      if (!failing) return route.continue();
+      return route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Servizio del calendario non disponibile', code: 'CALENDAR_UNAVAILABLE' }),
+      });
+    });
+
+    await gotoCalendar(page);
+    const status = page.getByTestId('cal-v2-status');
+    await expect(status).toHaveAttribute('data-state', 'error');
+    await expect(status).toContainText('Servizio del calendario non disponibile');
+    await expect(page.getByRole('button', { name: 'Nuovo evento' })).toBeDisabled();
+    await expect(eventChip(page, title)).toHaveCount(0);
+    await expect(page.getByTestId('cal-editor-v2')).toHaveCount(0);
+
+    failing = false;
+    await status.getByRole('button', { name: 'Riprova' }).click();
+    await expect(status).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Nuovo evento' })).toBeEnabled();
+    await openEditor(page, title);
+  });
+
+  test('capacità lente: dopo il timeout di 5 s lo stato di errore, mai un modale vuoto', async ({ page }) => {
+    // /capabilities risponde dopo 12 s: il client rinuncia a 5 s (CAL_V2_FETCH_TIMEOUT_MS).
+    await page.route(`**${V2}/capabilities`, async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 12_000));
+      await route.continue().catch(() => undefined);
+    });
+
+    const startedAt = Date.now();
+    await gotoCalendar(page);
+    const status = page.getByTestId('cal-v2-status');
+    await expect(status).toHaveAttribute('data-state', 'error', { timeout: 9_000 });
+    await expect(status).toContainText('Il server del calendario non risponde');
+    expect(Date.now() - startedAt, 'lo stato di errore arriva con il timeout del client, non con la risposta').toBeLessThan(11_000);
+    await expect(page.getByRole('button', { name: 'Nuovo evento' })).toBeDisabled();
+    await expect(page.getByTestId('cal-editor-v2')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+  });
+
+  test('mode postgres: il motivo in vista, calendari, cestino e agenda; dell\'API v2 solo /capabilities', async ({ page, request }) => {
+    const title = uniq('Evento non visibile');
+    await createEvent(request, { calendar: lavoro, title, day: romeToday() });
+    await setBackendMode('postgres');
+    try {
+      const v2Calls = new Set<string>();
+      page.on('request', (req) => {
+        const { pathname } = new URL(req.url());
+        if (pathname.startsWith(`${V2}/`)) v2Calls.add(pathname);
+      });
+
+      await gotoCalendar(page);
+      const status = page.getByTestId('cal-v2-status');
+      await expect(status).toHaveAttribute('data-state', 'unavailable');
+      await expect(status).toContainText('modalità postgres');
+      await expect(status.getByRole('link', { name: 'Vai alla migrazione' })).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Nuovo evento' })).toBeDisabled();
+      await expect(eventChip(page, title)).toHaveCount(0);
+      await expect(page.getByTestId('cal-editor-v2')).toHaveCount(0);
+
+      await page.goto('/calendario/calendari');
+      await expect(page.getByTestId('cal-v2-status')).toHaveAttribute('data-state', 'unavailable');
+      await expect(page.getByTestId('cal-calendar-row')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: 'Nuovo calendario' })).toHaveCount(0);
+
+      await page.goto('/calendario/cestino');
+      await expect(page.getByTestId('cal-v2-status')).toHaveAttribute('data-state', 'unavailable');
+
+      await page.goto('/');
+      await expect(page.getByTestId('cal-agenda-events-unavailable')).toBeVisible();
+
+      expect([...v2Calls]).toEqual([`${V2}/capabilities`]);
+    } finally {
+      await setBackendMode('radicale');
+    }
+  });
+
+  test('rollback: eventi e calendari in sola lettura, editor senza salvataggio', async ({ page, request }) => {
+    const title = uniq('Evento in rollback');
+    await createEvent(request, { calendar: lavoro, title, day: romeToday() });
+    await setBackendMode('rollback');
+    try {
+      await gotoCalendar(page);
+      const status = page.getByTestId('cal-v2-status');
+      await expect(status).toHaveAttribute('data-state', 'readonly');
+      await expect(status).toContainText('Rollback in corso');
+      await expect(page.getByRole('button', { name: 'Nuovo evento' })).toBeDisabled();
+
+      await selectEvent(page, title);
+      await page.getByRole('button', { name: 'Apri', exact: true }).click();
+      const editor = page.getByTestId('cal-editor-v2');
+      await expect(editor).toBeVisible();
+      await expect(editor.locator('#ev-summary')).toBeDisabled();
+      await expect(page.getByTestId('cal-editor-save')).toHaveCount(0);
+      await page.getByRole('button', { name: 'Chiudi', exact: true }).click();
+      await expect(editor).toHaveCount(0);
+
+      await page.goto('/calendario/calendari');
+      await expect(page.getByTestId('cal-v2-status')).toContainText('Rollback in corso');
+      await expect(page.getByTestId('cal-calendar-row').first()).toBeVisible();
+      await expect(page.getByRole('button', { name: 'Nuovo calendario' })).toBeDisabled();
+    } finally {
+      await setBackendMode('radicale');
+    }
   });
 });

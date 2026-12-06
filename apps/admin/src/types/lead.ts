@@ -1,7 +1,8 @@
 import type { BrandPalette } from '@calicchia/shared/palette';
 
 export type LeadStatus = 'new' | 'contacted' | 'proposal' | 'negotiation' | 'won' | 'lost';
-export type LeadSource = 'manual' | 'website_form' | 'calcom' | 'referral';
+/** Sorgenti che si scelgono a mano (form e dettaglio della trattativa). */
+export type LeadSource = 'manual' | 'website_form' | 'referral';
 
 export interface Lead {
   id: string;
@@ -9,7 +10,12 @@ export interface Lead {
   email: string | null;
   phone: string | null;
   company: string | null;
-  source: LeadSource;
+  /**
+   * Una LeadSource oppure una sorgente scritta dal sistema: 'booking_<slug>'
+   * (prenotazioni dal sito), 'embed_form' (form incorporati) e, solo nelle
+   * righe storiche, 'calcom' (prenotazioni dell'integrazione Cal.com, tolta).
+   */
+  source: string;
   source_id: string | null;
   status: LeadStatus;
   estimated_value: number | null;
@@ -42,20 +48,26 @@ export interface LeadSourceConfig { label: string; labelKey: string; color: stri
 export const LEAD_SOURCE_CONFIG: Record<LeadSource, LeadSourceConfig> = {
   manual: { label: 'Manuale', labelKey: 'lead.source.manual', color: 'text-slate-500' },
   website_form: { label: 'Form Sito', labelKey: 'lead.source.website_form', color: 'text-blue-500' },
-  calcom: { label: 'Cal.com', labelKey: 'lead.source.calcom', color: 'text-violet-500' },
   referral: { label: 'Referral', labelKey: 'lead.source.referral', color: 'text-emerald-500' },
 };
 
-// The DB schema stores `source` as free-text (no CHECK constraint), and several
-// API routes write values not in LEAD_SOURCE_CONFIG: 'booking_<slug>' from
-// calendar/public, 'embed_form' from public-leads. Bucket those into the
-// closest known config; fall back to a neutral chip for anything else.
+/** Sorgenti scritte dal sistema: si mostrano ma non si scelgono nei form. */
+const BOOKING_SOURCE_CONFIG: LeadSourceConfig = { label: 'Prenotazione', labelKey: 'lead.source.booking', color: 'text-violet-500' };
+/** Lead storici dell'integrazione Cal.com (tolta nella fase 8): restano validi e riconoscibili. */
+const CALCOM_SOURCE_CONFIG: LeadSourceConfig = { label: 'Prenotazione (Cal.com)', labelKey: 'lead.source.calcom', color: 'text-violet-500' };
+
+// Il database salva `source` come testo libero (nessun CHECK) e alcune route
+// scrivono valori fuori da LEAD_SOURCE_CONFIG: 'booking_<slug>' dalle
+// prenotazioni del sito (calendar/public), 'embed_form' da public-leads, e le
+// righe storiche hanno 'calcom'. Ognuno va sulla configurazione più vicina;
+// per tutto il resto un chip neutro.
 export function getLeadSourceConfig(source: string | null | undefined): LeadSourceConfig {
   if (source && source in LEAD_SOURCE_CONFIG) {
     return LEAD_SOURCE_CONFIG[source as LeadSource];
   }
   if (typeof source === 'string') {
-    if (source.startsWith('booking_')) return LEAD_SOURCE_CONFIG.calcom;
+    if (source.startsWith('booking_')) return BOOKING_SOURCE_CONFIG;
+    if (source === 'calcom') return CALCOM_SOURCE_CONFIG;
     if (source === 'embed_form') return LEAD_SOURCE_CONFIG.website_form;
   }
   return LEAD_SOURCE_CONFIG.manual;

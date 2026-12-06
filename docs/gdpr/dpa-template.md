@@ -14,7 +14,6 @@
 | Cloudflare | Sì | Disponibile online (DPA standard) | Accettare su dashboard Cloudflare |
 | Resend | Sì | Da sottoscrivere | Contattare support@resend.com |
 | Stripe | Sì | Incluso nei ToS (DPA automatico) | Verificare su dashboard Stripe |
-| Cal.com | Sì | Da sottoscrivere | Contattare support@cal.com |
 | PayPal | Sì | Incluso nei ToS | Verificare condizioni aggiornate |
 | Google (Maps) | Sì | Incluso nei ToS API | Verificare su console.cloud.google.com |
 | Hosting provider | Sì | Da verificare | Dipende dal provider scelto |
@@ -67,7 +66,6 @@ Un DPA valido deve includere:
 - [ ] Accettare DPA Cloudflare su dashboard
 - [ ] Contattare Resend per DPA
 - [ ] Verificare DPA Stripe su dashboard
-- [ ] Contattare Cal.com per DPA
 - [ ] Verificare DPA PayPal
 - [ ] Verificare DPA Google Maps API
 - [ ] Verificare/sottoscrivere DPA con hosting provider

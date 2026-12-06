@@ -492,7 +492,7 @@ test('get_calendar_availability: slot della settimana, buffer, tipo privato, tip
   assert.deepEqual(missing, { error: 'Event type non trovato' });
 });
 
-test('list_bookings e list_cal_bookings: filtri per stato, date e limite; alias identico', async () => {
+test('list_bookings: filtri per stato, date e limite', async () => {
   const confirmed = await runTool('default-confermate', 'list_bookings', {});
   assert.equal(confirmed.count, 2);
   const all = await runTool('tutte', 'list_bookings', { status: 'all' });
@@ -500,10 +500,6 @@ test('list_bookings e list_cal_bookings: filtri per stato, date e limite; alias 
   await runTool('in-attesa', 'list_bookings', { status: 'pending' });
   await runTool('intervallo-date', 'list_bookings', { status: 'all', from_date: '2027-03-31', to_date: '2027-03-31' });
   await runTool('limite', 'list_bookings', { status: 'all', limit: 1 });
-
-  // L'alias legacy condivide l'executor: stesso output a parità di argomenti.
-  const alias = await runTool('tutte', 'list_cal_bookings', { status: 'all' });
-  assert.deepEqual(alias, all);
 });
 
 // ─── (c) Forma HTTP di routes/mcp.ts ───────────────────────────────
@@ -592,7 +588,7 @@ test('routes/mcp.ts: involucro di /execute, tool_error, scope, OTP e tool inesis
 
 // ─── (b) Output: tool di scrittura ───────────────────────────────
 
-test('create_booking e create_cal_booking: successo, conflitti, buffer e validazioni', async () => {
+test('create_booking: successo, conflitti, buffer e validazioni', async () => {
   const { consulenza, sopralluogo } = base.eventTypes;
   const booking = (start: string, name: string, extra: Record<string, unknown> = {}) => ({
     event_type_slug: consulenza.slug, start, attendee_name: name, attendee_email: fx.email(`mcp-${name.split(' ')[0].toLowerCase()}`), ...extra,
@@ -615,8 +611,6 @@ test('create_booking e create_cal_booking: successo, conflitti, buffer e validaz
 
   const conflict = await runTool('conflitto', 'create_booking', booking(romeIso('2027-04-05', '09:00'), 'Carlo Blu'), effects('mcp-carlo'));
   assert.deepEqual(conflict, { error: 'Lo slot selezionato non è più disponibile', code: 'CONFLICT' });
-
-  await runTool('successo', 'create_cal_booking', booking(romeIso('2027-04-05', '11:00'), 'Elena Viola'), effects('mcp-elena'));
 
   // Buffer di 30 minuti del sopralluogo: 16:15 è troppo vicino alla fine (16:00) di quello delle 15:00.
   await runTool('sopralluogo', 'create_booking', {
@@ -642,7 +636,7 @@ test('create_booking e create_cal_booking: successo, conflitti, buffer e validaz
   assert.equal(typeof generic.error, 'string');
 });
 
-test('reschedule_booking e update_cal_booking: successo, sovrapposizione, conflitto ed errori', async () => {
+test('reschedule_booking: successo, sovrapposizione, conflitto ed errori', async () => {
   const { consulenza } = base.eventTypes;
   const at = (date: string, time: string) => romeIso(date, time);
   const make = async (key: string, start: string, status?: 'cancelled') => {
@@ -654,7 +648,6 @@ test('reschedule_booking e update_cal_booking: successo, sovrapposizione, confli
   const overlap = await make('sovrapposta', at('2027-04-07', '09:00'));
   const obstacle = await make('ostacolo', at('2027-04-06', '14:00'));
   const blocked = await make('bloccata', at('2027-04-06', '16:00'));
-  const viaAlias = await make('alias', at('2027-04-07', '15:00'));
   const cancelled = await make('annullata', at('2027-04-07', '11:00'), 'cancelled');
 
   // Effetti: stato delle prenotazioni coinvolte più quella nuova creata dalla
@@ -683,9 +676,6 @@ test('reschedule_booking e update_cal_booking: successo, sovrapposizione, confli
   await runTool('gia-annullata', 'reschedule_booking', { uid: cancelled, start: at('2027-04-07', '12:00') });
   await runTool('inesistente', 'reschedule_booking', { uid: 'nonesiste000', start: at('2027-04-07', '12:00') });
   await runTool('start-mancante', 'reschedule_booking', { uid: blocked });
-
-  // Alias legacy con booking_id come sinonimo di uid.
-  await runTool('successo-booking-id', 'update_cal_booking', { booking_id: viaAlias, start: at('2027-04-07', '16:00') }, effects('spostare-alias', viaAlias));
 });
 
 test('update_booking_location: link MEGA per la prenotazione, mantenuto nella riprogrammazione', async () => {
@@ -714,7 +704,7 @@ test('update_booking_location: link MEGA per la prenotazione, mantenuto nella ri
   await runTool('inesistente', 'update_booking_location', { uid: 'nonesiste000', meeting_url: mega });
 });
 
-test('cancel_booking e cancel_cal_booking: successo, idempotenza ed errori', async () => {
+test('cancel_booking: successo, idempotenza ed errori', async () => {
   const { consulenza } = base.eventTypes;
   const make = async (key: string, time: string) => {
     const created = await fx.booking({ eventType: consulenza, start: romeIso('2027-04-09', time), attendee: { name: `Cliente ${key}`, email: fx.email(`annullare-${key}`) } });
@@ -722,7 +712,6 @@ test('cancel_booking e cancel_cal_booking: successo, idempotenza ed errori', asy
     return created.booking.uid;
   };
   const target = await make('base', '09:00');
-  const viaAlias = await make('alias', '11:00');
   const effects = (uid: string) => () => bookingState(uid);
 
   // La prenotazione diventa cancelled (cancelled_by admin) e la proiezione status cancelled.
@@ -732,7 +721,6 @@ test('cancel_booking e cancel_cal_booking: successo, idempotenza ed errori', asy
   assert.deepEqual(again, { success: true, uid: target });
   await runTool('inesistente', 'cancel_booking', { uid: 'nonesiste000' });
   await runTool('uid-mancante', 'cancel_booking', {});
-  await runTool('successo-booking-id', 'cancel_cal_booking', { booking_id: viaAlias }, effects(viaAlias));
 });
 
 test('create_event: singolo, ricorrente, per nome, all-day ed errori', async () => {

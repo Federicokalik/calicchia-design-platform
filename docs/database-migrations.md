@@ -43,6 +43,7 @@ non reversibili:
 |------|-----------|
 | `081_drop_woocommerce.sql` | `DROP TABLE` delle tabelle WooCommerce |
 | `083_portal_access_code_drop_plaintext.sql` | `DROP COLUMN` del codice portale in chiaro |
+| `185_drop_calcom.sql` | `DROP TABLE` dello storico Cal.com (`cal_bookings`, `cal_sync_log`, `cal_webhook_logs`); il down ricrea le tabelle vuote |
 
 **Prima di applicarle a un ambiente che contiene dati**, eseguire un backup
 verificato del database (`scripts/backup-db.sh`, che dalla fase F1 del

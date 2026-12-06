@@ -68,8 +68,8 @@ export async function rotateFeedToken(id: string): Promise<Calendar | null> {
 }
 
 /**
- * Eventi non cancellati per calendario (override compresi): event_count di
- * GET /api/admin/calendar/calendars e del tool list_calendars.
+ * Eventi non cancellati per calendario (override compresi): event_count del
+ * tool MCP list_calendars.
  */
 export async function countEventsByCalendar(): Promise<Map<string, number>> {
   return (await calendarStore()).countEventsByCalendar();

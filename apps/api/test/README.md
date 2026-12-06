@@ -269,21 +269,16 @@ pnpm test:integration
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { api } from '../helpers/http';
-import { romeIso, useFixtures } from '../helpers/fixtures';
+import { useFixtures } from '../helpers/fixtures';
 
-const fx = useFixtures('admin-eventi', { resetBaseline: true });
+const fx = useFixtures('admin-chiusure', { resetBaseline: true });
 
-test('GET /events espande la serie', async () => {
-  const cal = await fx.calendar({ key: 'lavoro' });
-  await fx.series({
-    calendar: cal, summary: 'Standup', rrule: 'FREQ=DAILY;COUNT=3',
-    start_time: romeIso('2027-01-04', '08:00'), end_time: romeIso('2027-01-04', '08:30'),
-  });
-  const res = await api.get('/api/admin/calendar/events', {
-    auth: 'admin', query: { calendar_id: cal.id, from: '2027-01-04T00:00:00Z', to: '2027-01-08T00:00:00Z' },
-  });
+test('GET /closures elenca la chiusura', async () => {
+  const f = await fx.holidayCalendar();
+  await fx.closure(f, { from: '2027-08-09', to: '2027-08-13', summary: 'Ferie' });
+  const res = await api.get('/api/admin/calendar/closures', { auth: 'admin' });
   assert.equal(res.status, 200);
-  assert.equal(res.json.events.length, 3);
+  assert.ok(res.json.closures.some((c: { summary: string }) => c.summary === fx.name('Ferie')));
 });
 ```
 

@@ -12,7 +12,8 @@
  * - ogni funzione della facade delega all'operazione omonima dello store;
  * - stesse classi d'errore per facade, legacy ed errors.ts;
  * - le letture portate sullo store (conteggi, chiusure, feed) danno con
- *   PgLegacyStore esattamente le risposte delle route di oggi;
+ *   PgLegacyStore esattamente le risposte di route e tool di oggi (list_calendars,
+ *   GET /closures, feed);
  * - RadicaleStore senza Radicale configurato (i test tolgono RADICALE_URL):
  *   letture dal sidecar e dall'indice, scritture 503 radicale_unreachable
  *   (contratto §1.6, §6.2); freeze e transizioni restano della facade.
@@ -35,6 +36,7 @@ import {
   storeKindForMode,
   writesSuspendedInMode,
 } from '../../src/lib/calendar/backend-mode';
+import { executeTool } from '../../src/lib/agent/tools';
 import * as calendarsFacade from '../../src/lib/calendar/calendars';
 import * as errors from '../../src/lib/calendar/errors';
 import * as eventsFacade from '../../src/lib/calendar/events';
@@ -312,11 +314,11 @@ describe('letture dei consumatori portate sullo store (PgLegacyStore = route di 
     await fx.event({ calendar: cal, summary: 'Annullato', start_time: `${addDays(today, 4)}T09:00:00.000Z`, end_time: `${addDays(today, 4)}T10:00:00.000Z`, status: 'cancelled' });
     await fx.closure(festivita, { from: addDays(today, 10), to: addDays(today, 12), summary: 'Ferie' });
 
-    // event_count di GET /calendars.
+    // event_count del tool MCP list_calendars (la route v1 GET /calendars non esiste più dalla fase 8).
     const counts = await calendarsFacade.countEventsByCalendar();
-    const listed = await api.get('/api/admin/calendar/calendars', { auth: 'admin' });
-    assert.equal(listed.status, 200);
-    for (const row of listed.json.calendars as Array<{ id: string; event_count: number }>) {
+    const listed = JSON.parse(await executeTool('list_calendars', {}));
+    assert.equal(listed.error, undefined, JSON.stringify(listed));
+    for (const row of listed.calendars as Array<{ id: string; event_count: number }>) {
       assert.equal(counts.get(row.id) ?? 0, row.event_count, `event_count di ${row.id}`);
     }
     assert.equal(counts.get(cal.id), 2, 'singolo e master, non il cancellato');

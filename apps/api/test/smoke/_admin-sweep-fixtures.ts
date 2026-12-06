@@ -543,13 +543,6 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     type: 'funnel',
     conditions: jsonb({ steps: [{ type: 'pageview', path: '/' }, { type: 'pageview', path: '/contatti' }] }),
   })).id;
-  ids.calcomBooking = (await insert('cal_bookings', {
-    booking_uid: `${prefix}-calcom`,
-    title: p('appuntamento cal.com'),
-    start_time: '2027-01-12T09:00:00Z',
-    end_time: '2027-01-12T09:30:00Z',
-    attendee_email: email('calcom'),
-  })).booking_uid;
   ids.apiKey = (await insert('api_keys', {
     name: p('chiave'),
     key_hash: plant(plantedSecret('apikey')),
@@ -690,7 +683,6 @@ async function purgeSweepData(prefix: string): Promise<void> {
     del(await tx`DELETE FROM contacts WHERE email LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM notifications WHERE title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM analytics_goals WHERE name LIKE ${like} RETURNING id`);
-    del(await tx`DELETE FROM cal_bookings WHERE booking_uid LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM api_keys WHERE name LIKE ${like} RETURNING id`);
     await tx`DELETE FROM palette_searches WHERE query_norm LIKE ${like}`;
     del(await tx`DELETE FROM cal_migration_runs WHERE requested_by LIKE ${like} RETURNING id`);

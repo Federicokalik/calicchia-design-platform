@@ -5,7 +5,7 @@
  *  - alias leggibili per gli snapshot (calendari seminati, schedule di
  *    default, eventi e prenotazioni dello scenario);
  *  - lettura degli effetti sul database (righe di eventi, prenotazioni,
- *    calendari, iscrizioni) dopo le richieste di scrittura;
+ *    iscrizioni) dopo le richieste di scrittura;
  *  - salvataggio e ripristino dello schedule di default, che le route
  *    /schedule* modificano e resetCalendarBaseline() ripristina solo in parte
  *    (gli slot sì, nome e fuso no);
@@ -15,14 +15,13 @@
 
 import { mock } from 'node:test';
 import { SEED_CALENDAR_SLUGS, SEED_EVENT_TYPE_SLUGS, sql } from '../helpers/db';
-import type { BookingFixture, SeriesFixture } from '../helpers/fixtures';
+import type { BookingFixture } from '../helpers/fixtures';
 import { createNormalizer, type SnapshotNormalizer } from '../helpers/normalize';
 import type { CalendarEvent } from '../../src/lib/calendar/types';
 import { isRadicaleBackend } from '../helpers/calendar-backend';
 import {
   storeCalendarEventRows,
   storeEventRows,
-  storeOverrideRows,
   storeProjectionRows,
   storeSubscriptionEventRows,
 } from '../helpers/calendar-rows';
@@ -47,20 +46,6 @@ export class AdminAliases {
   event(key: string, event: Pick<CalendarEvent, 'id' | 'uid'>): void {
     this.add(event.id, `ev:${key}`);
     this.add(event.uid, `uid:${key}`);
-  }
-
-  /**
-   * Serie: master più override con le chiavi indicate (nello stesso ordine).
-   * Con lo store Radicale un override ha l'UID del master (RFC 5545, design
-   * §12 differenza ammessa 1): il suo uid resta con l'alias del master.
-   */
-  series(key: string, series: SeriesFixture, overrideKeys: string[] = []): void {
-    this.event(key, series.master);
-    series.overrides.forEach((ov, i) => {
-      const overrideKey = overrideKeys[i] ?? `${key}-override-${i + 1}`;
-      if (ov.uid === series.master.uid) this.add(ov.id, `ev:${overrideKey}`);
-      else this.event(overrideKey, ov);
-    });
   }
 
   /** Prenotazione: id → `bk-id:<key>`, uid pubblico → `bk:<key>`, più la proiezione se c'è. */
@@ -155,17 +140,6 @@ export async function calendarEventRows(calendarId: string): Promise<Row[]> {
   `];
 }
 
-/** Override di una serie, ordinati per recurrence_id. */
-export async function overrideRows(masterId: string): Promise<Row[]> {
-  if (isRadicaleBackend()) return storeOverrideRows(masterId, ['id', 'calendar_id', 'summary', 'start_time', 'end_time', 'recurrence_id', 'status']);
-  return [...await sql<Row[]>`
-    SELECT id, calendar_id, summary, start_time, end_time, recurrence_id, status
-    FROM calendar_events
-    WHERE recurrence_master_id = ${masterId}::uuid
-    ORDER BY recurrence_id
-  `];
-}
-
 /** Proiezioni (calendar_events con source 'booking') delle prenotazioni indicate, per uid. */
 export async function projectionRows(bookingUids: string[]): Promise<Row[]> {
   if (isRadicaleBackend()) {
@@ -192,22 +166,6 @@ export async function bookingRows(uids: string[]): Promise<Row[]> {
   `;
   const byUid = new Map(rows.map((r) => [String(r.uid), r]));
   return uids.map((uid) => byUid.get(uid) ?? { uid, deleted: true });
-}
-
-/** Riga di calendars (senza timestamp) o null. */
-export async function calendarRow(id: string): Promise<Row | null> {
-  const [row] = await sql<Row[]>`
-    SELECT id, slug, name, description, color, icon, timezone, is_default, is_system,
-           blocks_availability, ics_feed_token, ics_feed_enabled, sort_order
-    FROM calendars WHERE id = ${id}::uuid
-  `;
-  return row ?? null;
-}
-
-/** Calendari predefiniti (slug), per verificare la promozione e la demozione di is_default. */
-export async function defaultCalendarSlugs(): Promise<string[]> {
-  const rows = await sql<Array<{ slug: string }>>`SELECT slug FROM calendars WHERE is_default ORDER BY slug`;
-  return rows.map((r) => r.slug);
 }
 
 /** Riga di calendar_subscriptions senza timestamp di sistema. */
