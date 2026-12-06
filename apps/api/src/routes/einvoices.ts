@@ -35,6 +35,7 @@ import {
 import { applyImport, previewImport, type UploadedFile } from '../lib/einvoice/import-desksite';
 import { numberTemplate, seriesOf } from '../lib/einvoice/numbering';
 import { applyPaperImport, previewPaperImport, type PaperRow } from '../lib/einvoice/import-paper';
+import { linkCustomerGroups, linkInvoiceCustomer, unlinkedCustomerGroups } from '../lib/einvoice/link-customers';
 import { getProvider, ProviderError } from '../lib/einvoice/providers';
 import { SDI_STATES } from '../lib/einvoice/providers/types';
 import { LedgerError } from '../lib/money/ledger';
@@ -212,6 +213,33 @@ einvoices.get('/uninvoiced-payments', async (c) => {
 
 // ─── Fatture passive ───────────────────────────────
 // (prima di /:id, che altrimenti le catturerebbe)
+
+// Fatture già emesse o importate senza cliente in anagrafica (migrazione 193).
+einvoices.get('/unlinked-customers', async (c) => {
+  try {
+    return c.json({ groups: await unlinkedCustomerGroups() });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+const linkSchema = z.object({
+  items: z.array(z.object({
+    key: z.string().min(1).max(300),
+    customer_id: UUID.nullable().optional(),
+    create: z.boolean().optional(),
+  }).strict()).min(1).max(500),
+}).strict();
+
+einvoices.post('/link-customers', async (c) => {
+  const input = await body(c, linkSchema);
+  if (input instanceof Response) return input;
+  try {
+    return c.json(await linkCustomerGroups(input.items));
+  } catch (err) {
+    return fail(c, err);
+  }
+});
 
 einvoices.get('/received', async (c) => {
   const status = ['to_review', 'confirmed', 'ignored'].includes(c.req.query('status') ?? '') ? c.req.query('status') : null;
@@ -477,6 +505,17 @@ einvoices.delete('/:id', async (c) => {
   try {
     await deleteDraft(c.req.param('id'));
     return c.json({ deleted: true });
+  } catch (err) {
+    return fail(c, err);
+  }
+});
+
+einvoices.post('/:id/link-customer', async (c) => {
+  const input = await body(c, z.object({ customer_id: UUID }).strict());
+  if (input instanceof Response) return input;
+  try {
+    await linkInvoiceCustomer(c.req.param('id'), input.customer_id);
+    return c.json({ invoice: await getInvoice(c.req.param('id')) });
   } catch (err) {
     return fail(c, err);
   }

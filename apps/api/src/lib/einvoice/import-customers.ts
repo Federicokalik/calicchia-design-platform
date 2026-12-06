@@ -44,13 +44,13 @@ export function normalizeFiscalCode(cf: string | null | undefined): string | nul
   return /^([A-Z0-9]{16}|[0-9]{11})$/.test(v) ? v : null;
 }
 
-function normalizeSdi(code: string | null | undefined): string | null {
+export function normalizeSdi(code: string | null | undefined): string | null {
   const v = (code ?? '').toUpperCase().trim();
   // 0000000: nessun codice destinatario (privato o PEC).
   return /^[A-Z0-9]{6,7}$/.test(v) && !/^0+$/.test(v) ? v : null;
 }
 
-function normalizePec(pec: string | null | undefined): string | null {
+export function normalizePec(pec: string | null | undefined): string | null {
   const v = (pec ?? '').toLowerCase().trim();
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? v : null;
 }

@@ -158,6 +158,7 @@
   "GET /api/einvoices/received": "tested",
   "GET /api/einvoices/summary": "tested",
   "GET /api/einvoices/uninvoiced-payments": "tested",
+  "GET /api/einvoices/unlinked-customers": "tested",
   "GET /api/email-marketing/analytics": "tested",
   "GET /api/email-marketing/automations": "tested",
   "GET /api/email-marketing/automations/:id": "tested",

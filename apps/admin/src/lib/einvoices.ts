@@ -290,6 +290,20 @@ export interface PaperRow {
   new_customer?: { name: string; kind?: 'company' | 'individual'; vat_number?: string | null; fiscal_code?: string | null } | null;
 }
 
+export interface UnlinkedGroup {
+  key: string;
+  name: string;
+  vat_number: string | null;
+  fiscal_code: string | null;
+  invoices: number;
+  total_cents: number;
+  first_date: string | null;
+  last_date: string | null;
+  numbers: string[];
+  match: { id: string; name: string } | null;
+  draft: CustomerDraft;
+}
+
 export interface PaperResult extends PaperPreview {
   imported: number;
   customers_created: number;
@@ -651,6 +665,11 @@ export const einvoiceApi = {
     apiFetch('/api/einvoices/import/preview', { method: 'POST', body: filesForm(files) }),
   importApply: (files: File[], applyTemplate: boolean, createCustomers: boolean): Promise<ImportResult> =>
     apiFetch(`/api/einvoices/import/apply${qs({ apply_template: applyTemplate ? 'true' : 'false', create_customers: createCustomers ? 'true' : 'false' })}`, { method: 'POST', body: filesForm(files) }),
+  unlinkedCustomers: (): Promise<{ groups: UnlinkedGroup[] }> => apiFetch('/api/einvoices/unlinked-customers'),
+  linkCustomers: (items: Array<{ key: string; customer_id?: string | null; create?: boolean }>): Promise<{ linked: number; created: number }> =>
+    send('/api/einvoices/link-customers', 'POST', { items }),
+  linkCustomer: (id: string, customerId: string): Promise<{ invoice: EInvoice }> =>
+    send(`/api/einvoices/${id}/link-customer`, 'POST', { customer_id: customerId }),
   paperPreview: (files: File[]): Promise<PaperPreview> =>
     apiFetch('/api/einvoices/import/paper/preview', { method: 'POST', body: filesForm(files) }),
   paperApply: (files: File[], rows: PaperRow[]): Promise<PaperResult> => {
@@ -693,5 +712,6 @@ export const einvoiceKeys = {
   list: (query: EInvoiceListQuery) => ['einvoices', 'list', query] as const,
   detail: (id: string) => ['einvoices', 'detail', id] as const,
   uninvoiced: ['einvoices', 'uninvoiced'] as const,
+  unlinked: ['einvoices', 'unlinked-customers'] as const,
   received: (status: string) => ['einvoices', 'received', status] as const,
 };
