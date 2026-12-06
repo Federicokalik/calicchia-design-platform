@@ -10,7 +10,8 @@
 
 export const SENTRY_TUNNEL_MAX_BYTES = 1024 * 1024;
 
-export const DEFAULT_SENTRY_TUNNEL_HOSTS = ['errors.calicchia.design', 'bug.calicchia.design'];
+/** Tutti gli errori vanno su errors.calicchia.design. */
+export const DEFAULT_SENTRY_TUNNEL_HOSTS = ['errors.calicchia.design'];
 
 export interface TunnelTarget {
   url: string;

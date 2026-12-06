@@ -204,10 +204,11 @@ const enableSourcemapUpload = Boolean(process.env.SENTRY_AUTH_TOKEN);
 export default withSentryConfig(withNextIntl(config), {
   silent: true,
   telemetry: false,
-  // Self-hosted Bugsink has no orgs; project = the Bugsink project slug.
-  sentryUrl: 'https://bug.calicchia.design/',
-  org: 'bugsinkhasnoorgs',
-  project: 'portfolio',
+  // Collettore degli errori: errors.calicchia.design (tutti gli errori e le
+  // source map arrivano lì). Org e progetto si cambiano senza toccare il codice.
+  sentryUrl: process.env.SENTRY_URL || 'https://errors.calicchia.design/',
+  org: process.env.SENTRY_ORG || 'bugsinkhasnoorgs',
+  project: process.env.SENTRY_PROJECT || 'portfolio',
   authToken: process.env.SENTRY_AUTH_TOKEN,
   sourcemaps: {
     disable: !enableSourcemapUpload,
