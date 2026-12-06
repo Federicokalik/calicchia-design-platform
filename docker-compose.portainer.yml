@@ -39,7 +39,7 @@ services:
   # (contiene scripts/migrate.ts + i file SQL). Idempotente — gira a ogni deploy.
   # Immagine fissata su sha-<short> come l'api (stesso tag, runbook F5).
   migrate:
-    image: ghcr.io/federicokalik/calicchia-api:sha-5d911e0
+    image: ghcr.io/federicokalik/calicchia-api:sha-9bc1e9d
     restart: "no"
     command: ["pnpm", "exec", "tsx", "scripts/migrate.ts"]
     environment:
@@ -55,7 +55,7 @@ services:
   # aggiornarla: nuovo tag sha qui, in migrate e in CALDES_API_VERSION, mai
   # sotto la release F4.
   api:
-    image: ghcr.io/federicokalik/calicchia-api:sha-5d911e0
+    image: ghcr.io/federicokalik/calicchia-api:sha-9bc1e9d
     restart: always
     environment:
       NODE_ENV: production
