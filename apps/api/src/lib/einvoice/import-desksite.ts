@@ -39,13 +39,15 @@ import { statusForState } from './sdi';
 export interface UploadedFile {
   name: string;
   data: Buffer;
+  /** Percorso dentro lo zip, se viene da uno zip. */
+  path?: string;
 }
 
 const MAX_FILES = 5000;
 const MAX_TOTAL_BYTES = 200 * 1024 * 1024;
 
-/** File da importare, con gli zip espansi (anche annidati di un livello). */
-export function expandFiles(files: UploadedFile[]): UploadedFile[] {
+/** File da importare, con gli zip espansi (anche annidati di un livello). Tiene solo le estensioni di `accept`. */
+export function expandFiles(files: UploadedFile[], accept: RegExp = /\.(xml|p7m)$/i): UploadedFile[] {
   const out: UploadedFile[] = [];
   let total = 0;
   const push = (f: UploadedFile) => {
@@ -64,11 +66,11 @@ export function expandFiles(files: UploadedFile[]): UploadedFile[] {
       }
       for (const [name, bytes] of Object.entries(entries)) {
         if (name.endsWith('/') || /(^|\/)(__MACOSX|\.)/.test(name)) continue;
-        walk({ name: name.split('/').pop() ?? name, data: Buffer.from(bytes) }, depth + 1);
+        walk({ name: name.split('/').pop() ?? name, data: Buffer.from(bytes), path: name }, depth + 1);
       }
       return;
     }
-    if (/\.(xml|p7m)$/i.test(f.name)) push(f);
+    if (accept.test(f.name)) push(f);
   };
   for (const f of files) walk(f, 0);
   return out;

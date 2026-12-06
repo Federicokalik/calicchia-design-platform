@@ -57,6 +57,10 @@ export interface EInvoiceRow {
   status: EInvoiceStatus;
   year: number | null;
   seq: number | null;
+  /** Serie di numerazione (migrazione 191). */
+  series?: string | null;
+  /** xml: elettronica; paper: cartacea importata dal PDF. */
+  format?: 'xml' | 'paper';
   number: string | null;
   issue_date: string | null;
   customer_id: string | null;
@@ -666,6 +670,8 @@ export async function generatePdf(id: string): Promise<EInvoiceRow> {
   const row = await getInvoice(id);
   if (!row) throw new EInvoiceError('Fattura non trovata', 404);
   if (!row.number || !row.issue_date || !row.customer_snapshot) throw new EInvoiceError('Fattura non emessa: nessun PDF', 409);
+  // Della cartacea vale solo il PDF originale importato: non se ne genera un altro.
+  if (row.format === 'paper') throw new EInvoiceError('PDF originale della fattura cartacea non disponibile', 404);
   const customer = row.customer_snapshot as Record<string, unknown>;
   const supplier = (row.supplier_snapshot as { pdf?: Record<string, unknown> } | null)?.pdf ?? {};
   const settings = await loadProformaSettings();
@@ -731,6 +737,7 @@ export async function createCreditNote(invoiceId: string, opts: { lines?: LineIn
   const original = await getInvoice(invoiceId);
   if (!original) throw new EInvoiceError('Fattura non trovata', 404);
   if (original.document_type !== 'TD01') throw new EInvoiceError('Si storna solo una fattura', 422);
+  if (original.format === 'paper') throw new EInvoiceError('Fattura cartacea: lo storno non passa dal gestionale', 422);
   if (original.status === 'draft') throw new EInvoiceError('Una bozza non si storna: modificala o eliminala', 409);
   if (!original.customer_id) throw new EInvoiceError('Fattura senza cliente', 422);
   const lines = opts.lines?.length

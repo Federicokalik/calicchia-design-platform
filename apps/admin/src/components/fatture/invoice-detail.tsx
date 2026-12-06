@@ -213,9 +213,11 @@ export function InvoiceDetailSheet({
               })}
               {inv.status !== 'draft' && (
                 <>
-                  <Button size="sm" variant="outline" onClick={() => downloadWithToast(inv.id, 'xml')}>
-                    <FileCode2 /> XML
-                  </Button>
+                  {inv.format !== 'paper' && (
+                    <Button size="sm" variant="outline" onClick={() => downloadWithToast(inv.id, 'xml')}>
+                      <FileCode2 /> XML
+                    </Button>
+                  )}
                   <Button size="sm" variant="outline" onClick={() => downloadWithToast(inv.id, 'pdf')}>
                     <FileDown /> PDF
                   </Button>
@@ -234,8 +236,14 @@ export function InvoiceDetailSheet({
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">File</h3>
                 <dl className="grid grid-cols-1 gap-3 rounded-sm border p-3 sm:grid-cols-2">
-                  <InfoField label="File XML"><span className="font-mono text-xs">{inv.xml_filename ?? '—'}</span></InfoField>
-                  <InfoField label="Identificativo SDI"><span className="font-mono text-xs">{inv.sdi_identifier ?? '—'}</span></InfoField>
+                  {inv.format === 'paper' ? (
+                    <InfoField label="Formato" className="sm:col-span-2">Fattura cartacea: PDF originale importato, nessun invio allo SDI</InfoField>
+                  ) : (
+                    <>
+                      <InfoField label="File XML"><span className="font-mono text-xs">{inv.xml_filename ?? '—'}</span></InfoField>
+                      <InfoField label="Identificativo SDI"><span className="font-mono text-xs">{inv.sdi_identifier ?? '—'}</span></InfoField>
+                    </>
+                  )}
                   <InfoField label="Emessa il">{formatDateTime(inv.issued_at)}</InfoField>
                   <InfoField label="Inviata il">{formatDateTime(inv.sent_at)}</InfoField>
                   {inv.courtesy_sent_at && (
@@ -245,9 +253,11 @@ export function InvoiceDetailSheet({
                     </InfoField>
                   )}
                 </dl>
-                <Button size="sm" variant="ghost" onClick={() => pdfMutation.mutate()} disabled={pdfMutation.isPending}>
-                  {pdfMutation.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Rigenera il PDF di cortesia
-                </Button>
+                {inv.format !== 'paper' && (
+                  <Button size="sm" variant="ghost" onClick={() => pdfMutation.mutate()} disabled={pdfMutation.isPending}>
+                    {pdfMutation.isPending ? <Loader2 className="animate-spin" /> : <RefreshCw />} Rigenera il PDF di cortesia
+                  </Button>
+                )}
               </section>
             )}
 

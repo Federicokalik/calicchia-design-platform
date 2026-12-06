@@ -7,6 +7,8 @@ ALTER TABLE document_sequences DROP CONSTRAINT document_sequences_pkey;
 ALTER TABLE document_sequences DROP COLUMN series;
 ALTER TABLE document_sequences ADD CONSTRAINT document_sequences_pkey PRIMARY KEY (kind, year);
 
+DROP TRIGGER IF EXISTS e_invoices_default_series ON e_invoices;
+DROP FUNCTION IF EXISTS e_invoices_default_series();
 ALTER TABLE e_invoices
   DROP CONSTRAINT e_invoices_paper_imported,
   DROP CONSTRAINT e_invoices_format_check,

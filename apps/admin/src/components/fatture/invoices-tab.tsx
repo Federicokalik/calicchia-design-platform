@@ -49,6 +49,8 @@ function StatusNote({ inv }: { inv: EInvoice }) {
   } else if (inv.status === 'not_delivered' && !inv.courtesy_sent_at) {
     text = 'Copia di cortesia da mandare';
     tone = 'warning';
+  } else if (inv.status === 'imported' && inv.format === 'paper') {
+    text = 'cartacea';
   } else if (inv.status === 'imported' && inv.sdi_state_label) {
     text = inv.sdi_state_label;
   }

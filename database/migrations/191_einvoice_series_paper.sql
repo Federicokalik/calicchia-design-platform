@@ -57,6 +57,22 @@ ALTER TABLE e_invoices
   ADD CONSTRAINT e_invoices_format_check CHECK (format IN ('xml', 'paper')),
   ADD CONSTRAINT e_invoices_paper_imported CHECK (format = 'xml' OR (status = 'imported' AND document_type = 'TD01'));
 
+-- Chi scrive un progressivo senza serie (seed, script, codice di prima)
+-- prende quella del numero: il vincolo sotto non si aggira e nulla si rompe.
+CREATE OR REPLACE FUNCTION e_invoices_default_series() RETURNS trigger
+LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW.seq IS NOT NULL AND NEW.series IS NULL THEN
+    NEW.series := COALESCE(e_invoice_series(NEW.number, NEW.year), '{n}');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER e_invoices_default_series
+  BEFORE INSERT OR UPDATE OF seq, number, year, series ON e_invoices
+  FOR EACH ROW EXECUTE FUNCTION e_invoices_default_series();
+
 COMMENT ON COLUMN e_invoices.series IS
   'Serie di numerazione: il formato del numero con {n} e {yyyy}/{yy}. Univoco (anno, serie, progressivo).';
 COMMENT ON COLUMN e_invoices.format IS

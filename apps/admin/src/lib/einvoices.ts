@@ -64,6 +64,10 @@ export interface EInvoice {
   status: EInvoiceStatus;
   year: number | null;
   seq: number | null;
+  /** Serie di numerazione ("{n}-{yyyy}-FE"). */
+  series?: string | null;
+  /** xml: fattura elettronica; paper: cartacea importata dal PDF. */
+  format?: 'xml' | 'paper';
   number: string | null;
   issue_date: string | null;
   customer_id: string | null;
@@ -213,20 +217,31 @@ export interface ImportItem {
   date?: string;
   year?: number;
   seq?: number | null;
+  /** Serie di numerazione ("{n}-{yyyy}-FE"). */
+  series?: string | null;
   total_cents?: number;
   counterpart?: string | null;
   counterpart_vat?: string | null;
   customer_id?: string | null;
   customer_name?: string | null;
+  /** Cessionario non tra i clienti: si crea se "Crea i clienti mancanti" è attivo. */
+  new_customer?: CustomerDraft | null;
   payment_ids?: string[];
   sdi_state?: string | null;
+}
+
+export interface CustomerDraft {
+  name: string;
+  kind: 'company' | 'individual';
+  vat_number: string | null;
+  fiscal_code: string | null;
 }
 
 export interface ImportPreview {
   items: ImportItem[];
   counts: Record<ImportAction, number>;
   receipts: number;
-  next_numbers: Array<{ year: number; next_seq: number }>;
+  next_numbers: Array<{ year: number; series: string; next_seq: number }>;
   suggested_template: string | null;
   current_template: string;
 }
@@ -234,7 +249,50 @@ export interface ImportPreview {
 export interface ImportResult extends ImportPreview {
   imported: number;
   received_imported: number;
+  customers_created: number;
   template_applied: string | null;
+}
+
+// ─── Import fatture cartacee (PDF) ───────────────────────────────
+
+export type PaperAction = 'import' | 'duplicate' | 'conflict' | 'skip';
+
+export interface PaperItem {
+  file: string;
+  sha256: string;
+  action: PaperAction;
+  reason?: string;
+  number: string | null;
+  year: number | null;
+  seq: number | null;
+  series: string | null;
+  date: string | null;
+  total_cents: number | null;
+  stamp_duty_cents: number;
+  customer_id: string | null;
+  customer_name: string | null;
+  new_customer: CustomerDraft | null;
+}
+
+export interface PaperPreview {
+  items: PaperItem[];
+  counts: Record<PaperAction, number>;
+}
+
+export interface PaperRow {
+  sha256: string;
+  number: string;
+  date: string;
+  total_cents: number;
+  stamp_duty_cents?: number;
+  description?: string | null;
+  customer_id?: string | null;
+  new_customer?: { name: string; kind?: 'company' | 'individual'; vat_number?: string | null; fiscal_code?: string | null } | null;
+}
+
+export interface PaperResult extends PaperPreview {
+  imported: number;
+  customers_created: number;
 }
 
 export type InvoiceTiming = 'per_payment' | 'final';
@@ -591,8 +649,15 @@ export const einvoiceApi = {
   ignoreReceived: (id: string) => send(`/api/einvoices/received/${id}/ignore`, 'POST', {}),
   importPreview: (files: File[]): Promise<ImportPreview> =>
     apiFetch('/api/einvoices/import/preview', { method: 'POST', body: filesForm(files) }),
-  importApply: (files: File[], applyTemplate: boolean): Promise<ImportResult> =>
-    apiFetch(`/api/einvoices/import/apply?apply_template=${applyTemplate ? 'true' : 'false'}`, { method: 'POST', body: filesForm(files) }),
+  importApply: (files: File[], applyTemplate: boolean, createCustomers: boolean): Promise<ImportResult> =>
+    apiFetch(`/api/einvoices/import/apply${qs({ apply_template: applyTemplate ? 'true' : 'false', create_customers: createCustomers ? 'true' : 'false' })}`, { method: 'POST', body: filesForm(files) }),
+  paperPreview: (files: File[]): Promise<PaperPreview> =>
+    apiFetch('/api/einvoices/import/paper/preview', { method: 'POST', body: filesForm(files) }),
+  paperApply: (files: File[], rows: PaperRow[]): Promise<PaperResult> => {
+    const form = filesForm(files);
+    form.append('rows', JSON.stringify(rows));
+    return apiFetch('/api/einvoices/import/paper/apply', { method: 'POST', body: form });
+  },
 };
 
 /** Scarica XML o PDF della fattura (il PDF si genera se manca). */

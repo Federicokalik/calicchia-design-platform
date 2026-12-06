@@ -42,7 +42,7 @@ export function parseProformaNumber(input: string | number): { seq: number; year
 export async function assignProformaNumber(tx: Tx, year: number, explicitSeq?: number): Promise<number> {
   await tx`
     INSERT INTO document_sequences (kind, year, last_number) VALUES ('proforma', ${year}, 0)
-    ON CONFLICT (kind, year) DO NOTHING
+    ON CONFLICT (kind, series, year) DO NOTHING
   `;
   if (explicitSeq === undefined) {
     const [row] = await tx`
