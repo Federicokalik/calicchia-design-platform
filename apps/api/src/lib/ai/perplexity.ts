@@ -4,6 +4,7 @@
  */
 
 import { logger } from '../logger';
+import { notConfigured } from '../not-configured';
 
 const log = logger.child({ scope: 'perplexity' });
 
@@ -38,7 +39,7 @@ export interface PerplexityCompletionOptions {
  */
 export async function createCompletion(options: PerplexityCompletionOptions): Promise<string> {
   if (!PERPLEXITY_API_KEY) {
-    throw new Error('PERPLEXITY_API_KEY non configurata');
+    throw new Error(notConfigured('Ricerca per gli articoli non configurata', 'PERPLEXITY_API_KEY'));
   }
 
   const response = await fetch(PERPLEXITY_API_URL, {

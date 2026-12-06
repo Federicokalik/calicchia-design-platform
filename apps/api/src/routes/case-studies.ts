@@ -5,6 +5,7 @@ import { sanitizeBlogHtml } from '../lib/html-sanitize';
 import { logger } from '../lib/logger';
 import { revalidateSito } from '../lib/sito-revalidate';
 import { captureSite, type CaptureSource, type CaptureViewport } from '../lib/capture';
+import { notConfigured } from '../lib/not-configured';
 
 /**
  * Case study del portfolio (tabella case_studies, ex projects: migrazione
@@ -428,7 +429,7 @@ caseStudies.post('/:id/ai/translate', async (c) => {
   `;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
   if (!openai.isOpenAIConfigured()) {
-    return c.json({ error: 'OpenAI non configurato (OPENAI_API_KEY mancante)' }, 400);
+    return c.json({ error: notConfigured('Generazione dei testi con l\'AI non configurata', 'OPENAI_API_KEY') }, 400);
   }
 
   const model = body.model ?? DEFAULT_MODEL;
@@ -490,7 +491,7 @@ caseStudies.post('/:id/ai/seo', async (c) => {
   `;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
   if (!openai.isOpenAIConfigured()) {
-    return c.json({ error: 'OpenAI non configurato (OPENAI_API_KEY mancante)' }, 400);
+    return c.json({ error: notConfigured('Generazione dei testi con l\'AI non configurata', 'OPENAI_API_KEY') }, 400);
   }
 
   const model = body.model ?? DEFAULT_MODEL;
@@ -636,7 +637,7 @@ const HEADFUL_ENABLED = process.env.CAPTURE_HEADFUL_ENABLED === 'true';
 const HEADFUL_PROFILES_DIR = process.env.CAPTURE_PROFILES_DIR || '/data/profiles';
 
 function headfulDisabled(c: import('hono').Context) {
-  return c.json({ error: 'Headful capture disabilitato sul server (CAPTURE_HEADFUL_ENABLED≠true)' }, 503);
+  return c.json({ error: notConfigured('La cattura dal browser remoto non è attiva su questo server', 'CAPTURE_HEADFUL_ENABLED') }, 503);
 }
 
 caseStudies.post('/:id/capture/session/start', async (c) => {

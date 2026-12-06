@@ -137,6 +137,9 @@ interface SendOpts {
 
 interface SendResult { success: boolean; messageId?: string; error?: string; }
 
+/** Errore registrato sulla riga e mostrato in admin: senza nomi di variabili (F8). */
+const EMAIL_NOT_CONFIGURED = 'Invio delle email non configurato sul server';
+
 async function sendWithIcs(opts: {
   to: string;
   subject: string;
@@ -146,7 +149,7 @@ async function sendWithIcs(opts: {
 }): Promise<SendResult> {
   if (!process.env.RESEND_API_KEY) {
     log.warn('RESEND_API_KEY non configurato — skip');
-    return { success: false, error: 'RESEND_API_KEY missing' };
+    return { success: false, error: EMAIL_NOT_CONFIGURED };
   }
   try {
     const res = await getResend().emails.send({
@@ -172,7 +175,7 @@ async function sendWithIcs(opts: {
 async function sendPlain(opts: { to: string; subject: string; html: string }): Promise<SendResult> {
   if (!process.env.RESEND_API_KEY) {
     log.warn('RESEND_API_KEY non configurato — skip');
-    return { success: false, error: 'RESEND_API_KEY missing' };
+    return { success: false, error: EMAIL_NOT_CONFIGURED };
   }
   try {
     const res = await getResend().emails.send({

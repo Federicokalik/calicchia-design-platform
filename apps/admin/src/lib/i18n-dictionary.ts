@@ -207,7 +207,7 @@ export const messages: Record<string, string> = {
   'calendar.calendars': 'Calendari',
   'calendar.eventTypes': 'Tipi evento',
   'blog.translations.title': 'Traduzioni EN',
-  'blog.translations.canonical': 'Italiano è il canonical. Lascia vuoto un campo EN per usare il fallback IT.',
+  'blog.translations.canonical': 'L\'italiano è la versione principale. Se lasci vuoto un campo in inglese, si mostra il testo italiano.',
   'blog.translations.save': 'Salva EN',
   'workflow.status.pending': 'In attesa',
   'workflow.status.running': 'In esecuzione',

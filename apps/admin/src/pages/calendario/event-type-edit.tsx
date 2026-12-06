@@ -144,17 +144,17 @@ export default function EventTypeEditPage() {
         <Field label="Titolo">
           <input type="text" value={form.title} onChange={(e) => set('title', e.target.value)} className="input" />
         </Field>
-        <Field label="Slug URL (immutabile dopo creazione, ma editabile)">
+        <Field label="Indirizzo della pagina di prenotazione (cambiandolo, il vecchio link smette di funzionare)">
           <input type="text" value={form.slug} onChange={(e) => set('slug', e.target.value)} className="input font-mono" />
         </Field>
-        <Field label="Descrizione (markdown)">
+        <Field label="Descrizione (puoi usare **grassetto** ed elenchi)">
           <textarea value={form.description} onChange={(e) => set('description', e.target.value)} rows={3} className="input" />
         </Field>
         <div className="grid gap-3 md:grid-cols-3">
           <Field label="Colore">
             <input type="color" value={form.color} onChange={(e) => set('color', e.target.value)} className="input h-10 cursor-pointer" />
           </Field>
-          <Field label="Sort order">
+          <Field label="Ordine">
             <input type="number" value={form.sort_order} onChange={(e) => set('sort_order', parseInt(e.target.value))} className="input" />
           </Field>
           <Field label="Visibilità">
@@ -176,9 +176,9 @@ export default function EventTypeEditPage() {
             Richiede approvazione manuale
           </label>
           <p className="text-xs text-muted-foreground mt-1">
-            Le prenotazioni dal sito nascono &quot;in attesa&quot;: lo slot resta bloccato e il
-            partecipante riceve la conferma (con invito .ics) solo quando approvi da
-            Calendario → Prenotazioni. Le prenotazioni create da admin restano confermate subito.
+            Le prenotazioni dal sito nascono &quot;in attesa&quot;: l&apos;orario resta occupato e chi
+            prenota riceve la conferma (con l&apos;invito per il calendario) solo quando approvi da
+            Calendario → Prenotazioni. Quelle che crei tu dal gestionale sono confermate subito.
           </p>
         </Field>
       </Section>
@@ -188,13 +188,13 @@ export default function EventTypeEditPage() {
           <Field label="Durata (min)">
             <input type="number" min={5} max={480} value={form.duration_minutes} onChange={(e) => set('duration_minutes', parseInt(e.target.value))} className="input" />
           </Field>
-          <Field label="Granularità slot (min)">
+          <Field label="Orari proposti ogni (min)">
             <input type="number" min={5} value={form.slot_increment_minutes} onChange={(e) => set('slot_increment_minutes', parseInt(e.target.value))} className="input" />
           </Field>
-          <Field label="Buffer prima (min)">
+          <Field label="Pausa prima (min)">
             <input type="number" min={0} value={form.buffer_before_minutes} onChange={(e) => set('buffer_before_minutes', parseInt(e.target.value))} className="input" />
           </Field>
-          <Field label="Buffer dopo (min)">
+          <Field label="Pausa dopo (min)">
             <input type="number" min={0} value={form.buffer_after_minutes} onChange={(e) => set('buffer_after_minutes', parseInt(e.target.value))} className="input" />
           </Field>
           <Field label="Preavviso minimo (ore)">
@@ -206,10 +206,10 @@ export default function EventTypeEditPage() {
         </div>
       </Section>
 
-      <Section title="Location">
+      <Section title="Luogo">
         <Field label="Tipo">
           <select value={form.location_type} onChange={(e) => set('location_type', e.target.value as EventTypeForm['location_type'])} className="input">
-            <option value="custom_url">URL videocall (Meet, Zoom, ecc.)</option>
+            <option value="custom_url">Link di videochiamata (Meet, Zoom…)</option>
             <option value="in_person">In presenza (indirizzo)</option>
             <option value="phone">Telefonata</option>
             <option value="google_meet">Google Meet (link da inviare manualmente)</option>
@@ -219,7 +219,7 @@ export default function EventTypeEditPage() {
           form.location_type === 'in_person' ? 'Indirizzo' :
           form.location_type === 'phone' ? 'Numero di telefono' :
           form.location_type === 'google_meet' ? 'Link Meet (incollalo dopo averlo creato su meet.google.com)' :
-          'URL meeting'
+          'Link della videochiamata'
         }>
           <input
             type="text"
@@ -235,13 +235,13 @@ export default function EventTypeEditPage() {
         </Field>
         {form.location_type === 'google_meet' && (
           <p className="text-xs text-muted-foreground">
-            Workspace disdetto: il link Meet va creato manualmente su <a href="https://meet.google.com" target="_blank" rel="noreferrer" className="text-primary hover:underline">meet.google.com</a> e incollato qui sopra. Se preferisci automatizzare, considera <a href="https://meet.jit.si" target="_blank" rel="noreferrer" className="text-primary hover:underline">Jitsi</a> o <a href="https://whereby.com" target="_blank" rel="noreferrer" className="text-primary hover:underline">Whereby</a> con URL custom.
+            Il link di Meet si crea a mano su <a href="https://meet.google.com" target="_blank" rel="noreferrer" className="text-primary hover:underline">meet.google.com</a> e si incolla qui sopra. Per un link fisso puoi usare <a href="https://meet.jit.si" target="_blank" rel="noreferrer" className="text-primary hover:underline">Jitsi</a> o <a href="https://whereby.com" target="_blank" rel="noreferrer" className="text-primary hover:underline">Whereby</a>.
           </p>
         )}
       </Section>
 
-      <Section title="Workflow integration (opzionale)">
-        <Field label="Event key per fireEvent (default: booking_creato)">
+      <Section title="Automazioni (facoltativo)">
+        <Field label="Nome dell&apos;evento che fa partire le automazioni (se vuoto: booking_creato)">
           <input
             type="text"
             value={form.workflow_event_key}

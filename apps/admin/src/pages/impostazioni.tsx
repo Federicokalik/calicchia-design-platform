@@ -740,24 +740,24 @@ export default function ImpostazioniPage() {
 
             <div className="space-y-3">
               {[
-                { key: 'whatsapp', name: 'WhatsApp (GOWA)', desc: 'Gateway WhatsApp self-hosted', category: 'Comunicazione' },
-                { key: 'resend', name: 'Resend', desc: 'Email transazionali', category: 'Comunicazione' },
-                { key: 'smtp', name: 'SMTP', desc: 'Email operative e notifiche', category: 'Comunicazione' },
-                { key: 'telegram', name: 'Telegram Bot', desc: 'Comandi + notifiche push', category: 'Comunicazione' },
-                { key: 'turnstile', name: 'Turnstile', desc: 'Anti-bot per i form del sito', category: 'Sicurezza' },
-                { key: 'infomaniak', name: 'Infomaniak AI', desc: 'LLM principale EU/Svizzera', category: 'AI & Generazione' },
-                { key: 'openai', name: 'OpenAI', desc: 'Fallback AI, tool calling e immagini', category: 'AI & Generazione' },
-                { key: 'anthropic', name: 'Anthropic', desc: 'Copy e email di qualita', category: 'AI & Generazione' },
-                { key: 'perplexity', name: 'Perplexity', desc: 'Ricerca web per blog', category: 'AI & Generazione' },
-                { key: 'zimage', name: 'Z-Image (KIE)', desc: 'Generazione cover blog AI', category: 'AI & Generazione' },
-                { key: 'dalle', name: 'DALL-E', desc: 'Generazione immagini (usa OpenAI)', category: 'AI & Generazione' },
-                { key: 'gemini', name: 'Google Gemini', desc: 'Fallback LLM aggiuntivo', category: 'AI & Generazione' },
-                { key: 'unsplash', name: 'Unsplash', desc: 'Foto stock per cover blog', category: 'AI & Generazione' },
-                { key: 's4', name: 'MEGA S4', desc: 'Storage Knowledge Base AI', category: 'AI & Dati' },
-                { key: 'stripe', name: 'Stripe', desc: 'Pagamenti online', category: 'Pagamenti' },
+                { key: 'whatsapp', name: 'WhatsApp', desc: 'Il numero WhatsApp dello studio', category: 'Comunicazione' },
+                { key: 'resend', name: 'Resend', desc: 'Email automatiche (conferme, inviti)', category: 'Comunicazione' },
+                { key: 'smtp', name: 'Server di posta', desc: 'Email operative e notifiche', category: 'Comunicazione' },
+                { key: 'telegram', name: 'Telegram', desc: 'Comandi e notifiche sul telefono', category: 'Comunicazione' },
+                { key: 'turnstile', name: 'Turnstile', desc: 'Protezione dei form del sito dallo spam', category: 'Sicurezza' },
+                { key: 'infomaniak', name: 'Infomaniak AI', desc: 'AI principale, in Svizzera', category: 'AI & Generazione' },
+                { key: 'openai', name: 'OpenAI', desc: 'AI di riserva, azioni dell\'assistente e immagini', category: 'AI & Generazione' },
+                { key: 'anthropic', name: 'Anthropic', desc: 'Testi ed email più curati', category: 'AI & Generazione' },
+                { key: 'perplexity', name: 'Perplexity', desc: 'Ricerca sul web per gli articoli', category: 'AI & Generazione' },
+                { key: 'zimage', name: 'Z-Image (KIE)', desc: 'Copertine degli articoli con l\'AI', category: 'AI & Generazione' },
+                { key: 'dalle', name: 'DALL-E', desc: 'Immagini con l\'AI (usa OpenAI)', category: 'AI & Generazione' },
+                { key: 'gemini', name: 'Google Gemini', desc: 'Altra AI di riserva e trascrizione dei vocali', category: 'AI & Generazione' },
+                { key: 'unsplash', name: 'Unsplash', desc: 'Foto per le copertine degli articoli', category: 'AI & Generazione' },
+                { key: 's4', name: 'MEGA S4', desc: 'Archivio della Knowledge Base', category: 'AI & Dati' },
+                { key: 'stripe', name: 'Stripe', desc: 'Pagamenti con carta', category: 'Pagamenti' },
                 { key: 'paypal', name: 'PayPal', desc: 'Pagamenti PayPal', category: 'Pagamenti' },
                 { key: 'revolut', name: 'Revolut', desc: 'Pagamenti Revolut', category: 'Pagamenti' },
-                { key: 'bugsink', name: 'Bugsink', desc: 'Error tracking', category: 'Monitoring' },
+                { key: 'bugsink', name: 'Bugsink', desc: 'Raccolta degli errori del gestionale', category: 'Controllo' },
               ].map((int, i, arr) => {
                 const status = intStatus[int.key];
                 const connected = status?.connected ?? false;
@@ -770,7 +770,7 @@ export default function ImpostazioniPage() {
                     <div className="rounded-xl border bg-card px-4 py-3.5 flex items-center gap-4">
                       <div className={cn(
                         'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                        connected ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-500'
+                        connected ? 'bg-status-success-soft text-status-success-foreground' : 'bg-status-danger-soft text-status-danger-foreground'
                       )}>
                         {connected ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
                       </div>
@@ -780,10 +780,7 @@ export default function ImpostazioniPage() {
                           {connected ? (status?.detail || 'Connesso') : (status?.action || int.desc)}
                         </p>
                       </div>
-                      <Badge variant="outline" className={cn(
-                        'text-[10px] px-2 shrink-0',
-                        connected ? 'border-emerald-500/20 text-emerald-600 bg-emerald-500/5' : 'border-red-500/20 text-red-500 bg-red-500/5'
-                      )}>
+                      <Badge variant={connected ? 'success' : 'danger'} className="text-[10px] px-2 shrink-0">
                         {connected ? 'Attivo' : 'Inattivo'}
                       </Badge>
                     </div>

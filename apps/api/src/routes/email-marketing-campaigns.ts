@@ -15,6 +15,7 @@ import {
 } from '../lib/email-marketing';
 import { generateMarketingEmailCopy } from '../lib/ai';
 import { isOpenAIConfigured } from '../lib/ai/openai';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'mkt-campaigns' });
 
@@ -61,7 +62,7 @@ const aiGenerateSchema = z.object({
 
 campaignsRouter.post('/ai-generate', async (c) => {
   if (!isOpenAIConfigured()) {
-    return c.json({ error: 'Generazione AI non disponibile: configura OPENAI_API_KEY' }, 503);
+    return c.json({ error: notConfigured('Generazione con l\'AI non configurata', 'OPENAI_API_KEY') }, 503);
   }
   const parsed = aiGenerateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: firstZodIssue(parsed.error) }, 400);

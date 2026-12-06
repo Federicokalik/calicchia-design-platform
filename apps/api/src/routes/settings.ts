@@ -9,6 +9,9 @@ import {
 } from '../lib/settings-schema';
 import { adminMessage } from '../lib/admin-locale';
 import { getWhatsAppStatus, isWhatsAppConfigured } from '../lib/whatsapp';
+import { logger } from '../lib/logger';
+
+const settingsLog = logger.child({ scope: 'settings' });
 
 type ApiUser = {
   id: string;
@@ -160,9 +163,19 @@ settings.get('/ai-usage', async (c) => {
 
 // IMPORTANT: this must be BEFORE /:key to avoid being caught by the wildcard
 settings.get('/integrations-check', async (c) => {
+  // Testi per chi usa il gestionale: il nome delle variabili d'ambiente che
+  // mancano finisce solo nel log (F8, niente gergo tecnico nell'interfaccia).
   const checks: Record<string, { connected: boolean; detail?: string; action?: string }> = {};
-  const apiKeyConfigured = 'API key configurata';
-  const addEnv = (key: string) => `Aggiungi ${key} al .env`;
+  const missingEnv: string[] = [];
+  const keyConfigured = 'Chiave configurata';
+  const missing = (vars: string[], note?: string) => {
+    missingEnv.push(...vars);
+    return `Non configurato sul server${note ? ` (${note})` : ''}`;
+  };
+  const env = (key: string) => Boolean(process.env[key]);
+  const check = (name: string, vars: string[], detail: string, note?: string) => {
+    checks[name] = vars.every(env) ? { connected: true, detail } : { connected: false, action: missing(vars.filter((v) => !env(v)), note) };
+  };
   // google_calendar integration was dismissed in migration 073_drop_google_calendar.sql.
   // The audit (E-002 / E-Codex-011) flagged the stale `SELECT FROM google_oauth_tokens`
   // probe here as a phantom-table query. The legacy admin UI row is also removed.
@@ -170,34 +183,47 @@ settings.get('/integrations-check', async (c) => {
     try {
       const status = await getWhatsAppStatus();
       checks['whatsapp'] = status.connected
-        ? { connected: true, detail: status.phone ? `GOWA connesso: ${status.phone}` : 'GOWA connesso' }
+        ? { connected: true, detail: status.phone ? `Connesso: ${status.phone}` : 'Connesso' }
         : { connected: false, action: 'Collega il numero WhatsApp da Impostazioni' };
     } catch {
-      checks['whatsapp'] = { connected: false, action: 'GOWA configurato ma non raggiungibile' };
+      checks['whatsapp'] = { connected: false, action: 'Configurato, ma il servizio WhatsApp non risponde' };
     }
   } else {
-    checks['whatsapp'] = { connected: false, action: addEnv('GOWA_URL') };
+    checks['whatsapp'] = { connected: false, action: missing(['GOWA_URL']) };
   }
-  checks['resend'] = process.env.RESEND_API_KEY ? { connected: true, detail: apiKeyConfigured } : { connected: false, action: addEnv('RESEND_API_KEY') };
-  checks['smtp'] = (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) ? { connected: true, detail: 'SMTP configurato' } : { connected: false, action: addEnv('SMTP_HOST, SMTP_USER e SMTP_PASS') };
+  check('resend', ['RESEND_API_KEY'], keyConfigured);
+  check('smtp', ['SMTP_HOST', 'SMTP_USER', 'SMTP_PASS'], 'Server di posta configurato');
   const tgT = process.env.TELEGRAM_BOT_TOKEN, tgC = process.env.TELEGRAM_CHAT_ID;
-  if (tgT && tgC) { try { const r = await fetch(`https://api.telegram.org/bot${tgT}/getMe`); const d = await r.json(); checks['telegram'] = d?.ok ? { connected: true, detail: `Bot: @${d.result.username}` } : { connected: false, action: 'Token non valido' }; } catch { checks['telegram'] = { connected: false, action: 'Telegram API non raggiungibile' }; } } else { checks['telegram'] = { connected: false, action: `Aggiungi ${!tgT ? 'TELEGRAM_BOT_TOKEN' : 'TELEGRAM_CHAT_ID'} al .env` }; }
-  checks['turnstile'] = process.env.TURNSTILE_SECRET_KEY ? { connected: true, detail: 'Secret key configurata' } : { connected: false, action: addEnv('TURNSTILE_SECRET_KEY') };
-  checks['infomaniak'] = (process.env.INFOMANIAK_AI_TOKEN && process.env.INFOMANIAK_AI_PRODUCT_ID) ? { connected: true, detail: `Product ID: ${process.env.INFOMANIAK_AI_PRODUCT_ID}` } : { connected: false, action: addEnv('INFOMANIAK_AI_TOKEN e INFOMANIAK_AI_PRODUCT_ID') };
-  checks['openai'] = process.env.OPENAI_API_KEY ? { connected: true, detail: 'API key configurata (fallback)' } : { connected: false, action: 'Aggiungi OPENAI_API_KEY al .env (fallback se Infomaniak non disponibile)' };
-  checks['anthropic'] = process.env.ANTHROPIC_API_KEY ? { connected: true, detail: apiKeyConfigured } : { connected: false, action: 'Aggiungi ANTHROPIC_API_KEY al .env (opzionale)' };
-  checks['perplexity'] = process.env.PERPLEXITY_API_KEY ? { connected: true, detail: apiKeyConfigured } : { connected: false, action: addEnv('PERPLEXITY_API_KEY') };
-  checks['zimage'] = process.env.KIE_API_KEY ? { connected: true, detail: 'KIE API key configurata' } : { connected: false, action: addEnv('KIE_API_KEY') };
-  checks['dalle'] = process.env.OPENAI_API_KEY ? { connected: true, detail: 'Usa OPENAI_API_KEY' } : { connected: false, action: 'Richiede OPENAI_API_KEY' };
-  checks['unsplash'] = process.env.UNSPLASH_ACCESS_KEY ? { connected: true, detail: 'Access key configurata' } : { connected: false, action: addEnv('UNSPLASH_ACCESS_KEY') };
-  checks['stripe'] = process.env.STRIPE_SECRET_KEY ? { connected: true, detail: 'Secret key configurata' } : { connected: false, action: 'Aggiungi STRIPE_SECRET_KEY al .env (opzionale)' };
-  checks['paypal'] = (process.env.PAYPAL_CLIENT_ID && process.env.PAYPAL_CLIENT_SECRET) ? { connected: true, detail: `PayPal ${process.env.PAYPAL_MODE || 'sandbox'}` } : { connected: false, action: addEnv('PAYPAL_CLIENT_ID e PAYPAL_CLIENT_SECRET') };
-  checks['revolut'] = process.env.REVOLUT_API_KEY ? { connected: true, detail: `Revolut ${process.env.REVOLUT_MODE || 'sandbox'}` } : { connected: false, action: addEnv('REVOLUT_API_KEY') };
-  checks['s4'] = (process.env.S4_ENDPOINT && process.env.S4_BUCKET && process.env.S4_ACCESS_KEY_ID && process.env.S4_SECRET_ACCESS_KEY) ? { connected: true, detail: 'Storage Knowledge Base configurato' } : { connected: false, action: addEnv('S4_ENDPOINT, S4_BUCKET e le credenziali S4') };
-  checks['gemini'] = process.env.GOOGLE_AI_API_KEY
-    ? { connected: true, detail: apiKeyConfigured }
-    : { connected: false, action: 'Aggiungi GOOGLE_AI_API_KEY al .env (fallback aggiuntivo)' };
-  checks['bugsink'] = process.env.BUGSINK_DSN ? { connected: true, detail: 'DSN configurato' } : { connected: false, action: 'Aggiungi BUGSINK_DSN al .env (opzionale)' };
+  if (tgT && tgC) {
+    try {
+      const r = await fetch(`https://api.telegram.org/bot${tgT}/getMe`);
+      const d = await r.json();
+      checks['telegram'] = d?.ok ? { connected: true, detail: `Bot: @${d.result.username}` } : { connected: false, action: 'Il bot non è valido: va rigenerato' };
+    } catch {
+      checks['telegram'] = { connected: false, action: 'Telegram non risponde' };
+    }
+  } else {
+    check('telegram', ['TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'], '');
+  }
+  check('turnstile', ['TURNSTILE_SECRET_KEY'], keyConfigured);
+  checks['infomaniak'] = env('INFOMANIAK_AI_TOKEN') && env('INFOMANIAK_AI_PRODUCT_ID')
+    ? { connected: true, detail: `Prodotto ${process.env.INFOMANIAK_AI_PRODUCT_ID}` }
+    : { connected: false, action: missing(['INFOMANIAK_AI_TOKEN', 'INFOMANIAK_AI_PRODUCT_ID'].filter((v) => !env(v))) };
+  check('openai', ['OPENAI_API_KEY'], 'Chiave configurata (di riserva)', 'serve se Infomaniak non risponde');
+  check('anthropic', ['ANTHROPIC_API_KEY'], keyConfigured, 'facoltativo');
+  check('perplexity', ['PERPLEXITY_API_KEY'], keyConfigured);
+  check('zimage', ['KIE_API_KEY'], keyConfigured);
+  checks['dalle'] = env('OPENAI_API_KEY')
+    ? { connected: true, detail: 'Usa la chiave di OpenAI' }
+    : { connected: false, action: 'Richiede OpenAI, non configurato sul server' };
+  check('unsplash', ['UNSPLASH_ACCESS_KEY'], keyConfigured);
+  check('stripe', ['STRIPE_SECRET_KEY'], keyConfigured, 'facoltativo');
+  check('paypal', ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET'], `PayPal ${process.env.PAYPAL_MODE === 'live' ? 'reale' : 'di prova'}`);
+  check('revolut', ['REVOLUT_API_KEY'], `Revolut ${process.env.REVOLUT_MODE === 'live' ? 'reale' : 'di prova'}`);
+  check('s4', ['S4_ENDPOINT', 'S4_BUCKET', 'S4_ACCESS_KEY_ID', 'S4_SECRET_ACCESS_KEY'], 'Archivio della Knowledge Base configurato');
+  check('gemini', ['GOOGLE_AI_API_KEY'], keyConfigured, 'di riserva');
+  check('bugsink', ['BUGSINK_DSN'], 'Configurato', 'facoltativo');
+  if (missingEnv.length) settingsLog.debug({ env: missingEnv }, 'integrations-check: variabili d\'ambiente mancanti');
   return c.json(checks);
 });
 

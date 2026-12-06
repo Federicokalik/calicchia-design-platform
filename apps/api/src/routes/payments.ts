@@ -11,6 +11,7 @@ import { zValidator } from '../lib/z-validator';
 import { recordPaymentSuccess, recordRefund, type PaymentProvider } from '../lib/payment-events';
 import { generateReceiptForPaymentLink } from '../lib/receipt-pdf';
 import { logger } from '../lib/logger';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'payments' });
 
@@ -436,7 +437,7 @@ payments.post('/links', zValidator('json', createPaymentLinkSchema), async (c) =
   // ── Stripe Checkout Session ────────────────────────────
   if (provider === 'stripe') {
     if (!isStripeConfigured()) {
-      return c.json({ error: 'Stripe non configurato. Aggiungi STRIPE_SECRET_KEY.' }, 400);
+      return c.json({ error: notConfigured('Pagamenti con carta non configurati', 'STRIPE_SECRET_KEY') }, 400);
     }
 
     const session = await stripe.checkout.sessions.create({

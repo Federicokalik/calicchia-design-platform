@@ -10,6 +10,7 @@ import {
   clearKbSnooze,
 } from '../lib/agent/kb-sync';
 import { logger } from '../lib/logger';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'admin-kb' });
 
@@ -139,8 +140,8 @@ adminKb.post('/import', async (c) => {
 adminKb.post('/upload', async (c) => {
   try {
     mkdirSync(KB_DIR, { recursive: true });
-  } catch {
-    return c.json({ error: 'KB_DIR non scrivibile' }, 500);
+  } catch (err) {
+    return c.json({ error: notConfigured('Non riesco a salvare il file: la cartella della Knowledge Base non è scrivibile', 'KB_DIR', err) }, 500);
   }
 
   let body: Record<string, unknown>;

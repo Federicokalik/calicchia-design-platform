@@ -4609,7 +4609,7 @@
         {
           "reminder_type": "confirmation",
           "sent_to": "tst-admin-v1-sara@test.invalid",
-          "error_message": "RESEND_API_KEY missing"
+          "error_message": "Invio delle email non configurato sul server"
         }
       ]
     },

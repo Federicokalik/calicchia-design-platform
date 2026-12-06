@@ -10,7 +10,8 @@ import {
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { formatDateTime } from '@/lib/format';
+import { formatDateTime, plural } from '@/lib/format';
+import type { StatusVariant } from '@/lib/status';
 
 interface WaEvent {
   id: number;
@@ -24,22 +25,27 @@ interface WaEvent {
 
 const EVENT_OPTIONS = [
   { value: 'all', label: 'Tutti gli eventi' },
-  { value: 'chat_presence', label: 'Presenza chat (typing)' },
-  { value: 'group.participants', label: 'Gruppo - partecipanti' },
-  { value: 'group.joined', label: 'Gruppo - join' },
-  { value: 'newsletter.joined', label: 'Newsletter - join' },
-  { value: 'newsletter.left', label: 'Newsletter - leave' },
-  { value: 'newsletter.message', label: 'Newsletter - messaggio' },
-  { value: 'newsletter.mute', label: 'Newsletter - mute' },
+  { value: 'chat_presence', label: 'Sta scrivendo' },
+  { value: 'group.participants', label: 'Gruppo: partecipanti cambiati' },
+  { value: 'group.joined', label: 'Gruppo: aggiunto' },
+  { value: 'newsletter.joined', label: 'Canale: iscritto' },
+  { value: 'newsletter.left', label: 'Canale: uscito' },
+  { value: 'newsletter.message', label: 'Canale: messaggio' },
+  { value: 'newsletter.mute', label: 'Canale: silenziato' },
   { value: 'call.offer', label: 'Chiamata in arrivo' },
 ];
 
-function eventBadgeColor(type: string): string {
-  if (type.startsWith('group.')) return 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30';
-  if (type.startsWith('newsletter.')) return 'bg-purple-500/15 text-purple-700 dark:text-purple-300 border-purple-500/30';
-  if (type === 'call.offer') return 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30';
-  if (type === 'chat_presence') return 'bg-muted text-muted-foreground border-border';
-  return 'bg-amber-500/15 text-amber-700 dark:text-amber-300 border-amber-500/30';
+/** Etichetta italiana di un tipo di evento (uno sconosciuto resta "Altro evento"). */
+function eventLabel(type: string): string {
+  return EVENT_OPTIONS.find((o) => o.value === type)?.label ?? 'Altro evento';
+}
+
+function eventBadgeVariant(type: string): StatusVariant {
+  if (type.startsWith('group.')) return 'info';
+  if (type.startsWith('newsletter.')) return 'neutral';
+  if (type === 'call.offer') return 'danger';
+  if (type === 'chat_presence') return 'neutral';
+  return 'warning';
 }
 
 function shortJid(jid: string | null): string {
@@ -85,9 +91,9 @@ export default function WhatsAppEventsPage() {
           <div>
             <h1 className="text-2xl font-bold tracking-tight">Eventi WhatsApp</h1>
             <p className="text-sm text-muted-foreground">
-              Audit log eventi side-channel ricevuti da GOWA: gruppi, newsletter,
-              presenza, chiamate. Le chat normali stanno in{' '}
-              <Link to="/whatsapp" className="underline">Inbox</Link>.
+              Le altre notifiche arrivate da WhatsApp: gruppi, canali, chi sta
+              scrivendo, chiamate. I messaggi delle chat stanno in{' '}
+              <Link to="/whatsapp" className="underline">WhatsApp</Link>.
             </p>
           </div>
         </div>
@@ -125,14 +131,14 @@ export default function WhatsAppEventsPage() {
           title="Nessun evento"
           description={
             filter === 'all'
-              ? 'GOWA non ha ancora inoltrato eventi side-channel. Verifica la configurazione webhook.'
-              : `Nessun evento di tipo "${filter}" negli ultimi 100.`
+              ? 'Non è ancora arrivata nessuna notifica da WhatsApp oltre ai messaggi.'
+              : `Nessun evento "${eventLabel(filter)}" tra gli ultimi 100.`
           }
         />
       ) : (
         <>
           <p className="text-xs text-muted-foreground">
-            {events.length} di {total} eventi (più recenti per primi)
+            {events.length} di {plural(total, 'evento', 'eventi')} (più recenti per primi)
           </p>
           <div className="rounded-md border divide-y">
             {events.map((evt) => (
@@ -148,8 +154,8 @@ export default function WhatsAppEventsPage() {
                       expandedId === evt.id && 'rotate-90',
                     )}
                   />
-                  <Badge variant="outline" className={cn('font-mono text-xs', eventBadgeColor(evt.event_type))}>
-                    {evt.event_type}
+                  <Badge variant={eventBadgeVariant(evt.event_type)} className="text-xs">
+                    {eventLabel(evt.event_type)}
                   </Badge>
                   <div className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-3 gap-2 text-sm">
                     <span className="truncate text-foreground">
@@ -159,24 +165,22 @@ export default function WhatsAppEventsPage() {
                       Chat: {evt.chat_id ?? '—'}
                     </span>
                     <span className="text-xs text-muted-foreground md:text-right">
-                      {formatDateTime(evt.received_at, {
-                        dateStyle: 'short',
-                        timeStyle: 'medium',
-                      })}
+                      {formatDateTime(evt.received_at)}
                     </span>
                   </div>
                 </button>
                 {expandedId === evt.id && (
-                  <div className="bg-muted/40 border-t px-4 py-3">
-                    <pre className="text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
+                  <details className="bg-muted/40 border-t px-4 py-3">
+                    <summary className="cursor-pointer text-xs text-muted-foreground">Dettaglio tecnico</summary>
+                    <pre className="mt-2 text-xs font-mono overflow-x-auto whitespace-pre-wrap break-all">
                       {JSON.stringify(evt.payload, null, 2)}
                     </pre>
                     {evt.device_id && (
                       <p className="mt-2 text-[10px] uppercase tracking-wide text-muted-foreground">
-                        Device: <span className="font-mono normal-case">{evt.device_id}</span>
+                        Dispositivo: <span className="font-mono normal-case">{evt.device_id}</span>
                       </p>
                     )}
-                  </div>
+                  </details>
                 )}
               </div>
             ))}

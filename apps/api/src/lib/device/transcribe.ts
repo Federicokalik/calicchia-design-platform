@@ -6,6 +6,7 @@
  * per clip brevi (< ~20 MB). WAV 16kHz mono del dispositivo ≈ 2 MB/min.
  */
 import { logger } from '../logger';
+import { notConfigured } from '../not-configured';
 
 const log = logger.child({ scope: 'device-transcribe' });
 
@@ -21,7 +22,7 @@ export async function transcribeWav(
 ): Promise<string> {
   const apiKey = process.env.GOOGLE_AI_API_KEY;
   if (!apiKey) {
-    throw new Error('GOOGLE_AI_API_KEY mancante — trascrizione non disponibile');
+    throw new Error(notConfigured('Trascrizione dei messaggi vocali non configurata', 'GOOGLE_AI_API_KEY'));
   }
 
   // Chiavi AI Studio di nuova generazione (prefisso AQ.*) richiedono l'header

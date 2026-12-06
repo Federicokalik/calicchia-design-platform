@@ -1,6 +1,7 @@
 /**
  * OpenAI API client for Hono
  */
+import { notConfigured } from '../not-configured';
 
 const OPENAI_API_KEY = process.env.OPENAI_API_KEY;
 const OPENAI_API_URL = 'https://api.openai.com/v1';
@@ -21,7 +22,7 @@ export function isOpenAIConfigured(): boolean {
  */
 export async function fetchModels(): Promise<OpenAIModel[]> {
   if (!OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione con l'AI non configurata", 'OPENAI_API_KEY'));
   }
 
   const response = await fetch(`${OPENAI_API_URL}/models`, {
@@ -96,7 +97,7 @@ export interface ChatCompletionOptions {
  */
 export async function createChatCompletion(options: ChatCompletionOptions): Promise<string> {
   if (!OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione con l'AI non configurata", 'OPENAI_API_KEY'));
   }
 
   const body: Record<string, any> = {
@@ -302,7 +303,7 @@ const VALID_BLOCK_TYPES = new Set(['heading', 'text', 'button', 'image', 'divide
  * are allowed in heading/text and survive downstream rendering.
  */
 export async function generateMarketingEmailCopy(opts: MarketingEmailCopyOptions): Promise<MarketingEmailCopy> {
-  if (!OPENAI_API_KEY) throw new Error('OPENAI_API_KEY non configurata');
+  if (!OPENAI_API_KEY) throw new Error(notConfigured("Generazione con l'AI non configurata", 'OPENAI_API_KEY'));
 
   const {
     prompt, tone = 'professionale', goal, audience,
@@ -425,7 +426,7 @@ export interface WrittenArticle {
  */
 export async function writeArticle(options: ArticleWritingOptions): Promise<WrittenArticle> {
   if (!OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione con l'AI non configurata", 'OPENAI_API_KEY'));
   }
 
   const {

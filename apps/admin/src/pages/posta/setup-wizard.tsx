@@ -277,7 +277,7 @@ export function SetupWizard({ onSaved }: SetupWizardProps) {
       </div>
 
       <p className="text-xs text-muted-foreground text-center mt-4">
-        La password non viene mai mostrata al client una volta salvata. È cifrata AES-256-GCM nel DB usando <code>MAIL_ENC_KEY</code>.
+        Una volta salvata, la password non si vede più: resta cifrata sul server.
       </p>
     </div>
   );

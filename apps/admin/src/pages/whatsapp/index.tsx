@@ -795,12 +795,12 @@ export default function WhatsAppInboxPage() {
                 size="icon" variant="ghost" className="h-8 w-8"
                 onClick={() => syncMutation.mutate()}
                 disabled={syncMutation.isPending}
-                title="Importa chat + messaggi esistenti da GOWA (backfill)"
+                title="Importa le chat e i messaggi già presenti sul telefono"
               >
                 {syncMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
               </Button>
               <Link to="/whatsapp/events">
-                <Button size="icon" variant="ghost" className="h-8 w-8" title="Eventi side-channel (gruppi, newsletter, chiamate)">
+                <Button size="icon" variant="ghost" className="h-8 w-8" title="Altre notifiche (gruppi, canali, chiamate)">
                   <Activity className="h-3.5 w-3.5" />
                 </Button>
               </Link>
@@ -826,9 +826,9 @@ export default function WhatsAppInboxPage() {
           </div>
 
           {status && !status.connected && (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-600 px-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-status-warning-foreground px-1">
               <AlertCircle className="h-3 w-3" />
-              {status.configured ? 'Non connesso' : (status.reason || 'GOWA non configurato')}
+              {status.configured ? 'Non connesso' : (status.reason || 'WhatsApp non configurato sul server')}
             </div>
           )}
 

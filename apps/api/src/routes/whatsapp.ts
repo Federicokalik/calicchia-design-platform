@@ -649,7 +649,7 @@ function getUser(c: any): ApiUser | null {
 
 whatsappAdmin.get('/status', async (c) => {
   if (!isWhatsAppConfigured()) {
-    return c.json({ configured: false, connected: false, reason: 'GOWA_URL non impostato' });
+    return c.json({ configured: false, connected: false, reason: 'WhatsApp non è configurato sul server' });
   }
   const status = await getWhatsAppStatus();
   // Sync su whatsapp_sessions per audit.

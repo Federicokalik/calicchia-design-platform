@@ -437,7 +437,7 @@ export default function PortfolioEditorPage() {
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Descrizione breve (per card index e SEO meta)</Label>
-                <Textarea {...form.register('description')} rows={3} placeholder="Una frase secca per la card del progetto e meta description fallback." />
+                <Textarea {...form.register('description')} rows={3} placeholder="Una frase secca per la scheda del lavoro: se manca la descrizione per Google, si usa questa." />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Brief (body del case study)</Label>
@@ -623,14 +623,14 @@ export default function PortfolioEditorPage() {
                 onChange={(url) => form.setValue('cover_image', url)}
               />
               <div className="space-y-1.5">
-                <Label className="text-xs">Alt text cover</Label>
+                <Label className="text-xs">Testo alternativo della copertina</Label>
                 <Input
                   {...form.register('cover_alt')}
                   placeholder="Descrizione concisa dell'immagine — usata da screen reader e SEO."
                   maxLength={250}
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  Vuoto = fallback automatico a "{form.watch('title') || 'titolo progetto'} — case study".
+                  Se lo lasci vuoto si usa "{form.watch('title') || 'titolo progetto'} — case study".
                 </p>
               </div>
             </div>

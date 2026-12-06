@@ -7,6 +7,7 @@ import { uploadFile, generateFileKey } from '../s3';
 import { generateVisualImagePrompt, isOpenAIConfigured } from './openai';
 import { logger } from '../logger';
 import { searchPhotos, trackDownloadLocation } from '../unsplash';
+import { notConfigured } from '../not-configured';
 
 const log = logger.child({ scope: 'cover' });
 
@@ -100,7 +101,7 @@ export async function generateCover(options: CoverGenerationOptions): Promise<Co
  */
 async function generateWithDalle(options: CoverGenerationOptions): Promise<CoverResult> {
   if (!OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione delle immagini con l'AI non configurata", 'OPENAI_API_KEY'));
   }
 
   const {
@@ -172,7 +173,7 @@ async function generateWithDalle(options: CoverGenerationOptions): Promise<Cover
  */
 async function generateWithZImage(options: CoverGenerationOptions): Promise<CoverResult> {
   if (!KIE_API_KEY) {
-    throw new Error('KIE_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione delle immagini con l'AI non configurata", 'KIE_API_KEY'));
   }
 
   const {
@@ -285,7 +286,7 @@ async function generateWithZImage(options: CoverGenerationOptions): Promise<Cove
  */
 async function searchUnsplash(options: CoverGenerationOptions): Promise<CoverResult> {
   if (!UNSPLASH_ACCESS_KEY) {
-    throw new Error('UNSPLASH_ACCESS_KEY non configurata');
+    throw new Error(notConfigured('Ricerca delle foto su Unsplash non configurata', 'UNSPLASH_ACCESS_KEY'));
   }
 
   const { topic, unsplashQuery } = options;
@@ -462,7 +463,7 @@ async function generateWithDalleCustom(options: {
   folder: string;
 }): Promise<CoverResult> {
   if (!OPENAI_API_KEY) {
-    throw new Error('OPENAI_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione delle immagini con l'AI non configurata", 'OPENAI_API_KEY'));
   }
 
   const response = await fetch('https://api.openai.com/v1/images/generations', {
@@ -515,7 +516,7 @@ async function generateWithZImageCustom(options: {
   folder: string;
 }): Promise<CoverResult> {
   if (!KIE_API_KEY) {
-    throw new Error('KIE_API_KEY non configurata');
+    throw new Error(notConfigured("Generazione delle immagini con l'AI non configurata", 'KIE_API_KEY'));
   }
 
   const createResponse = await fetch('https://api.kie.ai/api/v1/jobs/createTask', {
@@ -607,7 +608,7 @@ async function searchUnsplashCustom(options: {
   folder: string;
 }): Promise<CoverResult> {
   if (!UNSPLASH_ACCESS_KEY) {
-    throw new Error('UNSPLASH_ACCESS_KEY non configurata');
+    throw new Error(notConfigured('Ricerca delle foto su Unsplash non configurata', 'UNSPLASH_ACCESS_KEY'));
   }
 
   const { photos } = await searchPhotos(options.query, { perPage: 1, contentFilter: 'low' });

@@ -194,10 +194,10 @@ export function WhatsAppSection() {
     <div className="space-y-6">
       <div>
         <h2 className="text-lg font-semibold flex items-center gap-2">
-          <MessageCircle className="h-5 w-5" /> WhatsApp (GOWA)
+          <MessageCircle className="h-5 w-5" /> WhatsApp
         </h2>
         <p className="text-sm text-muted-foreground">
-          Gateway WhatsApp self-hosted su gowa.calicchia.design. Collega il numero, gestisci la sessione e il comportamento AI di default.
+          Il numero WhatsApp dello studio: collegalo, controlla la connessione e scegli come risponde l'AI nelle nuove conversazioni.
         </p>
       </div>
 
@@ -209,19 +209,19 @@ export function WhatsAppSection() {
             {isLoading ? (
               <p className="text-xs text-muted-foreground">Verifica in corso…</p>
             ) : !status?.configured ? (
-              <p className="text-xs text-amber-600">
-                {status?.reason || 'GOWA_URL non configurato nel .env'}
+              <p className="text-xs text-status-warning-foreground">
+                {status?.reason || 'WhatsApp non è configurato sul server: contatta chi gestisce il server.'}
               </p>
             ) : status?.connected ? (
               <div className="flex items-center gap-2 text-xs">
-                <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-200">
+                <Badge variant="success">
                   <CheckCircle2 className="h-3 w-3 mr-1" /> Connesso
                 </Badge>
                 {status.phone && <span className="text-muted-foreground">{status.phone}</span>}
                 {status.displayName && <span className="text-muted-foreground">— {status.displayName}</span>}
               </div>
             ) : (
-              <Badge variant="outline" className="bg-rose-50 text-rose-700 border-rose-200">
+              <Badge variant="danger">
                 <XCircle className="h-3 w-3 mr-1" /> Non connesso
               </Badge>
             )}
@@ -245,7 +245,7 @@ export function WhatsAppSection() {
                     <AlertDialogHeader>
                       <AlertDialogTitle>Disconnettere il numero WhatsApp?</AlertDialogTitle>
                       <AlertDialogDescription>
-                        La sessione corrente verrà terminata. Lo storico messaggi resta salvato. Per riconnettere dovrai scansionare di nuovo il QR.
+                        Il numero si scollega dal gestionale. I messaggi restano salvati. Per ricollegarlo dovrai inquadrare di nuovo il codice QR.
                       </AlertDialogDescription>
                     </AlertDialogHeader>
                     <AlertDialogFooter>
@@ -273,48 +273,48 @@ export function WhatsAppSection() {
       {/* Default AI mode */}
       <div className="rounded-xl border bg-card p-5 space-y-3">
         <div>
-          <p className="text-sm font-medium">Modalità AI di default (nuove conversazioni)</p>
+          <p className="text-sm font-medium">Risposte dell'AI nelle nuove conversazioni</p>
           <p className="text-xs text-muted-foreground">
-            Cambia il comportamento AI di una conversazione già esistente direttamente dall'inbox WhatsApp.
+            Per una conversazione già aperta lo cambi dalla chat, in WhatsApp.
           </p>
         </div>
         <div className="flex items-center gap-3">
           <Select value={currentMode} onValueChange={(v) => { setDefaultAiMode(v); saveModeMutation.mutate(v); }}>
             <SelectTrigger className="w-[260px] h-9 text-sm"><SelectValue /></SelectTrigger>
             <SelectContent>
-              <SelectItem value="off">Off — l'AI non interviene</SelectItem>
-              <SelectItem value="triage">Triage — bozza per approvazione</SelectItem>
-              <SelectItem value="auto_reply">Auto-reply — invio diretto</SelectItem>
+              <SelectItem value="off">Spenta: l'AI non interviene</SelectItem>
+              <SelectItem value="triage">Bozza: l'AI propone, tu approvi</SelectItem>
+              <SelectItem value="auto_reply">Automatica: l'AI risponde da sola</SelectItem>
             </SelectContent>
           </Select>
         </div>
         <div className="text-xs text-muted-foreground space-y-1 pt-2 border-t">
-          <p><b>Off</b>: messaggi entranti solo nell'inbox, risposta manuale.</p>
-          <p><b>Triage</b>: l'AI prepara una bozza, la trovi nell'inbox con i pulsanti "Approva e invia" / "Modifica" / "Scarta".</p>
-          <p><b>Auto-reply</b>: l'AI risponde subito, senza approvazione. Usalo solo per FAQ semplici.</p>
+          <p><b>Spenta</b>: i messaggi arrivano in WhatsApp e rispondi tu.</p>
+          <p><b>Bozza</b>: l'AI prepara una risposta, la trovi nella chat con i pulsanti "Approva e invia", "Modifica" e "Scarta".</p>
+          <p><b>Automatica</b>: l'AI risponde subito, senza approvazione. Usala solo per le domande semplici.</p>
         </div>
       </div>
 
       {/* Disclaimer GDPR primo contatto */}
       <div className="rounded-xl border bg-card p-5 space-y-3">
         <div>
-          <p className="text-sm font-medium">Disclaimer GDPR di primo contatto</p>
+          <p className="text-sm font-medium">Informativa privacy al primo contatto</p>
           <p className="text-xs text-muted-foreground">
-            Accodato automaticamente al primo messaggio outbound verso un numero mai contattato (obbligo art. 13 GDPR, decisione Garante 330/2025). Lascia vuoto per usare il testo di default.
+            Si aggiunge da sola al primo messaggio che mandi a un numero mai contattato (art. 13 GDPR, decisione del Garante 330/2025). Lascia vuoto per usare il testo predefinito.
           </p>
         </div>
         <Textarea
           value={disclaimer}
           onChange={(e) => { setDisclaimer(e.target.value); setDisclaimerDirty(true); }}
-          placeholder="Testo del disclaimer. Verrà aggiunto a capo dopo il messaggio dell'admin al primo contatto."
+          placeholder="Testo dell'informativa: va a capo dopo il tuo primo messaggio."
           className="min-h-[160px] text-sm font-mono"
         />
         {disclaimerHasContent && !disclaimerSentinelPresent && (
-          <div className="flex items-start gap-2 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <div className="flex items-start gap-2 rounded-md border border-status-warning/40 bg-status-warning-soft px-3 py-2 text-xs text-status-warning-foreground">
             <Info className="h-3.5 w-3.5 mt-0.5 shrink-0" />
             <div>
-              <p className="font-medium">Stringa <code>/clienti/preferenze</code> assente</p>
-              <p>Questa URL è la sentinella anti-doppio-disclaimer. Se il template non la contiene, il sistema potrebbe accodare il disclaimer due volte in alcuni edge case (es. messaggi composti manualmente). Consigliato includerla nel link "Gestione preferenze".</p>
+              <p className="font-medium">Manca il link alle preferenze (<code>/clienti/preferenze</code>)</p>
+              <p>Il gestionale lo usa per capire che l'informativa è già stata mandata: senza, in qualche caso (per esempio un messaggio scritto a mano) potrebbe aggiungerla due volte. Mettilo nel link "Gestione preferenze".</p>
             </div>
           </div>
         )}
@@ -397,15 +397,15 @@ export function WhatsAppSection() {
       {/* Prompt AI WhatsApp */}
       <div className="rounded-xl border bg-card p-5 space-y-3">
         <div>
-          <p className="text-sm font-medium">Prompt AI (system)</p>
+          <p className="text-sm font-medium">Istruzioni per l'AI</p>
           <p className="text-xs text-muted-foreground">
-            System prompt usato dall'IA per generare bozze e auto-reply su WhatsApp. Lascia vuoto per usare il prompt di default (audited). Per istruzioni specifiche a un singolo cliente, usa "Istruzioni AI" dentro la singola chat.
+            Le istruzioni con cui l'AI scrive bozze e risposte automatiche su WhatsApp. Lascia vuoto per usare quelle predefinite. Per un solo cliente usa "Istruzioni AI" dentro la sua chat.
           </p>
         </div>
         <Textarea
           value={aiPrompt}
           onChange={(e) => { setAiPrompt(e.target.value); setAiPromptDirty(true); }}
-          placeholder="Vuoto = prompt di default. Sovrascrivi solo se vuoi cambiare tono / regole base."
+          placeholder="Vuoto: istruzioni predefinite. Cambiale solo per modificare tono o regole di base."
           className="min-h-[180px] text-sm font-mono"
         />
         <div className="flex items-center justify-end gap-2">

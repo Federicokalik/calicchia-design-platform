@@ -15,6 +15,7 @@
  */
 
 import type { PalettePhoto, StoredCluster } from '@calicchia/shared/palette';
+import { notConfigured } from './not-configured';
 
 const API = 'https://api.unsplash.com';
 const PHOTO_ID = /^[\w-]{6,20}$/;
@@ -37,7 +38,7 @@ export const isUnsplashConfigured = (): boolean => getUnsplashKey() !== null;
 
 function requireKey(): string {
   const key = getUnsplashKey();
-  if (!key) throw new UnsplashError('UNSPLASH_ACCESS_KEY non configurata', 503);
+  if (!key) throw new UnsplashError(notConfigured('Ricerca delle foto su Unsplash non configurata', 'UNSPLASH_ACCESS_KEY'), 503);
   return key;
 }
 
