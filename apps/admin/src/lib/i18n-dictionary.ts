@@ -57,6 +57,7 @@ export const messages: Record<string, string> = {
   'nav.billing': 'Fatturazione',
   'nav.expenses': 'Spese',
   'nav.taxes': 'Tasse',
+  'nav.peperoni': 'Peperoni',
   'nav.domains': 'Domini',
   'nav.servicesCatalog': 'Servizi e listino',
   'nav.group.communications': 'Comunicazioni',

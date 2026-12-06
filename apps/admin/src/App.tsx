@@ -48,6 +48,7 @@ const CampagnaDetailPage = page(() => import('@/pages/marketing/campagne/detail'
 // Incassi e amministrazione
 const IncassiPage = page(() => import('@/pages/incassi'));
 const FatturePage = page(() => import('@/pages/fatture'));
+const PeperoniPage = page(() => import('@/pages/peperoni'));
 const FatturazionePage = page(() => import('@/pages/fatturazione'));
 const SpesePage = page(() => import('@/pages/spese'));
 const TassePage = page(() => import('@/pages/tasse'));
@@ -184,6 +185,7 @@ export default function App() {
           {/* Incassi e amministrazione */}
           <Route path="incassi" element={<IncassiPage />} />
           <Route path="fatture" element={<FatturePage />} />
+          <Route path="peperoni" element={<PeperoniPage />} />
           <Route path="fatturazione" element={<FatturazionePage />} />
           <Route path="spese" element={<SpesePage />} />
           <Route path="tasse" element={<TassePage />} />

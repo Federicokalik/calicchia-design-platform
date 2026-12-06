@@ -51,6 +51,7 @@ import { importRoutes } from './routes/import';
 import { stripeWebhook } from './routes/stripe-webhook';
 import { paypalWebhook } from './routes/paypal-webhook';
 import { einvoices, einvoiceWebhook } from './routes/einvoices';
+import { specialAgreements } from './routes/special-agreements';
 import { people, customerPeople } from './routes/people';
 import { paypal } from './routes/paypal';
 import { publicPay } from './routes/public-pay';
@@ -527,6 +528,8 @@ const protectedPaths = [
   '/api/money',
   // Fatture elettroniche (fase 4). Il webhook del provider è su /api/einvoice-webhook.
   '/api/einvoices',
+  // Peperoni: lavori non fatturati da te, con il loro accordo (192).
+  '/api/special-agreements',
   // Rubrica delle persone (fase 5).
   '/api/people',
   '/api/quotes-v2',
@@ -611,6 +614,7 @@ app.route('/api/customer-notes', customerNotes);
 app.route('/api/payment-tracker', paymentTracker);
 app.route('/api/money', money);
 app.route('/api/einvoices', einvoices);
+app.route('/api/special-agreements', specialAgreements);
 app.route('/api/people', people);
 app.route('/api/quotes-v2', quotesV2);
 app.route('/api/signables', signables);

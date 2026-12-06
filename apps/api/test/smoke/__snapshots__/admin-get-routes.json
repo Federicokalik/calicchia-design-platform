@@ -272,6 +272,8 @@
   "GET /api/settings/integrations-check": "tested",
   "GET /api/signables": "tested",
   "GET /api/signables/:id": "tested",
+  "GET /api/special-agreements": "tested",
+  "GET /api/special-agreements/:id": "tested",
   "GET /api/subscriptions": "tested",
   "GET /api/subscriptions/:id": "tested",
   "GET /api/system/jobs": "tested",
