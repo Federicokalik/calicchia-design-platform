@@ -1,8 +1,8 @@
 /**
  * Fase 0 del refactoring — integrità dei dati.
  *
- * 1. Eliminare un iscritto alla newsletter lasciava il contatto 'confirmed'
- *    nell'audience marketing: continuava a ricevere le campagne.
+ * 1. Eliminare un iscritto alla newsletter (oggi un contatto dell'Audience)
+ *    lasciava il contatto inviabile: continuava a ricevere le campagne.
  * 2. Le fatture erano ON DELETE CASCADE dal cliente (migrazione 174 → RESTRICT);
  *    il collegamento al progetto passa a SET NULL.
  * 3. /api/inbox contava la lunghezza di elenchi limitati a 20 e ignorava i
@@ -27,7 +27,6 @@ onBeforeDatabaseClose(async () => {
   if (emails.length) {
     await sql`DELETE FROM mkt_suppression WHERE email_norm = ANY(${emails})`;
     await sql`DELETE FROM mkt_contacts WHERE email_norm = ANY(${emails})`;
-    await sql`DELETE FROM newsletter_subscribers WHERE email = ANY(${emails})`;
   }
   if (projectIds.length) {
     await sql`DELETE FROM project_tasks WHERE project_id = ANY(${projectIds}::uuid[])`;
@@ -35,22 +34,28 @@ onBeforeDatabaseClose(async () => {
   }
 });
 
-describe('newsletter: eliminazione = stop alle campagne', () => {
-  test('il contatto marketing passa a unsubscribed e l’email è soppressa', async () => {
+// Dalla migrazione 186 gli iscritti alla newsletter sono contatti dell'Audience:
+// eliminarne uno dall'admin passa da /api/email-marketing/contacts/:id.
+describe('audience: eliminazione di un iscritto = stop alle campagne', () => {
+  test('il contatto sparisce e l’email resta soppressa (manual), anche se era già disiscritto', async () => {
     const email = `crm-integrity-${randomUUID().slice(0, 8)}@example.test`;
     emails.push(email);
-    const [sub] = await sql<Array<{ id: string }>>`
-      INSERT INTO newsletter_subscribers ${sql({ email, status: 'confirmed' })} RETURNING id
+    const [contact] = await sql<Array<{ id: string }>>`
+      INSERT INTO mkt_contacts ${sql({
+        email,
+        email_consent: 'confirmed',
+        consent_source: 'newsletter',
+        optin_confirmed_at: new Date(),
+        optin_confirmed_ip: '203.0.113.7',
+      })} RETURNING id
     `;
-    await sql`
-      INSERT INTO mkt_contacts ${sql({ email, email_consent: 'confirmed', subscriber_id: sub.id })}
-    `;
+    await sql`INSERT INTO mkt_suppression (email_norm, reason) VALUES (${email}, 'unsubscribed')`;
 
-    const res = await api.delete(`/api/newsletter/${sub.id}`, { auth: 'admin' });
+    const res = await api.delete(`/api/email-marketing/contacts/${contact.id}`, { auth: 'admin' });
     assert.equal(res.status, 200, res.text);
 
-    const [contact] = await sql<Array<{ email_consent: string }>>`SELECT email_consent FROM mkt_contacts WHERE email_norm = ${email}`;
-    assert.equal(contact.email_consent, 'unsubscribed');
+    const left = await sql`SELECT 1 FROM mkt_contacts WHERE email_norm = ${email}`;
+    assert.equal(left.length, 0);
     const [supp] = await sql<Array<{ reason: string }>>`SELECT reason FROM mkt_suppression WHERE email_norm = ${email}`;
     assert.equal(supp.reason, 'manual', 'la sync notturna non deve reinserirlo');
   });

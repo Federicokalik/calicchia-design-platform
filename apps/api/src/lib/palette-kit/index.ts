@@ -28,13 +28,12 @@ import { jsonb, sql } from '../../db';
 import { sendEmail } from '../email';
 import { logger } from '../logger';
 import { fireTrigger } from '../marketing/automation';
+import { addToNewsletterList, confirmDoubleOptin } from '../marketing/consent';
 import { renderPaletteKitConfirmEmail, renderPaletteKitEmail } from '../../templates/palette-kit-email';
 import { renderBrandKitPdf, type BrandKitPdfInput } from './pdf';
 
 const log = logger.child({ scope: 'palette-kit' });
 
-/** Lista della newsletter dedicata: si crea da sola al primo uso (cercata per nome). */
-export const PALETTE_KIT_LIST_NAME = 'Newsletter · Palette di settore';
 export const PALETTE_KIT_TAG = 'palette-kit';
 const CONSENT_SOURCE = 'palette-kit';
 const MAX_ATTEMPTS = 5;
@@ -45,7 +44,6 @@ const CONFIRM_COOLDOWN_MINUTES = 10;
 let renderPdf: (input: BrandKitPdfInput) => Promise<Buffer> = renderBrandKitPdf;
 let mailer: typeof sendEmail = sendEmail;
 let senderRunning = false;
-let cachedListId: string | null = null;
 
 /** Solo per i test: PDF e invio finti (niente Chromium né SMTP) e cache azzerate. */
 export const paletteKitTesting = {
@@ -58,7 +56,6 @@ export const paletteKitTesting = {
   reset(): void {
     renderPdf = renderBrandKitPdf;
     mailer = sendEmail;
-    cachedListId = null;
     senderRunning = false;
   },
 };
@@ -86,22 +83,6 @@ export function paletteKitConfirmUrl(token: string, locale: 'it' | 'en' = 'it'):
   return `${apiUrl()}/api/palette/kit/confirm?t=${encodeURIComponent(token)}${locale === 'en' ? '&l=en' : ''}`;
 }
 
-export async function ensureKitList(): Promise<string> {
-  if (cachedListId) return cachedListId;
-  const [found] = await sql<Array<{ id: string }>>`
-    SELECT id FROM mkt_lists WHERE name = ${PALETTE_KIT_LIST_NAME} ORDER BY created_at LIMIT 1`;
-  if (found) {
-    cachedListId = found.id;
-    return found.id;
-  }
-  const [created] = await sql<Array<{ id: string }>>`
-    INSERT INTO mkt_lists (name, description, kind, default_legal_basis)
-    VALUES (${PALETTE_KIT_LIST_NAME}, ${'Iscritti dal tool Palette di settore (brand kit in PDF), double opt-in.'}, 'static', 'consent')
-    RETURNING id`;
-  cachedListId = created.id;
-  return created.id;
-}
-
 export type KitRequestOutcome = 'queued' | 'cooldown' | 'suppressed';
 
 /**
@@ -120,10 +101,10 @@ export async function requestBrandKit(
   const name = req.name?.trim() || null;
   const [contact] = await sql<Array<{ id: string; email_consent: string }>>`
     INSERT INTO mkt_contacts
-      (email, first_name, email_consent, email_legal_basis, consent_source,
+      (email, first_name, email_consent, consent_source,
        consent_ip, consent_user_agent, consent_collected_at, tags)
     VALUES
-      (${email}, ${name}, 'unconfirmed', 'consent', ${CONSENT_SOURCE},
+      (${email}, ${name}, 'unconfirmed', ${CONSENT_SOURCE},
        ${meta.ip}, ${meta.userAgent}, now(), ${[PALETTE_KIT_TAG]})
     ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
       first_name = COALESCE(mkt_contacts.first_name, EXCLUDED.first_name),
@@ -175,7 +156,7 @@ export async function peekBrandKitToken(token: string): Promise<'pending' | 'alr
   return row.confirmed_at ? 'already' : 'pending';
 }
 
-export async function confirmBrandKit(token: string, ip: string | null): Promise<KitConfirmOutcome> {
+export async function confirmBrandKit(token: string, ip: string | null, userAgent: string | null = null): Promise<KitConfirmOutcome> {
   if (!UUID_RE.test(token)) return 'invalid';
   const [req] = await sql<Array<{ id: string; contact_id: string }>>`
     UPDATE palette_kit_requests
@@ -187,17 +168,15 @@ export async function confirmBrandKit(token: string, ip: string | null): Promise
     return state === 'already' ? 'already' : 'invalid';
   }
 
-  const [confirmed] = await sql<Array<{ id: string }>>`
-    UPDATE mkt_contacts
-    SET email_consent = 'confirmed', consent_collected_at = now(), updated_at = now()
-    WHERE id = ${req.contact_id} AND email_consent = 'unconfirmed'
-    RETURNING id`;
-  const listId = await ensureKitList();
-  await sql`INSERT INTO mkt_list_members (list_id, contact_id, source)
-            VALUES (${listId}, ${req.contact_id}, 'form') ON CONFLICT DO NOTHING`;
-
-  if (confirmed) void fireTrigger('contact_created', req.contact_id);
-  void fireTrigger('list_joined', req.contact_id, { listId });
+  // Prova del double opt-in sul contatto (data, IP, user agent del clic) e
+  // ingresso nella lista Newsletter: il kit è un'iscrizione alla newsletter.
+  // Un contatto revocato resta revocato: niente lista, niente invio.
+  const { outcome } = await confirmDoubleOptin(req.contact_id, { ip, userAgent });
+  if (outcome === 'confirmed' || outcome === 'already') {
+    const listId = await addToNewsletterList(req.contact_id, 'palette-kit');
+    if (outcome === 'confirmed') void fireTrigger('contact_created', req.contact_id);
+    void fireTrigger('list_joined', req.contact_id, { listId });
+  }
   // Invio subito; se fallisce ci riprova il cron.
   void runPaletteKitSender().catch((err) => log.warn({ err }, 'invio del brand kit dopo la conferma fallito'));
   return 'confirmed';
@@ -210,9 +189,9 @@ interface PendingRow {
   attempts: number;
   email: string;
   first_name: string | null;
-  email_consent: string;
+  /** mkt_email_block_reason: null = il contatto può ricevere la newsletter (e il kit). */
+  block_reason: string | null;
   unsubscribe_token: string;
-  suppressed: boolean;
 }
 
 function slugForFile(palette: BrandPalette): string {
@@ -220,7 +199,7 @@ function slugForFile(palette: BrandPalette): string {
 }
 
 async function sendOne(row: PendingRow): Promise<void> {
-  if (row.email_consent !== 'confirmed' || row.suppressed) {
+  if (row.block_reason) {
     await sql`UPDATE palette_kit_requests SET attempts = ${MAX_ATTEMPTS}, last_error = 'contatto non iscritto'
               WHERE id = ${row.id}`;
     return;
@@ -291,9 +270,9 @@ export async function runPaletteKitSender(): Promise<void> {
           next_attempt_at = now() + make_interval(mins => 5 * (r.attempts + 1) * (r.attempts + 1))
       FROM picked, mkt_contacts c
       WHERE r.id = picked.id AND c.id = r.contact_id
-      RETURNING r.id, r.palette, r.sector_label, r.attempts, c.email, c.first_name, c.email_consent,
+      RETURNING r.id, r.palette, r.sector_label, r.attempts, c.email, c.first_name,
                 c.unsubscribe_token,
-                EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = c.email_norm) AS suppressed`;
+                mkt_email_block_reason(c) AS block_reason`;
     for (const row of rows) await sendOne(row);
   } finally {
     senderRunning = false;
@@ -308,7 +287,7 @@ export async function cleanupPaletteKit(): Promise<void> {
     DELETE FROM mkt_contacts c
     WHERE c.consent_source = ${CONSENT_SOURCE} AND c.email_consent = 'unconfirmed'
       AND c.created_at < now() - interval '7 days'
-      AND c.lead_id IS NULL AND c.customer_id IS NULL AND c.subscriber_id IS NULL
+      AND c.lead_id IS NULL AND c.customer_id IS NULL
       AND NOT EXISTS (SELECT 1 FROM mkt_list_members m WHERE m.contact_id = c.id)
       AND NOT EXISTS (SELECT 1 FROM palette_kit_requests r WHERE r.contact_id = c.id AND r.confirmed_at IS NOT NULL)`;
   await sql`DELETE FROM palette_kit_requests WHERE confirmed_at IS NULL AND created_at < now() - interval '7 days'`;

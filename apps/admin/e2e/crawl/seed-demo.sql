@@ -42,7 +42,7 @@ DELETE FROM expenses          WHERE id::text LIKE 'b0000000-%';
 DELETE FROM services          WHERE id::text LIKE 'c0000000-%';
 DELETE FROM blog_posts        WHERE id::text LIKE 'd0000000-%';
 DELETE FROM projects          WHERE id::text LIKE 'e0000000-%';
-DELETE FROM newsletter_subscribers WHERE email LIKE '%@example.test';
+DELETE FROM mkt_contacts      WHERE email LIKE '%@example.test' AND consent_source = 'newsletter';
 DELETE FROM gdpr_requests     WHERE email LIKE '%@example.test';
 DELETE FROM customers         WHERE id::text LIKE '10000000-%';
 
@@ -208,7 +208,8 @@ INSERT INTO blog_posts (id, slug, title, content, excerpt) VALUES
 INSERT INTO projects (id, slug, title) VALUES
  ('e0000000-0000-4000-8000-000000000001', 'officina-verdi-ecommerce', 'E-commerce Officina Verdi');
 
-INSERT INTO newsletter_subscribers (email) VALUES ('iscritto1@example.test'), ('iscritto2@example.test');
+-- Iscritti alla newsletter (dalla 186 sono contatti dell'Audience): richiesta senza conferma.
+INSERT INTO mkt_contacts (email, consent_source) VALUES ('iscritto1@example.test', 'newsletter'), ('iscritto2@example.test', 'newsletter');
 INSERT INTO gdpr_requests (email, request_type) VALUES ('sara.fontana@example.test', 'access');
 
 COMMIT;

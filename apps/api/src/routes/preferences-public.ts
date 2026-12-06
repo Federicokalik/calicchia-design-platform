@@ -1,8 +1,9 @@
 /**
  * Public preferences endpoint — accesso senza login tramite preferences_token.
  *
- * Pattern: come il link unsubscribe della newsletter (newsletter.ts:50-62), ma
- * granulare per canale/categoria. Rate limit applicato in app.ts.
+ * Pattern: come un link di disiscrizione, ma granulare per canale/categoria.
+ * "Email marketing" spento passa dalla revoca unica (lib/marketing/consent.ts).
+ * Rate limit applicato in app.ts.
  *
  * GET   /api/preferences/:token  → ritorna riga corrente (404 se token invalido)
  * PATCH /api/preferences/:token  → aggiorna toggle (transactional non scrivibile)
@@ -10,6 +11,7 @@
 
 import { Hono } from 'hono';
 import { sql } from '../db';
+import { revokeEmailMarketing } from '../lib/marketing/consent';
 
 export const preferencesPublic = new Hono();
 
@@ -56,8 +58,16 @@ preferencesPublic.patch('/:token', async (c) => {
     SET ${sql(updates)}, updated_via = 'public-token', updated_at = now()
     WHERE preferences_token = ${token}
     RETURNING id, whatsapp_transactional, whatsapp_operational, whatsapp_marketing,
-              email_operational, email_marketing, sms_transactional, preferences_token
-  ` as PrefsRow[];
+              email_operational, email_marketing, sms_transactional, preferences_token,
+              customer_id, lead_id, email
+  ` as Array<PrefsRow & { customer_id: string | null; lead_id: string | null; email: string | null }>;
   if (!updated.length) return c.json({ error: 'Not Found' }, 404);
-  return c.json({ preferences: updated[0] });
+  const { customer_id: customerId, lead_id: leadId, email, ...preferences } = updated[0];
+  // "Email marketing" spento = disiscrizione unica (audience, soppressione,
+  // sequenze dei lead). Riaccenderlo da un link non annulla una revoca: serve
+  // un nuovo double opt-in (o il portale, per i clienti).
+  if (updates.email_marketing === false) {
+    await revokeEmailMarketing({ customerId, leadId, email }, { via: 'preferenze' });
+  }
+  return c.json({ preferences });
 });

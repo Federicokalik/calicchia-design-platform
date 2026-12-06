@@ -152,7 +152,7 @@ paletteKit.post('/confirm', async (c) => {
   const token = typeof form.t === 'string' ? form.t : '';
   const locale = pageLocale(form.l);
   try {
-    const state = await confirmBrandKit(token, getClientIp(c));
+    const state = await confirmBrandKit(token, getClientIp(c), (c.req.header('user-agent') ?? '').slice(0, 512) || null);
     return c.html(page(state, locale), STATUS[state]);
   } catch (err) {
     log.warn({ err }, 'conferma brand kit fallita');

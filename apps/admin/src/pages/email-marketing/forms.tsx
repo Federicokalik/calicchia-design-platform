@@ -20,7 +20,7 @@ import { apiFetch } from '@/lib/api';
 
 interface MktForm {
   id: string; name: string; slug: string; status: string;
-  double_optin: boolean; submission_count: number; target_list_id: string | null;
+  submission_count: number; target_list_id: string | null;
 }
 
 export default function FormsPage() {
@@ -72,7 +72,7 @@ export default function FormsPage() {
               </div>
               <div className="flex items-center gap-2 flex-wrap">
                 <Badge variant="secondary" className="text-[10px] gap-1"><Inbox className="h-3 w-3" />{f.submission_count} iscrizioni</Badge>
-                {f.double_optin && <Badge variant="outline" className="text-[10px]">double opt-in</Badge>}
+                <Badge variant="outline" className="text-[10px]">double opt-in</Badge>
                 {f.status === 'disabled' && <Badge variant="outline" className="text-[10px]">disattivo</Badge>}
               </div>
               <Button variant="outline" size="sm" className="w-full gap-1.5" onClick={() => setSnippetFor(f)}>
@@ -95,7 +95,6 @@ function CreateFormDialog({ open, onOpenChange, lists }: {
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [targetListId, setTargetListId] = useState('');
-  const [doubleOptin, setDoubleOptin] = useState(true);
   const [audienceType, setAudienceType] = useState('warm');
   const [allowedOrigins, setAllowedOrigins] = useState('');
   const [successMessage, setSuccessMessage] = useState('Iscrizione ricevuta. Controlla la tua email.');
@@ -106,9 +105,7 @@ function CreateFormDialog({ open, onOpenChange, lists }: {
       body: JSON.stringify({
         name,
         target_list_id: targetListId || null,
-        double_optin: doubleOptin,
         audience_type: audienceType,
-        default_legal_basis: 'consent',
         allowed_origins: allowedOrigins.split(',').map((o) => o.trim()).filter(Boolean),
         success_message: successMessage,
       }),
@@ -127,7 +124,7 @@ function CreateFormDialog({ open, onOpenChange, lists }: {
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>Nuovo form di iscrizione</DialogTitle>
-          <DialogDescription>Campi predefiniti: Email + Nome. Embeddabile su qualsiasi sito.</DialogDescription>
+          <DialogDescription>Campi predefiniti: Email + Nome. Embeddabile su qualsiasi sito, con double opt-in.</DialogDescription>
         </DialogHeader>
         <div className="space-y-3">
           <div className="space-y-1.5">
@@ -161,10 +158,10 @@ function CreateFormDialog({ open, onOpenChange, lists }: {
             <Label className="text-xs">Messaggio di successo</Label>
             <Textarea value={successMessage} onChange={(e) => setSuccessMessage(e.target.value)} className="min-h-[60px]" />
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={doubleOptin} onChange={(e) => setDoubleOptin(e.target.checked)} />
-            Double opt-in (email di conferma — consigliato)
-          </label>
+          <p className="text-xs text-muted-foreground">
+            Double opt-in sempre: chi si iscrive riceve un'email di conferma e riceve campagne solo dopo il clic
+            (data, IP e browser della conferma restano come prova del consenso). Nella lista Newsletter entra alla conferma.
+          </p>
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Annulla</Button>

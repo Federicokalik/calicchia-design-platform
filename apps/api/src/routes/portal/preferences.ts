@@ -10,6 +10,7 @@
 
 import { Hono } from 'hono';
 import { sql } from '../../db';
+import { restoreEmailMarketingForCustomer, revokeEmailMarketing } from '../../lib/marketing/consent';
 import { portalClientAuth, type PortalEnv } from './auth';
 
 export const preferencesRoutes = new Hono<PortalEnv>();
@@ -85,6 +86,15 @@ preferencesRoutes.patch('/', portalClientAuth, async (c) => {
     SET ${sql(updates)}, updated_via = 'portal', updated_at = now()
     WHERE customer_id = ${customerId}
   `;
+  // Email marketing: spento = disiscrizione unica (audience, soppressione,
+  // sequenze dei lead); riacceso dal cliente autenticato = la revoca per
+  // disiscrizione decade e vale di nuovo la sua base (cliente che ha comprato
+  // o double opt-in già provato).
+  if (updates.email_marketing === false) {
+    await revokeEmailMarketing({ customerId }, { via: 'portale' });
+  } else if (updates.email_marketing === true) {
+    await restoreEmailMarketingForCustomer(customerId);
+  }
   const row = await ensureRow(customerId);
   return c.json({ preferences: row });
 });

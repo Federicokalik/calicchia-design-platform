@@ -1,75 +1,40 @@
 /**
- * Audience sync — projects the CRM systems-of-record (newsletter_subscribers,
- * leads, customers) into the unified `mkt_contacts` marketing layer.
+ * Audience sync — proietta lead e clienti nell'audience marketing
+ * (`mkt_contacts`). Gli iscritti alla newsletter vivono già lì (migrazione
+ * 186): non c'è più una fonte separata da copiare.
  *
- * Design invariants:
- *  - ONE-WAY: sources are authoritative for CRM; mkt_contacts is a projection.
- *  - CONSENT-MONOTONIC: a sync NEVER weakens a stronger/protective consent state
- *    (unsubscribed/bounced/complained are sticky; confirmed is never downgraded).
- *  - ENRICHMENT-ONLY: existing non-null fields are preserved (COALESCE); the sync
- *    only fills gaps, so manual admin edits are not clobbered.
- *  - IDEMPOTENT: dedup via the partial unique index on email_norm + ON CONFLICT.
+ * Invarianti:
+ *  - ONE-WAY: lead e clienti restano la fonte; mkt_contacts è una proiezione.
+ *  - IL CONSENSO NON SI CREA QUI: i contatti nascono 'unconfirmed' e senza
+ *    prova. La base giuridica (consent_basis) la calcola il database: un lead
+ *    non è inviabile, un cliente lo è se ha comprato (incasso o preventivo
+ *    firmato), chiunque lo è dopo un double opt-in con prova.
+ *  - ENRICHMENT-ONLY: i campi già valorizzati restano (COALESCE), le modifiche
+ *    a mano dall'admin non vengono sovrascritte.
+ *  - IDEMPOTENT: dedup sull'indice unico parziale di email_norm + ON CONFLICT.
  *  - Contatti eliminati a mano dall'Audience (soppressione 'manual') non
  *    vengono reimportati.
- *    Only rows WITH an email are synced (phone-only CRM rows would duplicate on
- *    re-run since there is no phone arbiter — those are added manually instead).
+ *    Solo righe CON email (senza un arbitro sul telefono la sync duplicherebbe
+ *    i contatti di solo telefono: quelli si aggiungono a mano).
  */
 
 import { sql } from '../../db';
 import { logger } from '../logger';
+import { refreshConsentBasis } from './eligibility';
 
 const log = logger.child({ scope: 'audience-sync' });
 
-// Shared consent-merge CASE: keep protective states, allow escalation to
-// confirmed, never downgrade. Referenced via string interpolation of a constant
-// (no user input) into the ON CONFLICT clause.
-const CONSENT_MERGE = sql`
-  CASE
-    WHEN mkt_contacts.email_consent IN ('unsubscribed','bounced','complained')
-      THEN mkt_contacts.email_consent
-    WHEN EXCLUDED.email_consent IN ('unsubscribed','bounced','complained')
-      THEN EXCLUDED.email_consent
-    WHEN EXCLUDED.email_consent = 'confirmed' THEN 'confirmed'
-    ELSE mkt_contacts.email_consent
-  END`;
-
-/** Sync confirmed/pending/unsubscribed newsletter subscribers → mkt_contacts. */
-export async function syncFromSubscribers(): Promise<number> {
-  const res = await sql`
-    INSERT INTO mkt_contacts
-      (email, first_name, subscriber_id, email_consent, email_legal_basis,
-       audience_type, consent_source, consent_ip, consent_user_agent, consent_collected_at)
-    SELECT ns.email, ns.name, ns.id,
-      CASE ns.status
-        WHEN 'confirmed' THEN 'confirmed'
-        WHEN 'unsubscribed' THEN 'unsubscribed'
-        ELSE 'unconfirmed' END,
-      'consent', 'warm', COALESCE(ns.source, 'website'),
-      ns.consent_ip, ns.consent_user_agent, ns.created_at
-    FROM newsletter_subscribers ns
-    WHERE ns.email IS NOT NULL
-      AND NOT EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = lower(btrim(ns.email)) AND s.reason = 'manual')
-    ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
-      subscriber_id = COALESCE(mkt_contacts.subscriber_id, EXCLUDED.subscriber_id),
-      first_name    = COALESCE(mkt_contacts.first_name, EXCLUDED.first_name),
-      email_consent = ${CONSENT_MERGE},
-      consent_ip    = COALESCE(mkt_contacts.consent_ip, EXCLUDED.consent_ip),
-      updated_at    = now()
-  `;
-  return res.count;
-}
-
-/** Sync leads → mkt_contacts (warm, soft opt-in — they engaged with us). */
+/** Sync leads → mkt_contacts (warm, senza consenso: non ricevono campagne). */
 export async function syncFromLeads(): Promise<number> {
   const res = await sql`
     INSERT INTO mkt_contacts
       (email, first_name, phone, company, lead_id, email_consent,
-       email_legal_basis, audience_type, consent_source, tags)
+       audience_type, consent_source, tags)
     SELECT l.email, l.name, l.phone, l.company, l.id,
-      'unconfirmed', 'soft_optin', 'warm', COALESCE('lead:' || l.source, 'lead'),
+      'unconfirmed', 'warm', COALESCE('lead:' || l.source, 'lead'),
       COALESCE(l.tags, '{}')
     FROM leads l
-    WHERE l.email IS NOT NULL
+    WHERE l.email IS NOT NULL AND l.anonymized_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = lower(btrim(l.email)) AND s.reason = 'manual')
     ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
       lead_id    = COALESCE(mkt_contacts.lead_id, EXCLUDED.lead_id),
@@ -81,16 +46,16 @@ export async function syncFromLeads(): Promise<number> {
   return res.count;
 }
 
-/** Sync customers → mkt_contacts (existing business relationship). */
+/** Sync customers → mkt_contacts (soft opt-in solo se hanno comprato: lo decide il database). */
 export async function syncFromCustomers(): Promise<number> {
   const res = await sql`
     INSERT INTO mkt_contacts
       (email, first_name, phone, company, customer_id, email_consent,
-       email_legal_basis, audience_type, consent_source)
+       audience_type, consent_source)
     SELECT c.email, c.contact_name, c.phone, c.company_name, c.id,
-      'unconfirmed', 'soft_optin', 'warm', 'customer'
+      'unconfirmed', 'warm', 'customer'
     FROM customers c
-    WHERE c.email IS NOT NULL
+    WHERE c.email IS NOT NULL AND c.anonymized_at IS NULL
       AND NOT EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = lower(btrim(c.email)) AND s.reason = 'manual')
     ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
       customer_id = COALESCE(mkt_contacts.customer_id, EXCLUDED.customer_id),
@@ -131,10 +96,11 @@ export async function syncWaConsent(): Promise<number> {
  *  source doesn't abort the others. */
 export async function syncAudience(): Promise<void> {
   for (const [name, fn] of [
-    ['subscribers', syncFromSubscribers],
     ['leads', syncFromLeads],
     ['customers', syncFromCustomers],
     ['wa-consent', syncWaConsent],
+    // Ultima: incassi e preventivi firmati del giorno cambiano la base.
+    ['consent-basis', refreshConsentBasis],
   ] as const) {
     try {
       const n = await fn();
@@ -142,31 +108,5 @@ export async function syncAudience(): Promise<void> {
     } catch (err) {
       log.error({ err, source: name }, 'audience sync failed');
     }
-  }
-}
-
-/**
- * Inline hook: called when a newsletter subscriber confirms double opt-in, so the
- * marketing projection reflects the new consent immediately (not at the next
- * daily cron). Escalates the matching mkt_contact to confirmed.
- */
-export async function syncSubscriberConfirmed(subscriberId: string): Promise<void> {
-  try {
-    await sql`
-      INSERT INTO mkt_contacts
-        (email, first_name, subscriber_id, email_consent, email_legal_basis,
-         audience_type, consent_source, consent_ip, consent_collected_at)
-      SELECT ns.email, ns.name, ns.id, 'confirmed', 'consent', 'warm',
-        COALESCE(ns.source, 'website'), ns.confirmed_ip, ns.confirmed_at
-      FROM newsletter_subscribers ns
-      WHERE ns.id = ${subscriberId} AND ns.email IS NOT NULL
-      ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
-        subscriber_id = COALESCE(mkt_contacts.subscriber_id, EXCLUDED.subscriber_id),
-        email_consent = ${CONSENT_MERGE},
-        consent_ip    = COALESCE(mkt_contacts.consent_ip, EXCLUDED.consent_ip),
-        updated_at    = now()
-    `;
-  } catch (err) {
-    log.warn({ err, subscriberId }, 'inline subscriber-confirmed sync failed');
   }
 }

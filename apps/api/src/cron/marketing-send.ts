@@ -93,21 +93,37 @@ async function drainEmailCampaign(camp: CampaignRow): Promise<void> {
     return;
   }
 
-  // Load personalization vars for the claimed contacts in one round-trip.
+  // Load personalization vars for the claimed contacts in one round-trip, con
+  // l'idoneità di adesso: una campagna pianificata giorni fa non scrive a chi
+  // nel frattempo si è disiscritto o ha perso la base del consenso.
   const contactIds = batch.map((b) => b.contact_id).filter(Boolean);
   const varsById = new Map<string, PersonalizationVars>();
+  const blockedById = new Map<string, string>();
   if (contactIds.length) {
-    const rows = await sql<Array<{ id: string } & PersonalizationVars>>`
-      SELECT id, first_name, last_name, company, role, email
-      FROM mkt_contacts WHERE id = ANY(${contactIds})`;
-    for (const r of rows) varsById.set(r.id, r);
+    const rows = await sql<Array<{ id: string; block_reason: string | null } & PersonalizationVars>>`
+      SELECT mc.id, mc.first_name, mc.last_name, mc.company, mc.role, mc.email,
+             mkt_email_block_reason(mc) AS block_reason
+      FROM mkt_contacts mc WHERE mc.id = ANY(${contactIds})`;
+    for (const r of rows) {
+      varsById.set(r.id, r);
+      if (r.block_reason) blockedById.set(r.id, r.block_reason);
+    }
   }
 
   log.info({ campaignId: camp.id, batch: batch.length }, 'sending batch');
   let sent = 0;
   let failed = 0;
+  let skipped = 0;
   let lastError: string | null = null;
   for (const msg of batch) {
+    const blocked = blockedById.get(msg.contact_id);
+    if (blocked) {
+      const skipReason = ['revoked', 'suppressed', 'opposed', 'bounced', 'complained'].includes(blocked)
+        ? 'unsubscribed' : blocked === 'no_email' ? 'invalid' : 'no_consent';
+      await sql`UPDATE mkt_messages SET status='skipped', skip_reason=${skipReason} WHERE id=${msg.id}`;
+      skipped++;
+      continue;
+    }
     const unsubscribeUrl = `${API_URL}/api/mkt-track/u/${msg.unsubscribe_token}`;
     const vars = varsById.get(msg.contact_id);
     try {
@@ -134,6 +150,7 @@ async function drainEmailCampaign(camp: CampaignRow): Promise<void> {
     }
   }
   if (sent) await sql`UPDATE mkt_campaigns SET total_sent = total_sent + ${sent}, updated_at=now() WHERE id=${camp.id}`;
+  if (skipped) await sql`UPDATE mkt_campaigns SET total_skipped = total_skipped + ${skipped}, updated_at=now() WHERE id=${camp.id}`;
   if (failed) {
     reportJobProblem(JOB, `Campagna ${camp.id}: ${failed} invii falliti su ${batch.length} (${lastError})`, {
       campaign_id: camp.id,

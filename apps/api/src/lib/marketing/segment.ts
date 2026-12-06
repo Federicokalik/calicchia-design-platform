@@ -3,7 +3,8 @@
  *
  * A saved segment (`mkt_segments.definition`) is a small JSON object describing
  * filters over mkt_contacts. This compiles it to a postgres-js fragment that can
- * be embedded as `... WHERE 1=1 ${buildSegmentWhere(def)}`. All values flow
+ * be embedded as `... FROM mkt_contacts mc WHERE 1=1 ${buildSegmentWhere(def)}`
+ * (alias mc obbligatorio: il filtro per lista lo usa). All values flow
  * through parameter binding (no string interpolation → no SQL injection).
  */
 
@@ -24,6 +25,16 @@ export function buildSegmentWhere(def: SegmentDefinition): Fragment {
 
   if (def.email_consent?.length) {
     parts.push(sql`email_consent = ANY(${def.email_consent}::text[])`);
+  }
+  if (def.consent_basis?.length) {
+    parts.push(sql`consent_basis = ANY(${def.consent_basis}::text[])`);
+  }
+  if (def.consent_source?.length) {
+    parts.push(sql`consent_source = ANY(${def.consent_source}::text[])`);
+  }
+  // Alias mc: tutti i chiamanti leggono `FROM mkt_contacts mc`.
+  if (def.lists_any?.length) {
+    parts.push(sql`EXISTS (SELECT 1 FROM mkt_list_members lm WHERE lm.contact_id = mc.id AND lm.list_id = ANY(${def.lists_any}::uuid[]))`);
   }
   if (def.wa_consent?.length) {
     parts.push(sql`wa_consent = ANY(${def.wa_consent}::text[])`);

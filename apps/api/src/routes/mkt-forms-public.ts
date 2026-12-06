@@ -1,8 +1,8 @@
 /**
  * Embeddable marketing forms — PUBLIC (not in protectedPaths).
  *   GET  /:slug/embed.js  → self-contained JS snippet (renders the form anywhere)
- *   POST /:slug/submit    → create/upsert contact + (double opt-in) confirm email
- *   GET  /confirm?token=  → confirm double opt-in
+ *   POST /:slug/submit    → create/upsert contact + email di conferma (double opt-in sempre)
+ *   GET  /confirm?token=  → conferma del double opt-in con prova (data, IP, user agent)
  *
  * Per-form origin allowlist + optional Turnstile captcha guard abuse. Submissions
  * never weaken a stronger consent (confirmed/unsubscribed are sticky).
@@ -13,6 +13,7 @@ import { captcha } from '../lib/captcha';
 import { getClientIp } from '../lib/client-ip';
 import { sendMarketingFormConfirmEmail } from '../lib/email-marketing';
 import { fireTrigger } from '../lib/marketing/automation';
+import { confirmDoubleOptin, isUuid, needsConfirmation, type ConsentState } from '../lib/marketing/consent';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'mkt-forms' });
@@ -23,7 +24,7 @@ const isEmail = (s: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length 
 interface FormRow {
   id: string; slug: string; name: string; fields: { name: string; label: string; type: string; required?: boolean }[];
   success_message: string; submit_label: string; target_list_id: string | null;
-  default_legal_basis: string; audience_type: string; double_optin: boolean;
+  audience_type: string;
   allowed_origins: string[]; captcha_site_key_id: string | null; tags: string[];
   style: { accent?: string; radius?: string }; status: string;
 }
@@ -86,37 +87,48 @@ mktFormsPublic.post('/:slug/submit', async (c) => {
 
   const clientIp = getClientIp(c);
   const ua = (c.req.header('user-agent') ?? '').slice(0, 512) || null;
-  const consent = form.double_optin ? 'unconfirmed' : 'confirmed';
 
-  // Upsert contact (consent-monotonic: never downgrade confirmed/unsubscribed).
-  const [contact] = await sql`
+  // Upsert del contatto. Il consenso non nasce qui: serve la conferma dal link
+  // (double opt-in sempre, migrazione 186). Una revoca resta revoca; la prova
+  // della richiesta (IP, user agent, fonte) si aggiorna finché la conferma non c'è.
+  const [contact] = await sql<Array<ConsentState & { id: string; double_optin_token: string }>>`
     INSERT INTO mkt_contacts
-      (email, first_name, last_name, phone, email_consent, email_legal_basis, audience_type,
+      (email, first_name, last_name, phone, email_consent, audience_type,
        consent_source, consent_ip, consent_user_agent, consent_collected_at, tags)
     VALUES
       (${email}, ${data.first_name || data.name || null}, ${data.last_name || null}, ${data.phone || null},
-       ${consent}, ${form.default_legal_basis}, ${form.audience_type},
+       'unconfirmed', ${form.audience_type},
        ${'form:' + form.slug}, ${clientIp}, ${ua}, now(), ${form.tags})
     ON CONFLICT (email_norm) WHERE email IS NOT NULL DO UPDATE SET
       first_name = COALESCE(mkt_contacts.first_name, EXCLUDED.first_name),
       phone = COALESCE(mkt_contacts.phone, EXCLUDED.phone),
-      email_consent = CASE
-        WHEN mkt_contacts.email_consent IN ('unsubscribed','bounced','complained','confirmed')
-          THEN mkt_contacts.email_consent
-        ELSE EXCLUDED.email_consent END,
-      consent_ip = COALESCE(mkt_contacts.consent_ip, EXCLUDED.consent_ip),
+      consent_source = CASE WHEN mkt_contacts.optin_confirmed_at IS NULL AND mkt_contacts.consent_revoked_at IS NULL
+        THEN EXCLUDED.consent_source ELSE mkt_contacts.consent_source END,
+      consent_ip = CASE WHEN mkt_contacts.optin_confirmed_at IS NULL AND mkt_contacts.consent_revoked_at IS NULL
+        THEN EXCLUDED.consent_ip ELSE mkt_contacts.consent_ip END,
+      consent_user_agent = CASE WHEN mkt_contacts.optin_confirmed_at IS NULL AND mkt_contacts.consent_revoked_at IS NULL
+        THEN EXCLUDED.consent_user_agent ELSE mkt_contacts.consent_user_agent END,
+      consent_collected_at = CASE WHEN mkt_contacts.optin_confirmed_at IS NULL AND mkt_contacts.consent_revoked_at IS NULL
+        THEN EXCLUDED.consent_collected_at ELSE mkt_contacts.consent_collected_at END,
       updated_at = now()
-    RETURNING id, double_optin_token, email_consent`;
+    RETURNING id, double_optin_token, email_consent, consent_revoked_at, optin_confirmed_at, optin_confirmed_ip,
+      EXISTS (SELECT 1 FROM mkt_suppression s WHERE s.email_norm = mkt_contacts.email_norm) AS suppressed`;
 
+  // La lista Newsletter si raggiunge solo confermando (vedi /confirm); le
+  // altre liste del form accolgono subito la richiesta (le campagne filtrano
+  // comunque per consenso).
   if (form.target_list_id) {
     await sql`INSERT INTO mkt_list_members (list_id, contact_id, source)
-              VALUES (${form.target_list_id}, ${contact.id}, 'form') ON CONFLICT DO NOTHING`;
+              SELECT l.id, ${contact.id}, 'form' FROM mkt_lists l
+              WHERE l.id = ${form.target_list_id} AND l.system_key IS NULL
+              ON CONFLICT DO NOTHING`;
   }
   await sql`INSERT INTO mkt_form_submissions (form_id, contact_id, data, consent_ip, consent_user_agent, origin)
             VALUES (${form.id}, ${contact.id}, ${sql.json(data as never)}, ${clientIp}, ${ua}, ${origin ?? null})`;
 
-  // Double opt-in → send confirm (only if still unconfirmed). Fire-and-forget.
-  if (form.double_optin && contact.email_consent === 'unconfirmed') {
+  // Email di conferma a chi non ha ancora la prova (anche se risultava
+  // "confermato" senza prova): risponde alla richiesta appena fatta.
+  if (needsConfirmation(contact)) {
     // La funzione ritorna { success: false } senza lanciare: senza il .then
     // un invio fallito non lasciava traccia e il contatto restava unconfirmed.
     sendMarketingFormConfirmEmail({ to: email, name: data.first_name || data.name, token: contact.double_optin_token })
@@ -124,10 +136,8 @@ mktFormsPublic.post('/:slug/submit', async (c) => {
       .catch((err) => log.warn({ err, email }, 'form confirm email failed'));
   }
 
-  // Fire automation triggers (fire-and-forget). form_submitted always; for a
-  // single-opt-in form the contact is already confirmed → contact_created too.
+  // Automazioni: form_submitted subito; contact_created alla conferma.
   fireTrigger('form_submitted', contact.id, { formId: form.id }).catch(() => {});
-  if (!form.double_optin) fireTrigger('contact_created', contact.id).catch(() => {});
 
   return c.json({ success: true, message: form.success_message });
 });
@@ -135,14 +145,26 @@ mktFormsPublic.post('/:slug/submit', async (c) => {
 // ── confirm ───────────────────────────────────────────
 mktFormsPublic.get('/confirm', async (c) => {
   const token = c.req.query('token');
-  if (!token) return c.html(confirmPage(false), 400);
-  const [updated] = await sql`
-    UPDATE mkt_contacts SET email_consent = 'confirmed', consent_collected_at = now(), updated_at = now()
-    WHERE double_optin_token = ${token}::uuid AND email_consent = 'unconfirmed'
-    RETURNING id`;
-  // Confirmed → now a real subscriber; fire the contact_created trigger.
-  if (updated) fireTrigger('contact_created', updated.id).catch(() => {});
-  return c.html(confirmPage(!!updated), updated ? 200 : 404);
+  if (!isUuid(token)) return c.html(confirmPage(false), 400);
+  const [ct] = await sql<Array<{ id: string }>>`SELECT id FROM mkt_contacts WHERE double_optin_token = ${token}::uuid`;
+  if (!ct) return c.html(confirmPage(false), 404);
+  // Prova del double opt-in: data, IP e user agent del clic.
+  const { outcome } = await confirmDoubleOptin(ct.id, {
+    ip: getClientIp(c),
+    userAgent: c.req.header('user-agent') ?? null,
+  });
+  if (outcome === 'confirmed') {
+    // Liste dei form compilati dal contatto, Newsletter compresa.
+    await sql`
+      INSERT INTO mkt_list_members (list_id, contact_id, source)
+      SELECT DISTINCT f.target_list_id, ${ct.id}::uuid, 'form'
+      FROM mkt_form_submissions s JOIN mkt_forms f ON f.id = s.form_id
+      WHERE s.contact_id = ${ct.id} AND f.target_list_id IS NOT NULL
+      ON CONFLICT DO NOTHING`;
+    fireTrigger('contact_created', ct.id).catch(() => {});
+  }
+  const ok = outcome === 'confirmed' || outcome === 'already';
+  return c.html(confirmPage(ok), ok ? 200 : 404);
 });
 
 function confirmPage(ok: boolean): string {

@@ -1,8 +1,12 @@
+import { unsubscribeFooter } from './_audit';
+
 export interface AuditEmail3Data {
   name: string;
   industrySimilar: string;
   microCase: string;
   bookingUrl: string;
+  /** Link di disiscrizione unico delle sequenze (lib/marketing/consent.ts). */
+  unsubscribeUrl: string;
 }
 
 function esc(value: string | null | undefined): string {
@@ -28,6 +32,7 @@ export function renderAuditEmail3(data: AuditEmail3Data): { subject: string; htm
     <p>Se ti suona, 15 minuti qui: <a href="${esc(data.bookingUrl)}">${esc(data.bookingUrl)}</a>.<br>
     Se non ti suona, nessun problema: non ti riscrivo.</p>
     <p>Federico</p>
+    ${unsubscribeFooter(data.unsubscribeUrl)}
   </div>
 </body>
 </html>`;

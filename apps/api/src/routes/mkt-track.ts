@@ -3,6 +3,8 @@
  *   GET /o/:msgId          → open pixel (1x1 gif)
  *   GET /c/:token?m=:msgId → click redirect (to a registered URL only)
  *   GET /u/:token          → one-click unsubscribe (unified across channels)
+ *   GET /sequenza?c=&t=    → disiscrizione dalle email delle sequenze dei lead
+ * Tutte le disiscrizioni passano da revokeEmailMarketing (lib/marketing/consent.ts).
  *
  * IP is minimized to a /24 (v4) or /48 (v6) subnet — never stored in full.
  * Counters on mkt_campaigns are incremented only on the FIRST open/click per
@@ -12,6 +14,7 @@ import { Hono } from 'hono';
 import { sql } from '../db';
 import { getClientIp } from '../lib/client-ip';
 import { logger } from '../lib/logger';
+import { revokeEmailMarketing, revokeFromFormContact, verifyLeadSequenceUnsubscribe } from '../lib/marketing/consent';
 
 const log = logger.child({ scope: 'mkt-track' });
 export const mktTrack = new Hono();
@@ -93,17 +96,11 @@ async function resolveUnsubToken(token: string): Promise<{ contactId: string; em
 }
 
 async function applyUnsub(r: { contactId: string; emailNorm: string | null; campaignId: string | null; messageId: string | null }, ip: string | null, ua: string | null): Promise<void> {
+  // Revoca unica (contatto, soppressione, preferenze, sequenze dei lead).
   // Idempotente: GET + POST one-click (Gmail) o un link scanner sullo stesso
   // messaggio contavano più disiscrizioni per un solo contatto.
-  const changed = await sql`
-    UPDATE mkt_contacts SET email_consent = 'unsubscribed', updated_at = now()
-    WHERE id = ${r.contactId} AND email_consent <> 'unsubscribed'
-    RETURNING id`;
-  if (r.emailNorm) {
-    await sql`INSERT INTO mkt_suppression (email_norm, reason) VALUES (${r.emailNorm}, 'unsubscribed')
-              ON CONFLICT (email_norm) DO NOTHING`;
-  }
-  if (changed.length === 0) return;
+  const { revoked } = await revokeEmailMarketing({ contactId: r.contactId, email: r.emailNorm }, { via: 'link' });
+  if (!revoked.includes(r.contactId)) return;
   if (r.campaignId) await sql`UPDATE mkt_campaigns SET total_unsub = total_unsub + 1 WHERE id = ${r.campaignId}`;
   await sql`INSERT INTO mkt_events (message_id, campaign_id, contact_id, type, ip_trunc, user_agent)
             VALUES (${r.messageId}, ${r.campaignId}, ${r.contactId}, 'unsubscribe', ${ip}, ${ua})`;
@@ -131,6 +128,30 @@ mktTrack.post('/u/:token', async (c) => {
     const r = await resolveUnsubToken(token);
     if (r) await applyUnsub(r, null, null);
   } catch (err) { log.warn({ err }, 'one-click unsubscribe failed'); }
+  return c.body(null, 200);
+});
+
+// Link delle sequenze dei lead (audit, palette): id del messaggio del form
+// firmato, stessa revoca dei link delle campagne.
+mktTrack.get('/sequenza', async (c) => {
+  const contactId = c.req.query('c') ?? '';
+  if (!verifyLeadSequenceUnsubscribe(contactId, c.req.query('t') ?? '')) return c.html(unsubPage(false), 400);
+  try {
+    const found = await revokeFromFormContact(contactId, 'sequenza');
+    return c.html(unsubPage(found), found ? 200 : 404);
+  } catch (err) {
+    log.warn({ err }, 'sequence unsubscribe failed');
+    return c.html(unsubPage(false), 500);
+  }
+});
+
+// One-click (List-Unsubscribe-Post, RFC 8058): stessi parametri nella query.
+mktTrack.post('/sequenza', async (c) => {
+  const contactId = c.req.query('c') ?? '';
+  if (!verifyLeadSequenceUnsubscribe(contactId, c.req.query('t') ?? '')) return c.body(null, 400);
+  try {
+    await revokeFromFormContact(contactId, 'sequenza');
+  } catch (err) { log.warn({ err }, 'one-click sequence unsubscribe failed'); }
   return c.body(null, 200);
 });
 

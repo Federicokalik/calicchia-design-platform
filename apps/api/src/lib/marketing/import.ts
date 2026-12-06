@@ -4,7 +4,28 @@
  * metadata so no data is lost. Shared by the /import/preview (dry-run) and
  * /import/commit endpoints.
  */
+import { isIP } from 'node:net';
 import { importRowSchema, IMPORT_FIELD_ALIASES, type ImportRow } from '@calicchia/shared';
+
+export interface ImportedOptinProof {
+  at: Date;
+  ip: string;
+  userAgent: string | null;
+}
+
+/**
+ * Prova del double opt-in presente nel file (colonne data e IP della
+ * conferma). Senza entrambe, o con valori non credibili (data futura o non
+ * leggibile, IP non valido), il contatto importato non è inviabile.
+ */
+export function importedOptinProof(row: ImportRow): ImportedOptinProof | null {
+  if (!row.optin_confirmed_at || !row.optin_confirmed_ip) return null;
+  const at = new Date(row.optin_confirmed_at);
+  if (Number.isNaN(at.getTime()) || at.getTime() > Date.now() + 60_000) return null;
+  const ip = row.optin_confirmed_ip.trim();
+  if (!isIP(ip)) return null;
+  return { at, ip, userAgent: row.optin_user_agent?.trim() || null };
+}
 
 export type FieldMapping = Record<string, keyof ImportRow | 'ignore'>;
 

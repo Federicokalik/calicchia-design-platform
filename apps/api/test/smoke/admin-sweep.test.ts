@@ -3,7 +3,7 @@
  *
  * Le route vengono lette dalla tabella reale dell'app Hono (`app.routes`):
  * sono "admin" le GET sotto i prefissi protetti da authMiddleware in app.ts
- * più quelli con l'auth inline (contacts, newsletter, gdpr-requests,
+ * più quelli con l'auth inline (contacts, gdpr-requests,
  * cookie-consent), cioè `getAdminPrefixes()` del gateway MCP. Per ognuna, con
  * fixture realistiche create una volta (_admin-sweep-fixtures.ts):
  *
@@ -272,7 +272,6 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   'GET /api/export/customers': () => CSV_AND_JSON,
   'GET /api/export/domains': () => CSV_AND_JSON,
   'GET /api/export/invoices': () => CSV_AND_JSON,
-  'GET /api/export/newsletter': () => CSV_AND_JSON,
   'GET /api/mail/links/entity/:type/:id': (ids) => ({ params: { type: 'cliente', id: ids.customer } }),
   'GET /api/mail/messages': (ids) => ({ query: { account_id: ids.mailAccount } }),
   'GET /api/portal-admin/translations/:entity/:id': (ids) => ({ params: { entity: 'client_projects', id: ids.project } }),

@@ -4,7 +4,7 @@
  * Pubbliche (montate in app.ts prima dei protectedPaths, con rate limit per IP):
  *   GET  /api/palette/search?q=&locale=it|en  ricerca libera → foto Unsplash con i colori estratti
  *   POST /api/palette/download { ids }        registra l'uso delle foto (linee guida Unsplash)
- *   GET|POST /api/palette/unsubscribe?c=&t=   esce dalla sequenza email palette-onboarding
+ *   GET|POST /api/palette/unsubscribe?c=&t=   link delle email palette già spedite: disiscrizione unica
  * Protetta (paletteAdmin, in protectedPaths):
  *   GET  /api/palette/searches                registro anonimo delle ricerche per l'admin
  *
@@ -40,7 +40,7 @@ import {
   UnsplashError,
   type UnsplashPhoto,
 } from '../lib/unsplash';
-import { unsubscribePaletteSequence, verifyPaletteUnsubscribe } from '../jobs/lead-palette-sequence';
+import { unsubscribeFromPaletteLink, verifyPaletteUnsubscribe } from '../jobs/lead-palette-sequence';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'palette' });
@@ -430,7 +430,7 @@ palette.post('/download', async (c) => {
 function unsubscribePage(ok: boolean): string {
   const title = ok ? 'Disiscrizione completata' : 'Link non valido';
   const msg = ok
-    ? 'Non riceverai più le email sulla tua palette. Per qualsiasi cosa puoi sempre scrivermi dal sito.'
+    ? 'Non riceverai più email promozionali da Calicchia Design, né quelle sulla tua palette. Per qualsiasi cosa puoi sempre scrivermi dal sito.'
     : 'Il link di disiscrizione non è valido.';
   return `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${title}</title></head>
 <body style="font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;background:#FAFAF7;display:flex;min-height:100vh;align-items:center;justify-content:center;margin:0">
@@ -446,7 +446,7 @@ palette.get('/unsubscribe', async (c) => {
   const contactId = c.req.query('c') ?? '';
   if (!verifyPaletteUnsubscribe(contactId, c.req.query('t') ?? '')) return c.html(unsubscribePage(false), 400);
   try {
-    await unsubscribePaletteSequence(contactId);
+    await unsubscribeFromPaletteLink(contactId);
     return c.html(unsubscribePage(true));
   } catch (err) {
     log.warn({ err }, 'disiscrizione palette fallita');
@@ -459,7 +459,7 @@ palette.post('/unsubscribe', async (c) => {
   const contactId = c.req.query('c') ?? '';
   if (!verifyPaletteUnsubscribe(contactId, c.req.query('t') ?? '')) return c.body(null, 400);
   try {
-    await unsubscribePaletteSequence(contactId);
+    await unsubscribeFromPaletteLink(contactId);
   } catch (err) {
     log.warn({ err }, 'disiscrizione one-click palette fallita');
   }

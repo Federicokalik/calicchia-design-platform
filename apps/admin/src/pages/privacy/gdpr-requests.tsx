@@ -263,7 +263,7 @@ export default function GdprRequestsPage() {
                 <div className="space-y-3 pt-2 text-sm">
                   <p>
                     Stai per cancellare tutti i dati personali associati a <strong>{eraseConfirmFor.email}</strong>.
-                    Contatti, newsletter, conversazioni WhatsApp, sessioni portale e preferenze comunicazione verranno
+                    Contatti, audience marketing (iscrizione alla newsletter compresa), conversazioni WhatsApp, sessioni portale e preferenze comunicazione verranno
                     eliminati. Cliente/lead collegati a fatture verranno anonimizzati (i record fiscali sopravvivono per
                     obbligo di legge 10 anni).
                   </p>

@@ -22,9 +22,7 @@ const formSchema = z.object({
   success_message: z.string().trim().max(500).optional(),
   submit_label: z.string().trim().max(60).optional(),
   target_list_id: z.string().uuid().optional().nullable(),
-  default_legal_basis: z.enum(['consent', 'legitimate_interest_b2b', 'soft_optin']).optional(),
   audience_type: z.enum(['warm', 'cold']).optional(),
-  double_optin: z.boolean().optional(),
   allowed_origins: z.array(z.string().trim().max(255)).max(20).optional(),
   captcha_site_key_id: z.string().trim().max(80).optional().nullable(),
   tags: z.array(z.string().trim().max(60)).max(20).optional(),
@@ -58,16 +56,16 @@ formsRouter.post('/', async (c) => {
   const exists = await sql`SELECT 1 FROM mkt_forms WHERE slug = ${slug}`;
   if (exists.length) slug = `${slug}-${Math.random().toString(36).slice(2, 6)}`;
 
+  // Double opt-in sempre (migrazione 186): il consenso vale solo con la conferma.
   const [form] = await sql`
     INSERT INTO mkt_forms
-      (name, slug, fields, success_message, submit_label, target_list_id, default_legal_basis,
-       audience_type, double_optin, allowed_origins, captcha_site_key_id, tags, style)
+      (name, slug, fields, success_message, submit_label, target_list_id,
+       audience_type, allowed_origins, captcha_site_key_id, tags, style)
     VALUES
       (${d.name}, ${slug}, ${sql.json((d.fields ?? DEFAULT_FIELDS) as never)},
        ${d.success_message ?? 'Iscrizione ricevuta. Controlla la tua email.'},
        ${d.submit_label ?? 'Iscriviti'}, ${d.target_list_id ?? null},
-       ${d.default_legal_basis ?? 'consent'}, ${d.audience_type ?? 'warm'},
-       ${d.double_optin ?? true}, ${d.allowed_origins ?? []}, ${d.captcha_site_key_id ?? null},
+       ${d.audience_type ?? 'warm'}, ${d.allowed_origins ?? []}, ${d.captcha_site_key_id ?? null},
        ${d.tags ?? []}, ${sql.json((d.style ?? {}) as never)})
     RETURNING *`;
   return c.json({ form }, 201);
@@ -95,9 +93,7 @@ formsRouter.patch('/:id', async (c) => {
       success_message = ${d.success_message ?? existing.success_message},
       submit_label = ${d.submit_label ?? existing.submit_label},
       target_list_id = ${d.target_list_id ?? existing.target_list_id},
-      default_legal_basis = ${d.default_legal_basis ?? existing.default_legal_basis},
       audience_type = ${d.audience_type ?? existing.audience_type},
-      double_optin = ${d.double_optin ?? existing.double_optin},
       allowed_origins = ${d.allowed_origins ?? existing.allowed_origins},
       captcha_site_key_id = ${d.captcha_site_key_id ?? existing.captcha_site_key_id},
       tags = ${d.tags ?? existing.tags},

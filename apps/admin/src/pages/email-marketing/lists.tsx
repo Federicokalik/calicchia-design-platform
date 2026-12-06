@@ -23,6 +23,8 @@ interface MktList {
   name: string;
   description: string | null;
   kind: 'static' | 'imported';
+  /** Liste usate dal codice (newsletter): non si eliminano. */
+  system_key: string | null;
   member_count: number;
   created_at: string;
 }
@@ -86,15 +88,20 @@ export default function ListsPage() {
                   <h3 className="font-medium truncate">{l.name}</h3>
                   {l.description && <p className="text-xs text-muted-foreground line-clamp-2">{l.description}</p>}
                 </div>
-                <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setDeleteFor(l)} aria-label="Elimina">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </Button>
+                {!l.system_key && (
+                  <Button size="icon" variant="ghost" className="h-7 w-7 shrink-0" onClick={() => setDeleteFor(l)} aria-label="Elimina">
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </Button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <Badge variant="secondary" className="text-[10px] gap-1">
                   <Users className="h-3 w-3" />{l.member_count} contatti
                 </Badge>
                 {l.kind === 'imported' && <Badge variant="outline" className="text-[10px]">importata</Badge>}
+                {l.system_key === 'newsletter' && (
+                  <Badge variant="outline" className="text-[10px]">solo double opt-in</Badge>
+                )}
               </div>
             </div>
           ))}
