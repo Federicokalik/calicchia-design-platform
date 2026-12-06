@@ -29,6 +29,7 @@ import {
   QUOTE_STATUS_META, canCancelQuote, canSendQuote, effectiveQuoteStatus, validUntilDate,
 } from '@/lib/quote-status';
 import { formatPlanDate, type PlanOption } from '@/lib/payment-plan';
+import { formatDate, formatDateTime, formatEuro } from '@/lib/format';
 
 /** Voci del registro della firma (signature_audit_log.action). */
 const AUDIT_LABELS: Record<string, string> = {
@@ -95,14 +96,14 @@ export default function PreventivoDetailPage() {
   const status = quote ? effectiveQuoteStatus(quote) : 'draft';
   const statusMeta = QUOTE_STATUS_META[status];
 
-  useTopbar({ title: quote?.title || 'Dettaglio Preventivo', subtitle: quote ? '€' + parseFloat(quote.total || '0').toLocaleString('it-IT') : '' });
+  useTopbar({ title: quote?.title || 'Dettaglio Preventivo', subtitle: quote ? formatEuro(quote.total || 0) : '' });
   useSetAiEntityContext(
     quote
       ? {
           kind: 'preventivo',
           id: String(quote.id ?? id ?? ''),
           title: quote.title || 'Preventivo',
-          summary: [`€${parseFloat(quote.total || '0').toLocaleString('it-IT')}`, statusMeta.label].filter(Boolean).join(' · '),
+          summary: [formatEuro(quote.total || 0), statusMeta.label].filter(Boolean).join(' · '),
         }
       : null,
   );
@@ -148,7 +149,7 @@ export default function PreventivoDetailPage() {
           <p className="text-sm text-muted-foreground mt-1">
             {quote.customer_name || 'Nessun cliente'}
             {quote.company_name ? ` · ${quote.company_name}` : ''}
-            {' · '}€{parseFloat(quote.total || '0').toLocaleString('it-IT')}
+            {' · '}{formatEuro(quote.total || 0)}
             {validUntil && quote.status !== 'signed' && !cancelled && (
               <span className={cn(expired && 'text-amber-600 dark:text-amber-400')}>
                 {' · '}{expired ? 'scaduto il' : 'valido fino al'} {formatPlanDate(validUntil)}
@@ -266,7 +267,7 @@ export default function PreventivoDetailPage() {
         <div className="flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3 text-sm text-muted-foreground">
           <Ban className="mt-0.5 h-4 w-4 shrink-0" />
           <span>
-            Annullato{quote.cancelled_at ? ` il ${new Date(quote.cancelled_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'long', year: 'numeric' })}` : ''}
+            Annullato{quote.cancelled_at ? ` il ${formatDate(quote.cancelled_at, 'long')}` : ''}
             {quote.cancel_reason ? `: ${quote.cancel_reason}` : ''}. Il link di firma non funziona più.
           </span>
         </div>
@@ -304,24 +305,24 @@ export default function PreventivoDetailPage() {
               <div key={i} className="grid grid-cols-1 sm:grid-cols-[1fr_80px_100px_100px] gap-2 sm:gap-4 px-4 py-3 border-b last:border-b-0 text-sm">
                 <span>{item.description || '—'}</span>
                 <span className="text-muted-foreground">{item.quantity}</span>
-                <span className="text-muted-foreground">€{parseFloat(item.unit_price || 0).toFixed(2)}</span>
-                <span className="font-medium">€{parseFloat(item.total || 0).toFixed(2)}</span>
+                <span className="text-muted-foreground">{formatEuro(item.unit_price || 0)}</span>
+                <span className="font-medium">{formatEuro(item.total || 0)}</span>
               </div>
             ))}
             {/* Totals */}
             <div className="px-4 py-3 bg-muted/30 space-y-1">
               <div className="flex justify-end gap-8 text-sm">
                 <span className="text-muted-foreground">Subtotale</span>
-                <span className="w-24 text-right">€{parseFloat(quote.subtotal || 0).toFixed(2)}</span>
+                <span className="w-24 text-right">{formatEuro(quote.subtotal || 0)}</span>
               </div>
               <div className="flex justify-end gap-8 text-sm">
                 <span className="text-muted-foreground">IVA ({quote.tax_rate}%)</span>
-                <span className="w-24 text-right">€{parseFloat(quote.tax_amount || 0).toFixed(2)}</span>
+                <span className="w-24 text-right">{formatEuro(quote.tax_amount || 0)}</span>
               </div>
               <Separator />
               <div className="flex justify-end gap-8 text-base font-semibold">
                 <span>Totale</span>
-                <span className="w-24 text-right">€{parseFloat(quote.total || 0).toFixed(2)}</span>
+                <span className="w-24 text-right">{formatEuro(quote.total || 0)}</span>
               </div>
             </div>
           </div>
@@ -380,7 +381,7 @@ export default function PreventivoDetailPage() {
                   </span>
                   {item.received && item.received_at && (
                     <span className="text-[10px] text-muted-foreground">
-                      {new Date(item.received_at).toLocaleDateString('it-IT')}
+                      {formatDate(item.received_at)}
                     </span>
                   )}
                 </div>
@@ -414,7 +415,7 @@ export default function PreventivoDetailPage() {
                     <p className="text-sm font-medium">{AUDIT_LABELS[entry.action] ?? entry.action.replace(/_/g, ' ')}</p>
                     {auditDetail(entry) && <p className="text-xs text-muted-foreground">{auditDetail(entry)}</p>}
                     <div className="text-[10px] text-muted-foreground mt-0.5">
-                      {new Date(entry.created_at).toLocaleString('it-IT')}
+                      {formatDateTime(entry.created_at)}
                       {entry.ip_address && ` · IP: ${entry.ip_address}`}
                     </div>
                   </div>

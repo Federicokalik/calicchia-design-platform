@@ -8,7 +8,8 @@
  * sostituiti), finestra degli eventi (singoli da -90 a +365 giorni, serie
  * sempre), filtri (niente cancellati, niente eventi delle iscrizioni, niente
  * altri calendari), serie con TZID Europe/Rome e VTIMEZONE, all-day come DATE,
- * escaping e folding RFC 5545, token disabilitato e rigenerazione dall'admin.
+ * escaping e folding RFC 5545, token disabilitato e rigenerato (dall'admin con
+ * l'API v2 dei calendari sullo store Radicale, con la facade su PgLegacyStore).
  *
  * Gli snapshot sono in __snapshots__/feed.contract.json e restano la baseline
  * F0 (PgLegacyStore). Con lo store Radicale (CALENDAR_BACKEND=radicale) il feed
@@ -41,7 +42,7 @@ import { isRadicaleBackend, useCalendarBackend } from '../helpers/calendar-backe
 import { createNormalizer, type SnapshotNormalizer } from '../helpers/normalize';
 import { freezeTime, restoreTime } from '../helpers/clock';
 import { cancelBooking } from '../../src/lib/calendar/booking';
-import { getBookingsCalendar } from '../../src/lib/calendar/calendars';
+import { getBookingsCalendar, rotateFeedToken, updateCalendar } from '../../src/lib/calendar/calendars';
 import { updateEvent } from '../../src/lib/calendar/events';
 import type { Calendar, CalendarEvent } from '../../src/lib/calendar/types';
 import {
@@ -61,7 +62,7 @@ useCalendarBackend();
 const store = httpContractStore(
   'feed',
   'feed.contract.test.ts',
-  'Feed ICS pubblico GET /api/calendar/feed/<token>.ics e gestione del token dall\'admin (toggle e rotate-token) ' +
+  'Feed ICS pubblico GET /api/calendar/feed/<token>.ics, anche dopo toggle e rotate-token dall\'admin ' +
     'sullo scenario di test/contracts/feed.contract.test.ts: richiesta, status, header e corpo normalizzati ' +
     '(righe iCalendar dopo l\'unfold, DTSTAMP e UID sostituiti). Baseline F0 su PgLegacyStore.',
 );
@@ -481,6 +482,45 @@ test('feed: token non valido (400), sconosciuto (404) e percorso senza .ics', as
   record('feed/404-senza-estensione', bare, normalizer({ condiviso: token }), { method: 'GET', path: `/api/calendar/feed/${token}` });
 });
 
+// ─── Gestione del feed dall'admin ───────────────────────────────
+//
+// Dalla fase 8 l'admin gestisce il feed solo con l'API v2 dei calendari
+// (PATCH /v2/calendars/:id con ics_feed_enabled, POST /v2/calendars/:id/rotate-token),
+// che lavora sullo store Radicale. Con PgLegacyStore la v2 risponde 409
+// STORE_MODE_UNSUPPORTED e non esiste più una route admin per il feed: lo
+// stato si cambia con la facade (lo stesso codice che usavano le route v1),
+// così il contratto del feed pubblico resta verificato su entrambi gli store.
+
+const V2_CALENDARS = '/api/admin/calendar/v2/calendars';
+
+/** Feed attivato o disattivato come farebbe l'admin; con Radicale verifica la risposta della v2. */
+async function setFeedEnabled(cal: Calendar, enabled: boolean): Promise<void> {
+  if (!isRadicaleBackend()) {
+    const updated = await updateCalendar(cal.id, { ics_feed_enabled: enabled });
+    assert.equal(updated?.ics_feed_enabled, enabled);
+    return;
+  }
+  const res = await api.patch(`${V2_CALENDARS}/${cal.id}`, { auth: 'admin', body: { ics_feed_enabled: enabled } });
+  assert.equal(res.status, 200, res.text);
+  assert.equal(res.json.ics_feed_enabled, enabled);
+  assert.equal(res.json.feed_url, enabled ? `https://api.caldes.test${feedPath(await feedToken(cal))}` : null);
+  assert.equal('ics_feed_token' in res.json, false, 'la vista v2 non espone il token');
+}
+
+/** Token rigenerato come farebbe l'admin; restituisce il nuovo token (letto dal database). */
+async function rotateToken(cal: Calendar): Promise<string> {
+  if (!isRadicaleBackend()) {
+    const rotated = await rotateFeedToken(cal.id);
+    assert.ok(rotated);
+    return rotated.ics_feed_token;
+  }
+  const res = await api.post(`${V2_CALENDARS}/${cal.id}/rotate-token`, { auth: 'admin', body: {} });
+  assert.equal(res.status, 200, res.text);
+  const token = await feedToken(cal);
+  assert.equal(res.json.feed_url, res.json.ics_feed_enabled ? `https://api.caldes.test${feedPath(token)}` : null);
+  return token;
+}
+
 test('feed: disattivato dall\'admin → 404 con lo stesso token; riattivato → di nuovo 200', async () => {
   const cal = await fx.calendar({ key: 'toggle', name: 'Feed da disattivare', blocks_availability: false });
   await fx.event({ calendar: cal, summary: 'Evento del feed', start_time: romeIso('2027-03-10', '09:00'), end_time: romeIso('2027-03-10', '10:00') });
@@ -488,45 +528,29 @@ test('feed: disattivato dall\'admin → 404 con lo stesso token; riattivato → 
   const n = () => normalizer({ toggle: token }).alias(cal.id, 'calendar:toggle');
   assert.equal((await api.get(feedPath(token))).status, 200);
 
-  const off = await api.put(`/api/admin/calendar/calendars/${cal.id}`, { auth: 'admin', body: { ics_feed_enabled: false } });
-  assert.equal(off.status, 200, off.text);
-  assert.equal(off.json.calendar.ics_feed_enabled, false);
-  assert.equal(off.json.calendar.ics_feed_url, null);
-  assert.equal(off.json.calendar.ics_feed_token, token, 'il token resta quello di prima');
-  record('admin/feed-disattivato', off, n(), {
-    method: 'PUT', path: `/api/admin/calendar/calendars/${cal.id}`, body: { ics_feed_enabled: false }, auth: 'admin',
-  });
+  await setFeedEnabled(cal, false);
+  assert.equal(await feedToken(cal), token, 'il token resta quello di prima');
 
   const disabled = await api.get(feedPath(token));
   assert.equal(disabled.status, 404);
   assert.equal(disabled.text, 'Feed not found or disabled');
   record('feed/404-disattivato', disabled, n(), { method: 'GET', path: feedPath(token) });
 
-  const on = await api.put(`/api/admin/calendar/calendars/${cal.id}`, { auth: 'admin', body: { ics_feed_enabled: true } });
-  assert.equal(on.status, 200, on.text);
-  assert.equal(on.json.calendar.ics_feed_url, `https://api.caldes.test/api/calendar/feed/${token}.ics`);
+  await setFeedEnabled(cal, true);
   const enabled = await api.get(feedPath(token));
   assertFeedHeaders(enabled, cal.slug);
   record('feed/riattivato', enabled, n(), { method: 'GET', path: feedPath(token) });
 });
 
-test('feed: rotate-token invalida il vecchio URL e serve il feed sul nuovo; 401 e 404', async () => {
+test('feed: rotate-token invalida il vecchio URL e serve il feed sul nuovo', async () => {
   const cal = await fx.calendar({ key: 'rotazione', name: 'Feed da rigenerare', blocks_availability: false });
   await fx.event({ calendar: cal, summary: 'Evento del feed', start_time: romeIso('2027-03-10', '09:00'), end_time: romeIso('2027-03-10', '10:00') });
   const oldToken = cal.ics_feed_token;
-  const path = `/api/admin/calendar/calendars/${cal.id}/rotate-token`;
 
-  const unauthenticated = await api.post(path);
-  assert.equal(unauthenticated.status, 401);
-
-  const res = await api.post(path, { auth: 'admin' });
-  assert.equal(res.status, 200, res.text);
-  const newToken: string = res.json.calendar.ics_feed_token;
+  const newToken = await rotateToken(cal);
   assert.match(newToken, /^[a-z0-9]{32}$/);
   assert.notEqual(newToken, oldToken);
-  assert.equal(res.json.calendar.ics_feed_url, `https://api.caldes.test/api/calendar/feed/${newToken}.ics`);
   const n = () => normalizer({ vecchio: oldToken, nuovo: newToken }).alias(cal.id, 'calendar:rotazione');
-  record('admin/rotate-token', res, n(), { method: 'POST', path, auth: 'admin' });
 
   const old = await api.get(feedPath(oldToken));
   assert.equal(old.status, 404);
@@ -534,23 +558,38 @@ test('feed: rotate-token invalida il vecchio URL e serve il feed sul nuovo; 401 
   const fresh = await api.get(feedPath(newToken));
   assertFeedHeaders(fresh, cal.slug);
   record('feed/token-rigenerato', fresh, n(), { method: 'GET', path: feedPath(newToken) });
-
-  const missing = await api.post('/api/admin/calendar/calendars/00000000-0000-4000-8000-00000000f00d/rotate-token', { auth: 'admin' });
-  assert.equal(missing.status, 404);
-  assert.deepEqual(missing.json, { error: 'Calendario non trovato' });
 });
 
-test('feed: rotate-token su un feed disattivato restituisce comunque un URL (che risponde 404)', async () => {
-  // Comportamento attuale: PUT e GET dei calendari danno ics_feed_url null se
-  // il feed è disattivato, rotate-token invece costruisce sempre l'URL.
+test('feed: le route admin del feed (v2) richiedono il JWT admin; con Radicale 404 per un calendario inesistente', async () => {
+  const cal = await fx.calendar({ key: 'rotazione-auth', name: 'Feed protetto', blocks_availability: false });
+  const token = cal.ics_feed_token;
+  const unauthenticated = await api.post(`${V2_CALENDARS}/${cal.id}/rotate-token`, { body: {} });
+  assert.equal(unauthenticated.status, 401);
+  const toggle = await api.patch(`${V2_CALENDARS}/${cal.id}`, { body: { ics_feed_enabled: false } });
+  assert.equal(toggle.status, 401);
+  assert.equal(await feedToken(cal), token, 'nessuna rotazione senza autenticazione');
+  assert.equal((await api.get(feedPath(token))).status, 200, 'il feed resta attivo');
+
+  const missing = await api.post(`${V2_CALENDARS}/00000000-0000-4000-8000-00000000f00d/rotate-token`, { auth: 'admin', body: {} });
+  if (isRadicaleBackend()) {
+    assert.equal(missing.status, 404, missing.text);
+    assert.equal(missing.json.code, 'NOT_FOUND');
+  } else {
+    // PgLegacyStore: la v2 non gestisce i calendari (nessuna scrittura, codice esplicito).
+    assert.equal(missing.status, 409, missing.text);
+    assert.equal(missing.json.code, 'STORE_MODE_UNSUPPORTED');
+  }
+});
+
+test('feed: rotate-token su un feed disattivato cambia il token ma il feed resta spento', async () => {
   const cal = await fx.calendar({ key: 'rotazione-spento', name: 'Feed spento', blocks_availability: false });
-  const off = await api.put(`/api/admin/calendar/calendars/${cal.id}`, { auth: 'admin', body: { ics_feed_enabled: false } });
-  assert.equal(off.json.calendar.ics_feed_url, null);
-  const res = await api.post(`/api/admin/calendar/calendars/${cal.id}/rotate-token`, { auth: 'admin' });
-  assert.equal(res.status, 200, res.text);
-  assert.equal(res.json.calendar.ics_feed_enabled, false);
-  assert.equal(res.json.calendar.ics_feed_url, `https://api.caldes.test/api/calendar/feed/${res.json.calendar.ics_feed_token}.ics`);
-  assert.equal((await api.get(feedPath(res.json.calendar.ics_feed_token))).status, 404);
+  await setFeedEnabled(cal, false);
+  const newToken = await rotateToken(cal);
+  assert.notEqual(newToken, cal.ics_feed_token);
+  const [row] = await sql<Array<{ ics_feed_enabled: boolean }>>`SELECT ics_feed_enabled FROM calendars WHERE id = ${cal.id}::uuid`;
+  assert.equal(row.ics_feed_enabled, false);
+  assert.equal((await api.get(feedPath(newToken))).status, 404);
+  assert.equal((await api.get(feedPath(cal.ics_feed_token))).status, 404);
 });
 
 test('feed: due letture senza modifiche danno corpi diversi solo nel DTSTAMP', async () => {

@@ -427,7 +427,8 @@ describe('partizione S/D/B', () => {
     for (const key of ['public.calendars', 'public.calendar_events', 'public.calendar_events_legacy', 'public.calendar_subscriptions']) {
       assert.equal(backupGroup(key), 'calendar', key);
     }
-    // Integrazione Cal.com (migrazione 023): prefisso cal_ ma dati di business.
+    // Prefisso cal_ ma dati di business: le tabelle di Cal.com (migrazione 023,
+    // eliminate dalla 185) in un backup precedente restano nel gruppo B.
     for (const key of [
       'public.cal_bookings', 'public.cal_sync_log', 'public.cal_webhook_logs', 'public.calendar_bookings',
       'public.calendar_event_types', 'public.caldav_app_passwords', 'public.audit_logs', 'auth.users',
@@ -532,10 +533,13 @@ describe('partizione S/D/B', () => {
       for (const key of plan.truncate) assert.notEqual(backupGroup(key), 'state', key);
       if (!restoreCalendar) for (const key of plan.truncate) assert.equal(backupGroup(key), 'business', key);
     }
-    // Le tabelle Cal.com con prefisso cal_ esistono e restano nel gruppo B.
-    for (const key of ['public.cal_bookings', 'public.cal_sync_log', 'public.cal_webhook_logs']) {
-      if (tables.includes(key)) assert.equal(backupGroup(key), 'business', key);
-    }
+    // Le tabelle di Cal.com (prefisso cal_, eliminate dalla 185) non esistono più: in un
+    // backup precedente finiscono in `unknown` e non si ripristinano, senza bloccare il resto.
+    const calcom = ['public.cal_bookings', 'public.cal_sync_log', 'public.cal_webhook_logs'];
+    for (const key of calcom) assert.ok(!tables.includes(key), `${key} ancora presente`);
+    const oldBackup = planRestore({ liveTables: tables, backupTables: [...tables, ...calcom], restoreCalendar: false, foreignKeys });
+    assert.deepEqual(oldBackup.unknown, calcom);
+    assert.deepEqual(oldBackup.blocked, []);
   });
 });
 

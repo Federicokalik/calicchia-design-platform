@@ -83,6 +83,8 @@ export interface ContactInfo {
   email: string;
   phone: string;
   address: string;
+  /** Via e civico (JSON-LD PostalAddress.streetAddress). */
+  street?: string;
   vat: string;
   cal: string;
 }

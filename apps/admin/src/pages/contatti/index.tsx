@@ -21,7 +21,7 @@ import { LoadingState } from '@/components/shared/loading-state';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { apiFetch } from '@/lib/api';
 import { LEADS_QUERY_KEY, fetchLeads, findLeadForContact } from '@/lib/leads';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
+import { formatDateTime } from '@/lib/format';
 
 interface Contact {
   id: string;
@@ -51,7 +51,6 @@ interface Contact {
 export default function ContattiPage() {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const localizedPath = useLocalizedPath();
   const [filter, setFilter] = useState<string>('all');
   const [deleteFor, setDeleteFor] = useState<Contact | null>(null);
   const [opened, setOpened] = useState<Contact | null>(null);
@@ -77,7 +76,7 @@ export default function ContattiPage() {
     }
     return map;
   }, [contacts, leads]);
-  const openInPipeline = (leadId: string) => navigate(localizedPath(`/pipeline?lead=${leadId}`));
+  const openInPipeline = (leadId: string) => navigate(`/pipeline?lead=${leadId}`);
 
   const stats = useMemo(() => {
     const total = contacts.length;
@@ -217,7 +216,7 @@ export default function ContattiPage() {
                   <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                     <span className="flex items-center gap-1"><Mail className="h-3 w-3" /> {c.email}</span>
                     {c.phone && <span className="flex items-center gap-1"><Phone className="h-3 w-3" /> {c.phone}</span>}
-                    <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {new Date(c.created_at).toLocaleString('it-IT')}</span>
+                    <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> {formatDateTime(c.created_at)}</span>
                   </div>
                   {c.message && <p className="text-sm text-foreground/80 line-clamp-2">{c.message}</p>}
                 </div>
@@ -240,7 +239,7 @@ export default function ContattiPage() {
                     <div><span className="text-muted-foreground">Email:</span> <span className="font-medium text-foreground">{opened.email}</span></div>
                     {opened.phone && <div><span className="text-muted-foreground">Tel:</span> {opened.phone}</div>}
                     {opened.company && <div><span className="text-muted-foreground">Azienda:</span> {opened.company}</div>}
-                    <div><span className="text-muted-foreground">Inviato:</span> {new Date(opened.created_at).toLocaleString('it-IT')}</div>
+                    <div><span className="text-muted-foreground">Inviato:</span> {formatDateTime(opened.created_at)}</div>
                     {opened.source_page && <div><span className="text-muted-foreground">Pagina:</span> {opened.source_page}</div>}
                     {opened.source_service && <div><span className="text-muted-foreground">Servizio:</span> {opened.source_service}</div>}
                     {opened.consent_ip && <div><span className="text-muted-foreground">IP consenso:</span> <span className="font-mono text-xs">{opened.consent_ip}</span></div>}

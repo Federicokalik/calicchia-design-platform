@@ -1,53 +1,118 @@
 import { z } from 'zod';
-import { DEFAULT_CONTRACT_ARTICLES, DEFAULT_CLAUSOLE_VESSATORIE } from '@calicchia/shared';
+import {
+  DEFAULT_BRAND_COLOR,
+  DEFAULT_CONTRACT_ARTICLES,
+  DEFAULT_CLAUSOLE_VESSATORIE,
+  DEFAULT_TAX_REGIME,
+  isValidBic,
+  isValidIban,
+  normalizeIban,
+} from '@calicchia/shared';
+import { fiscalCodeError, isValidItalianVat, normalizeVatNumber } from './customers/fiscal';
 
-const serviceTypeSchema = z.enum([
-  'graphic_design',
-  'website',
-  'marketing_campaign',
-  'retainer',
-  'retainer_maintenance',
-  'consulting',
-]);
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-const paymentPlanItemSchema = z.object({
-  type: z.enum(['deposit', 'milestone', 'balance', 'installment']).default('installment'),
-  title: z.string().default(''),
-  amount: z.number().nonnegative().default(0),
-  due_days_from_acceptance: z.number().int().nonnegative().default(0),
-  sort_order: z.number().int().nonnegative().default(0),
-}).passthrough();
+/** Stringa ripulita dagli spazi ai lati, vuota di default. */
+const text = (max: number) => z.string().trim().max(max).default('');
 
-const paymentPlanSchema = z.object({
-  version: z.number().int().positive().default(1),
-  currency: z.string().default('EUR'),
-  items: z.array(paymentPlanItemSchema).default([]),
-}).passthrough();
+const optionalEmail = (label: string) => z.string().trim().toLowerCase().max(254)
+  .refine((v) => v === '' || EMAIL_RE.test(v), `${label} non valida`)
+  .default('');
+
+/**
+ * Profilo aziendale (business.profile): unica fonte dei dati del fornitore
+ * per PDF, XML FatturaPA, link di pagamento, email e sito. Annidato e senza
+ * chiavi piatte (le chiavi sconosciute vengono scartate). La migrazione 187
+ * ci ha fuso dentro i campi fornitore di quote.settings, le chiavi piatte del
+ * vecchio form e invoice_settings. I conti stanno in billing.bank_accounts.
+ */
+const businessProfileSchema = z.object({
+  /** individual = ditta individuale (anagrafica XML Nome + Cognome), company = società (Denominazione). */
+  legal_form: z.enum(['individual', 'company']).default('individual'),
+  /** Titolare della ditta individuale o legale rappresentante della società. */
+  owner: z.object({
+    first_name: text(80),
+    last_name: text(80),
+  }).default({}),
+  /** Denominazione sociale (solo società). */
+  company_name: text(160),
+  /** Nome commerciale: PDF, email, sito (es. "Calicchia Design"). */
+  trade_name: text(120),
+  vat_number: z.string().default('')
+    .transform((v) => (v.trim() ? normalizeVatNumber(v) : ''))
+    .refine((v) => v === '' || isValidItalianVat(v), 'partita IVA non valida: 11 cifre con cifra di controllo'),
+  fiscal_code: z.string().default('')
+    .transform((v) => v.replace(/[\s.\-/]/g, '').toUpperCase())
+    .superRefine((v, ctx) => {
+      const err = v ? fiscalCodeError(v) : null;
+      if (err) ctx.addIssue({ code: z.ZodIssueCode.custom, message: err });
+    }),
+  /** RegimeFiscale dell'XML: RF19 forfettario, RF01 ordinario… */
+  tax_regime: z.string().trim().toUpperCase()
+    .regex(/^RF(0[1-9]|1\d|20)$/, 'regime fiscale non valido (da RF01 a RF20)')
+    .refine((v) => v !== 'RF03', 'regime fiscale RF03 non più in uso')
+    .default(DEFAULT_TAX_REGIME),
+  address: z.object({
+    street: text(200),
+    postal_code: text(10),
+    city: text(100),
+    province: z.string().trim().toUpperCase().regex(/^([A-Z]{2})?$/, 'provincia: sigla di 2 lettere').default(''),
+    country: z.string().trim().toUpperCase().regex(/^[A-Z]{2}$/, 'paese: codice ISO di 2 lettere').default('IT'),
+  }).default({}),
+  pec_email: optionalEmail('PEC'),
+  /** Codice destinatario per ricevere le fatture (pubblicato sul sito). */
+  sdi_code: z.string().trim().toUpperCase().regex(/^([A-Z0-9]{7})?$/, 'codice destinatario: 7 caratteri').default(''),
+  email: optionalEmail('email'),
+  phone: text(40),
+  website: text(200),
+  logo_url: text(500),
+  brand_color: z.string().trim().regex(/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/, 'colore: esadecimale #rrggbb').default(DEFAULT_BRAND_COLOR),
+});
+
+const bankAccountSchema = z.object({
+  id: text(64),
+  label: text(80),
+  bank_name: text(120),
+  /** Intestatario; vuoto = la denominazione legale del profilo. */
+  holder_name: text(160),
+  iban: z.string().transform(normalizeIban).refine(isValidIban, 'IBAN non valido (controlla le cifre)'),
+  bic: z.string().default('')
+    .transform((v) => v.replace(/\s+/g, '').toUpperCase())
+    .refine((v) => v === '' || isValidBic(v), 'BIC non valido: 8 o 11 caratteri'),
+  is_default: z.boolean().default(false),
+  /** Causale proposta nei link di pagamento a bonifico. */
+  default_causal: text(140),
+});
+
+/**
+ * Conti bancari (billing.bank_accounts): unica fonte dell'IBAN per PDF di
+ * preventivi, proforma e fatture, link di pagamento ed email della firma.
+ * Al più un predefinito; senza, lo diventa il primo.
+ */
+const bankAccountsSchema = z.object({
+  accounts: z.array(bankAccountSchema).max(10).default([]),
+}).superRefine((v, ctx) => {
+  if (v.accounts.filter((a) => a.is_default).length > 1) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['accounts'], message: 'un solo conto può essere il predefinito' });
+  }
+  const seen = new Set<string>();
+  v.accounts.forEach((a, i) => {
+    if (seen.has(a.iban)) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['accounts', i, 'iban'], message: 'IBAN ripetuto' });
+    seen.add(a.iban);
+  });
+}).transform((v) => {
+  const hasDefault = v.accounts.some((a) => a.is_default);
+  return {
+    accounts: v.accounts.map((a, i) => ({
+      ...a,
+      id: a.id || a.iban,
+      is_default: hasDefault ? a.is_default : i === 0,
+    })),
+  };
+});
 
 const settingsSchemas = {
-  'business.profile': z.object({
-    company_name: z.string().default(''),
-    legal_name: z.string().default(''),
-    vat_number: z.string().default(''),
-    fiscal_code: z.string().default(''),
-    pec_email: z.string().default(''),
-    sdi_code: z.string().default(''),
-    email: z.string().default(''),
-    phone: z.string().default(''),
-    website: z.string().default(''),
-    timezone: z.string().default('Europe/Rome'),
-    currency: z.string().default('EUR'),
-    invoice_prefix: z.string().default('FT-'),
-    quote_prefix: z.string().default('PV-'),
-    logo_url: z.string().default(''),
-    document_primary_color: z.string().default('#000000'),
-    address: z.object({
-      street: z.string().default(''),
-      city: z.string().default(''),
-      postal_code: z.string().default(''),
-      country: z.string().default('IT'),
-    }).default({}),
-  }).passthrough(),
+  'business.profile': businessProfileSchema,
 
   'freelancer.studio': z.object({
     max_clients_per_month: z.number().int().nonnegative().default(3),
@@ -69,12 +134,11 @@ const settingsSchemas = {
     ).optional(),
   }).passthrough(),
 
+  // Aliquota IVA di default in regime ordinario (lib/tax/default-rate.ts).
+  // Termini, note e valuta di default non avevano lettori: tolti nella 187.
   'billing.defaults': z.object({
-    default_payment_terms: z.string().default('Pagamento a 30 giorni'),
     default_tax_rate: z.number().min(0).max(100).default(22),
-    default_currency: z.string().default('EUR'),
-    default_notes: z.string().default(''),
-  }).passthrough(),
+  }),
 
   // Fatturazione elettronica (fase 4): formato del numero (continua quello di
   // Desksite), modalità di pagamento di default, copia di cortesia via email.
@@ -85,17 +149,7 @@ const settingsSchemas = {
     send_courtesy_email: z.boolean().default(true),
   }).passthrough(),
 
-  'billing.bank_accounts': z.object({
-    accounts: z.array(z.object({
-      id: z.string().default(''),
-      label: z.string().default(''),
-      holder_name: z.string().default(''),
-      iban: z.string().default(''),
-      bic: z.string().default(''),
-      is_default: z.boolean().default(false),
-      default_causal: z.string().default(''),
-    }).passthrough()).default([]),
-  }).passthrough(),
+  'billing.bank_accounts': bankAccountsSchema,
 
   'payments.providers': z.object({
     allow_bank_transfer: z.boolean().default(true),
@@ -120,52 +174,10 @@ const settingsSchemas = {
     }).default({}),
   }).passthrough(),
 
-  'quotes.templates': z.object({
-    default_service_type: serviceTypeSchema.nullish(),
-    default_revision_included: z.number().int().nonnegative().default(2),
-    standard_clauses: z.string().default(''),
-    conversion_rules: z.object({
-      auto_create_project_on_accept: z.boolean().default(false),
-      auto_create_payment_schedule: z.boolean().default(true),
-    }).default({}),
-    default_payment_plan: paymentPlanSchema.default({}),
-  }).passthrough(),
-
-  'delivery.templates': z.object({
-    auto_create_project: z.boolean().default(false),
-    template_by_service: z.record(z.array(z.string())).default({}),
-    default_task_checklist: z.array(z.string()).default([]),
-  }).passthrough(),
-
-  'design.defaults': z.object({
-    included_revisions: z.number().int().nonnegative().default(2),
-    default_outputs: z.array(z.string()).default([]),
-    default_channels: z.array(z.string()).default([]),
-  }).passthrough(),
-
-  'website.defaults': z.object({
-    default_cms: z.string().default('WordPress'),
-    default_stack: z.string().default('Astro'),
-    required_pages_count: z.number().int().nonnegative().default(5),
-    go_live_checklist: z.array(z.string()).default([]),
-  }).passthrough(),
-
   'marketing.defaults': z.object({
     default_channels: z.array(z.string()).default([]),
     default_kpis: z.array(z.string()).default([]),
     default_budget: z.number().nonnegative().default(0),
-  }).passthrough(),
-
-  'portal.settings': z.object({
-    enabled: z.boolean().default(false),
-    modules: z.object({
-      quotes: z.boolean().default(true),
-      deliverables: z.boolean().default(true),
-      payments: z.boolean().default(true),
-      files: z.boolean().default(true),
-    }).default({}),
-    approval_policy: z.enum(['manual', 'auto']).default('manual'),
-    allow_client_upload: z.boolean().default(true),
   }).passthrough(),
 
   'whatsapp': z.object({
@@ -187,32 +199,10 @@ const settingsSchemas = {
     ai_system_prompt: z.string().default(''),
   }).passthrough(),
 
+  // Impostazioni proprie del preventivo: diciture fiscali, bollo, contratto e
+  // materiali di default. Fornitore, logo, colore e banca stanno nel profilo
+  // aziendale e nei conti (migrazione 187); le chiavi sconosciute si scartano.
   'quote.settings': z.object({
-    // Brand
-    logo_url: z.string().default(''),
-    colore_primario: z.string().default('#f57f44'),
-    colore_successo: z.string().default('#16a34a'),
-    colore_errore: z.string().default('#dc2626'),
-    colore_info: z.string().default('#2563eb'),
-    font: z.string().default('Inter, Arial, sans-serif'),
-
-    // Fornitore — populate via admin UI ("Impostazioni / Preventivi").
-    // Defaults are intentionally empty: this file ships in a public repo,
-    // so personal data (address, IBAN, phone, email) must not live here.
-    // Real values are stored in the `site_settings` table.
-    ragione_sociale: z.string().default(''),
-    indirizzo: z.string().default(''),
-    piva: z.string().default(''),
-    legale_rappresentante: z.string().default(''),
-    telefono: z.string().default(''),
-    email_fornitore: z.string().default(''),
-    banca: z.string().default(''),
-    iban: z.string().default(''),
-    bic: z.string().default(''),
-    sito_web: z.string().default(''),
-
-    // Regime fiscale
-    regime_tipo: z.string().default('forfettario'),
     nota_iva: z.string().default("Regime forfettario ai sensi dell'art. 1, commi 54–89, L. 190/2014 e successive modifiche. Operazione senza applicazione IVA ex art. 1, comma 58, L. 190/2014. Ritenuta d'acconto non applicata ai sensi dell'art. 1, comma 67, L. 190/2014."),
     marca_bollo_nota: z.string().default('Su importi superiori a € 77,47 verrà applicata marca da bollo da € 2,00 come previsto dalla normativa vigente.'),
     soglia_bollo: z.number().default(77.47),
@@ -220,28 +210,18 @@ const settingsSchemas = {
 
     // Contratto
     foro_competente: z.string().default('Tribunale di Frosinone'),
-    durata_standard_mesi: z.number().default(12),
     clausole_vessatorie: z.array(z.number()).default(DEFAULT_CLAUSOLE_VESSATORIE),
-
-    // Template default
-    materiali_default: z.array(z.string()).default(['Logo (vettoriale)', 'Testi / Copy', 'Foto / Immagini', 'Accessi (hosting, dominio)']),
-    note_default: z.string().default(''),
-    termini_condizioni: z.string().default(''),
     contratto_articoli: z.array(z.string()).default(DEFAULT_CONTRACT_ARTICLES),
-  }).passthrough(),
 
-  'automation.rules': z.object({
-    quote_accepted_create_project: z.boolean().default(false),
-    invoice_due_reminder_days: z.number().int().nonnegative().default(3),
-    notify_revisions_exceeded: z.boolean().default(true),
-    payment_received_unlock_next_milestone: z.boolean().default(false),
-  }).passthrough(),
+    // Editor
+    materiali_default: z.array(z.string()).default(['Logo (vettoriale)', 'Testi / Copy', 'Foto / Immagini', 'Accessi (hosting, dominio)']),
+  }),
 
   // Audit C-013/C-014: site marketing surface that the public sito-v3 reads
   // through /api/public/site-config. Lets admin edit brand/description/
   // social/geo/cal without a code change + redeploy. Contact email/phone/
-  // address/vat continue to live in 'business.profile' (same row drives
-  // invoice PDFs and the public footer). All strings default to empty so
+  // address/vat live in 'business.profile' (the company profile: same data
+  // on PDFs, XML and the public footer). All strings default to empty so
   // the consumer (see apps/sito-v3/src/lib/site-config.ts) can fall back
   // to data/site.ts when nothing has been set yet.
   'site.public': z.object({
@@ -276,10 +256,13 @@ export function isSettingKey(value: string): value is SettingKey {
   return value in settingsSchemas;
 }
 
-export function getDefaultSettingValue<T extends SettingKey>(key: T) {
-  return settingsSchemas[key].parse({});
+/** Valore validato (forma di output dello schema) di un'impostazione. */
+export type SettingValue<K extends SettingKey> = z.output<(typeof settingsSchemas)[K]>;
+
+export function getDefaultSettingValue<K extends SettingKey>(key: K): SettingValue<K> {
+  return settingsSchemas[key].parse({}) as SettingValue<K>;
 }
 
-export function validateSettingValue<T extends SettingKey>(key: T, value: unknown) {
-  return settingsSchemas[key].safeParse(value);
+export function validateSettingValue<K extends SettingKey>(key: K, value: unknown): z.SafeParseReturnType<unknown, SettingValue<K>> {
+  return settingsSchemas[key].safeParse(value) as z.SafeParseReturnType<unknown, SettingValue<K>>;
 }

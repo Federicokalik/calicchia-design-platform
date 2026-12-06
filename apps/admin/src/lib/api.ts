@@ -1,5 +1,3 @@
-import { getStoredAdminLocale, toIntlLocale } from './i18n-storage';
-
 // The admin app always talks to /api on its own origin. In dev, Vite proxies
 // /api to apps/api; in production, nginx proxies /api to the API container.
 export const API_BASE = '';
@@ -32,9 +30,6 @@ export async function apiFetch(
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  const locale = getStoredAdminLocale();
-  headers.set('Accept-Language', toIntlLocale(locale));
-  headers.set('X-Admin-Locale', locale);
 
   const res = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
@@ -112,9 +107,6 @@ export async function apiFetchRaw(
   if (!headers.has('Content-Type') && options.body && !(options.body instanceof FormData)) {
     headers.set('Content-Type', 'application/json');
   }
-  const locale = getStoredAdminLocale();
-  headers.set('Accept-Language', toIntlLocale(locale));
-  headers.set('X-Admin-Locale', locale);
 
   const res = await fetch(`${API_BASE}${endpoint}`, {
     ...options,

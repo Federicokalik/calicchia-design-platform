@@ -9,6 +9,9 @@ import { Badge } from '@/components/ui/badge';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDate, formatEuro } from '@/lib/format';
+import { statusOptions } from '@/lib/status';
+import { StatusBadge } from '@/components/shared/status-badge';
 import { RefundButton } from './refund-button';
 
 /* ------------------------------------------------------------------ */
@@ -23,16 +26,7 @@ const PROVIDERS = [
   { value: 'bank_transfer', label: 'Bonifico' },
 ] as const;
 
-const STATUSES = [
-  { value: 'all', label: 'Tutti' },
-  { value: 'pending', label: 'In attesa' },
-  { value: 'active', label: 'Attivo' },
-  { value: 'paid', label: 'Pagato' },
-  { value: 'partially_refunded', label: 'Rimborso parziale' },
-  { value: 'refunded', label: 'Rimborsato' },
-  { value: 'expired', label: 'Scaduto' },
-  { value: 'cancelled', label: 'Annullato' },
-] as const;
+const STATUSES = [{ value: 'all', label: 'Tutti' }, ...statusOptions('paymentLink')];
 
 const PROVIDER_BADGE: Record<string, string> = {
   stripe: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
@@ -46,26 +40,6 @@ const PROVIDER_LABEL: Record<string, string> = {
   paypal: 'PayPal',
   revolut: 'Revolut',
   bank_transfer: 'Bonifico',
-};
-
-const STATUS_BADGE: Record<string, string> = {
-  pending: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
-  active: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  paid: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  partially_refunded: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  refunded: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  expired: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-};
-
-const STATUS_LABEL: Record<string, string> = {
-  pending: 'In attesa',
-  active: 'Attivo',
-  paid: 'Pagato',
-  partially_refunded: 'Rimborso parziale',
-  refunded: 'Rimborsato',
-  expired: 'Scaduto',
-  cancelled: 'Annullato',
 };
 
 /* ------------------------------------------------------------------ */
@@ -87,22 +61,6 @@ interface PaymentLink {
   payment_schedule_id: string | null;
   created_at: string;
   payload_json: any;
-}
-
-/* ------------------------------------------------------------------ */
-/*  Helpers                                                           */
-/* ------------------------------------------------------------------ */
-
-function fmtEur(amount: number, currency = 'EUR') {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount);
-}
-
-function fmtDate(iso: string) {
-  return new Date(iso).toLocaleDateString('it-IT', {
-    day: '2-digit',
-    month: '2-digit',
-    year: 'numeric',
-  });
 }
 
 /* ------------------------------------------------------------------ */
@@ -228,22 +186,17 @@ export default function LinksTab() {
 
                   {/* Amount */}
                   <td className="px-4 py-3 font-medium tabular-nums">
-                    {fmtEur(link.amount, link.currency)}
+                    {formatEuro(link.amount, { currency: link.currency })}
                   </td>
 
                   {/* Status */}
                   <td className="px-4 py-3">
-                    <Badge
-                      variant="secondary"
-                      className={cn('text-xs', STATUS_BADGE[link.status])}
-                    >
-                      {STATUS_LABEL[link.status] ?? link.status}
-                    </Badge>
+                    <StatusBadge domain="paymentLink" status={link.status} className="text-xs" />
                   </td>
 
                   {/* Date */}
                   <td className="px-4 py-3 text-muted-foreground">
-                    {fmtDate(link.created_at)}
+                    {formatDate(link.created_at)}
                   </td>
 
                   {/* Actions */}

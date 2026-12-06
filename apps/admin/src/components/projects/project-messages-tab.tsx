@@ -14,11 +14,12 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { apiFetch } from '@/lib/api';
 import { projectKeys } from '@/lib/projects';
 import type { ProjectComment } from '@/types/projects';
+import { formatDateTime } from '@/lib/format';
 
 const MAX_NOTE = 5000;
 
 function formatWhen(iso: string): string {
-  return new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  return formatDateTime(iso, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
 }
 
 /**

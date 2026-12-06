@@ -1,7 +1,7 @@
 {
   "contract": "feed",
   "version": 1,
-  "description": "Feed ICS pubblico GET /api/calendar/feed/<token>.ics e gestione del token dall'admin (toggle e rotate-token) sullo scenario di test/contracts/feed.contract.test.ts: richiesta, status, header e corpo normalizzati (righe iCalendar dopo l'unfold, DTSTAMP e UID sostituiti). Baseline F0 su PgLegacyStore.",
+  "description": "Feed ICS pubblico GET /api/calendar/feed/<token>.ics, anche dopo toggle e rotate-token dall'admin sullo scenario di test/contracts/feed.contract.test.ts: richiesta, status, header e corpo normalizzati (righe iCalendar dopo l'unfold, DTSTAMP e UID sostituiti). Baseline F0 su PgLegacyStore.",
   "regenerate": "UPDATE_SNAPSHOTS=1 pnpm --filter @calicchia/api test test/contracts/feed.contract.test.ts",
   "cases": {
     "feed/calendario-condiviso": {
@@ -331,44 +331,6 @@
         "error": "Not Found"
       }
     },
-    "admin/feed-disattivato": {
-      "request": {
-        "method": "PUT",
-        "path": "/api/admin/calendar/calendars/<calendar:toggle>",
-        "body": {
-          "ics_feed_enabled": false
-        },
-        "auth": "admin"
-      },
-      "status": 200,
-      "headers": {
-        "content-type": "application/json",
-        "content-disposition": null,
-        "cache-control": null,
-        "access-control-allow-origin": null,
-        "etag": null
-      },
-      "body": {
-        "calendar": {
-          "id": "<calendar:toggle>",
-          "slug": "<prefix>-toggle",
-          "name": "<prefix> Feed da disattivare",
-          "description": null,
-          "color": "#7c3aed",
-          "icon": null,
-          "timezone": "Europe/Rome",
-          "is_default": false,
-          "is_system": false,
-          "blocks_availability": false,
-          "ics_feed_token": "<token:toggle>",
-          "ics_feed_enabled": false,
-          "sort_order": 0,
-          "created_at": "<timestamp>",
-          "updated_at": "<timestamp>",
-          "ics_feed_url": null
-        }
-      }
-    },
     "feed/404-disattivato": {
       "request": {
         "method": "GET",
@@ -418,41 +380,6 @@
         "END:VEVENT",
         "END:VCALENDAR"
       ]
-    },
-    "admin/rotate-token": {
-      "request": {
-        "method": "POST",
-        "path": "/api/admin/calendar/calendars/<calendar:rotazione>/rotate-token",
-        "auth": "admin"
-      },
-      "status": 200,
-      "headers": {
-        "content-type": "application/json",
-        "content-disposition": null,
-        "cache-control": null,
-        "access-control-allow-origin": null,
-        "etag": null
-      },
-      "body": {
-        "calendar": {
-          "id": "<calendar:rotazione>",
-          "slug": "<prefix>-rotazione",
-          "name": "<prefix> Feed da rigenerare",
-          "description": null,
-          "color": "#7c3aed",
-          "icon": null,
-          "timezone": "Europe/Rome",
-          "is_default": false,
-          "is_system": false,
-          "blocks_availability": false,
-          "ics_feed_token": "<token:nuovo>",
-          "ics_feed_enabled": true,
-          "sort_order": 0,
-          "created_at": "<timestamp>",
-          "updated_at": "<timestamp>",
-          "ics_feed_url": "https://api.caldes.test/api/calendar/feed/<token:nuovo>.ics"
-        }
-      }
     },
     "feed/token-rigenerato": {
       "request": {

@@ -5,7 +5,6 @@ import * as openai from '../lib/ai/openai';
 import * as perplexity from '../lib/ai/perplexity';
 import * as coverGenerator from '../lib/ai/cover-generator';
 import { generateText } from '../lib/agent/llm-router';
-import { getAdminLocale } from '../lib/admin-locale';
 import { verifyCronSecret } from '../lib/cron-auth';
 import { logger } from '../lib/logger';
 import { revalidateSito } from '../lib/sito-revalidate';
@@ -327,7 +326,6 @@ blog.put('/config', async (c) => {
 });
 
 blog.get('/config/models', async (c) => {
-  const isEn = getAdminLocale(c) === 'en';
   const result: {
     perplexity: Array<{ id: string; name: string; description?: string }>;
     openai: Array<{ id: string; name: string }>;
@@ -366,7 +364,7 @@ blog.get('/config/models', async (c) => {
   }
 
   const configured = coverGenerator.getConfiguredProviders();
-  result.coverProviders = [{ id: 'none', name: isEn ? 'No image' : 'Nessuna immagine' }];
+  result.coverProviders = [{ id: 'none', name: 'Nessuna immagine' }];
   if (configured.dalle) result.coverProviders.push({ id: 'dalle', name: 'DALL-E (OpenAI)' });
   if (configured.zimage) result.coverProviders.push({ id: 'zimage', name: 'Z-Image (kie.ai)' });
   if (configured.unsplash) result.coverProviders.push({ id: 'unsplash', name: 'Unsplash (stock)' });
@@ -374,19 +372,19 @@ blog.get('/config/models', async (c) => {
   result.dalle = coverGenerator.DALLE_MODELS.map(m => ({ id: m.id, name: m.name, description: m.description }));
   result.zimage = coverGenerator.ZIMAGE_MODELS.map(m => ({ id: m.id, name: m.name, description: m.description }));
   result.writingStyles = [
-    { id: 'professional', name: isEn ? 'Professional' : 'Professionale' },
+    { id: 'professional', name: 'Professionale' },
     { id: 'casual', name: 'Casual' },
-    { id: 'technical', name: isEn ? 'Technical' : 'Tecnico' },
-    { id: 'creative', name: isEn ? 'Creative' : 'Creativo' },
+    { id: 'technical', name: 'Tecnico' },
+    { id: 'creative', name: 'Creativo' },
   ];
   result.tones = [
-    { id: 'informative', name: isEn ? 'Informative' : 'Informativo' },
-    { id: 'educational', name: isEn ? 'Educational' : 'Educativo' },
-    { id: 'conversational', name: isEn ? 'Conversational' : 'Conversazionale' },
-    { id: 'persuasive', name: isEn ? 'Persuasive' : 'Persuasivo' },
+    { id: 'informative', name: 'Informativo' },
+    { id: 'educational', name: 'Educativo' },
+    { id: 'conversational', name: 'Conversazionale' },
+    { id: 'persuasive', name: 'Persuasivo' },
   ];
   result.languages = [
-    { id: 'it', name: isEn ? 'Italian' : 'Italiano' },
+    { id: 'it', name: 'Italiano' },
     { id: 'en', name: 'English' },
     { id: 'es', name: 'Español' },
     { id: 'de', name: 'Deutsch' },

@@ -21,6 +21,7 @@ import {
   suggestedPasskeyName,
   type AuthClientError,
 } from '@/lib/auth-client';
+import { formatDateTime } from '@/lib/format';
 
 interface PasskeyRow {
   id: string;
@@ -48,8 +49,6 @@ const KEYS = {
   sessions: ['auth-sessions'],
 };
 
-const dateFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const formatDate = (v: string | Date | null | undefined) => (v ? dateFmt.format(new Date(v)) : '—');
 
 /** Dispositivo e browser leggibili da uno user agent. */
 function describeUserAgent(ua: string | null): { label: string; mobile: boolean } {
@@ -63,7 +62,7 @@ function describeUserAgent(ua: string | null): { label: string; mobile: boolean 
 }
 
 function downloadCodes(codes: string[]) {
-  const text = `Codici di recupero — Calicchia Design Admin\nGenerati il ${dateFmt.format(new Date())}\nOgni codice vale una volta sola.\n\n${codes.join('\n')}\n`;
+  const text = `Codici di recupero — Calicchia Design Admin\nGenerati il ${formatDateTime(new Date())}\nOgni codice vale una volta sola.\n\n${codes.join('\n')}\n`;
   const url = URL.createObjectURL(new Blob([text], { type: 'text/plain' }));
   const a = document.createElement('a');
   a.href = url;
@@ -290,7 +289,7 @@ export function SecuritySection() {
                 <div className="min-w-0">
                   <p className="truncate text-sm font-medium">{k.name || 'Passkey senza nome'}</p>
                   <p className="text-xs text-muted-foreground">
-                    Aggiunta il {formatDate(k.createdAt)}
+                    Aggiunta il {formatDateTime(k.createdAt)}
                     {k.backedUp ? ' · sincronizzata' : k.deviceType === 'singleDevice' ? ' · solo su questo dispositivo' : ''}
                   </p>
                 </div>
@@ -335,7 +334,7 @@ export function SecuritySection() {
                         {s.current && <Badge variant="success">Questo dispositivo</Badge>}
                       </p>
                       <p className="text-xs text-muted-foreground">
-                        Ultimo rinnovo {formatDate(s.updated_at)}{s.ip_address ? ` · ${s.ip_address}` : ''} · scade il {formatDate(s.expires_at)}
+                        Ultimo rinnovo {formatDateTime(s.updated_at)}{s.ip_address ? ` · ${s.ip_address}` : ''} · scade il {formatDateTime(s.expires_at)}
                       </p>
                     </div>
                   </div>

@@ -80,15 +80,3 @@ exportRoutes.get('/collaborators', async (c) => {
     headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="collaborators-${Date.now()}.csv"` },
   });
 });
-
-exportRoutes.get('/newsletter', async (c) => {
-  const format = c.req.query('format') || 'csv';
-  const subscribers = await sql`SELECT * FROM newsletter_subscribers ORDER BY created_at DESC`;
-
-  if (format === 'json') return c.json({ subscribers });
-
-  const headers = ['id', 'email', 'name', 'status', 'created_at'];
-  return new Response(toCsv(subscribers as Record<string, unknown>[], headers), {
-    headers: { 'Content-Type': 'text/csv; charset=utf-8', 'Content-Disposition': `attachment; filename="newsletter-${Date.now()}.csv"` },
-  });
-});

@@ -22,6 +22,7 @@ import { Buffer } from 'node:buffer';
 import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import { savePrivateFile } from './private-files';
+import { notConfigured } from './not-configured';
 
 const GOWA_URL = (process.env.GOWA_URL || '').replace(/\/+$/, '');
 const GOWA_USER = process.env.GOWA_BASIC_AUTH_USER || '';
@@ -47,7 +48,7 @@ async function gowaFetch<T = unknown>(
   path: string,
   init?: RequestInit & { jsonBody?: unknown }
 ): Promise<T> {
-  if (!GOWA_URL) throw new Error('GOWA non configurato (GOWA_URL mancante)');
+  if (!GOWA_URL) throw new Error(notConfigured('WhatsApp non configurato', 'GOWA_URL'));
   const isJson = init?.jsonBody !== undefined;
   const headers = gowaHeaders(
     isJson ? { 'Content-Type': 'application/json', ...(init?.headers as Record<string, string>) } : (init?.headers as Record<string, string>) || {}

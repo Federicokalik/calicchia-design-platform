@@ -5,8 +5,8 @@ import { Plus, Save, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useTopbar } from '@/hooks/use-topbar';
 import { apiFetch } from '@/lib/api';
-import { CALENDAR_TZ } from '@/lib/timezone';
 import { CalendarTabs } from '@/components/layout/calendar-tabs';
+import { formatDate } from '@/lib/format';
 
 interface SlotRow { id?: string; day_of_week: number; start_time: string; end_time: string }
 interface Override { id: string; override_date: string; is_unavailable: boolean; start_time: string | null; end_time: string | null; note: string | null }
@@ -190,7 +190,7 @@ function ClosuresSection() {
   });
 
   const fmtDay = (iso: string) =>
-    new Date(iso).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: CALENDAR_TZ });
+    formatDate(iso);
   // end_time è la mezzanotte del giorno DOPO l'ultimo incluso: -1ms → ultimo giorno.
   const lastDay = (endIso: string) => fmtDay(new Date(new Date(endIso).getTime() - 1).toISOString());
 

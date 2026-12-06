@@ -3,7 +3,7 @@
  *
  * Le route vengono lette dalla tabella reale dell'app Hono (`app.routes`):
  * sono "admin" le GET sotto i prefissi protetti da authMiddleware in app.ts
- * più quelli con l'auth inline (contacts, newsletter, gdpr-requests,
+ * più quelli con l'auth inline (contacts, gdpr-requests,
  * cookie-consent), cioè `getAdminPrefixes()` del gateway MCP. Per ognuna, con
  * fixture realistiche create una volta (_admin-sweep-fixtures.ts):
  *
@@ -173,9 +173,7 @@ const SNAPSHOT = loadSnapshot();
  */
 const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/admin/calendar/bookings': 'booking',
-  '/api/admin/calendar/calendars': 'calendar',
   '/api/admin/calendar/event-types': 'eventType',
-  '/api/admin/calendar/events': 'calendarEvent',
   '/api/admin/calendar/migration/runs': 'migrationRun',
   '/api/admin/calendar/v2/calendars': 'calendar',
   '/api/admin/calendar/v2/objects': 'calendarEvent',
@@ -185,7 +183,6 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/blog/posts': 'blogPost',
   '/api/boards': 'board',
   '/api/brain/conversations': 'brainConversation',
-  '/api/calcom/bookings': 'calcomBooking',
   '/api/client-projects': 'project',
   '/api/collaborators': 'collaborator',
   '/api/collaborators-v2': 'collaborator',
@@ -222,6 +219,7 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/einvoices': 'einvoice',
   '/api/people': 'person',
   '/api/projects': 'portfolio',
+  '/api/case-studies': 'portfolio',
   '/api/quotes-v2': 'quoteV2',
   '/api/services': 'service',
   '/api/signables': 'signable',
@@ -253,7 +251,6 @@ const CSV_AND_JSON: RequestOverride = { variants: [{ format: 'json' }] };
 
 /** Richieste che vogliono più dei soli id (letto negli handler). */
 const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
-  'GET /api/admin/calendar/events': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),
   'GET /api/admin/calendar/event-types/:idOrSlug/slots': () => ({ query: { from: '2027-01-11', to: '2027-01-15' } }),
   'GET /api/admin/calendar/v2/occurrences': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),
   'GET /api/admin/calendar/v2/overlays': () => ({ query: { from: '2027-01-01T00:00:00Z', to: '2027-02-01T00:00:00Z' } }),
@@ -276,15 +273,15 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   'GET /api/export/customers': () => CSV_AND_JSON,
   'GET /api/export/domains': () => CSV_AND_JSON,
   'GET /api/export/invoices': () => CSV_AND_JSON,
-  'GET /api/export/newsletter': () => CSV_AND_JSON,
   'GET /api/mail/links/entity/:type/:id': (ids) => ({ params: { type: 'cliente', id: ids.customer } }),
   'GET /api/mail/messages': (ids) => ({ query: { account_id: ids.mailAccount } }),
   'GET /api/portal-admin/translations/:entity/:id': (ids) => ({ params: { entity: 'client_projects', id: ids.project } }),
   'GET /api/portal-admin/uploads': (ids) => ({ query: { customer_id: ids.customer } }),
   'GET /api/projects/:id/capture/session/:sid': () => ({ params: { sid: randomUUID() } }),
+  'GET /api/case-studies/:id/capture/session/:sid': () => ({ params: { sid: randomUUID() } }),
   // Ricerche con termini che trovano le fixture (senza q rispondono vuote).
   'GET /api/search': (ids) => ({ query: { q: ids.searchTerm } }),
-  'GET /api/search/fulltext': () => ({ query: { q: 'articolo' }, variants: [{ table: 'projects', q: 'studio' }] }),
+  'GET /api/search/fulltext': () => ({ query: { q: 'articolo' }, variants: [{ table: 'case_studies', q: 'studio' }, { table: 'projects', q: 'studio' }] }),
   'GET /api/settings/:key': () => ({ params: { key: 'business.profile' } }),
   'GET /api/time-entries/timer/active': () => ({ query: { user_id: TEST_ADMIN.id } }),
 };

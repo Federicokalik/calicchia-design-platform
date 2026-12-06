@@ -21,25 +21,18 @@ import type { Campaign, CampaignStatus, CampaignType, CampaignChannel } from '@/
 import {
   CAMPAIGN_STATUS_ORDER, CAMPAIGN_STATUS_LABELS, CAMPAIGN_TYPE_LABELS, CAMPAIGN_CHANNEL_LABELS,
 } from '@/types/marketing';
+import { formatEuro } from '@/lib/format';
+import { statusTone } from '@/lib/status';
 
 type ViewMode = 'kanban' | 'list';
 
-const STATUS_DOT: Record<CampaignStatus, string> = {
-  brief: 'bg-zinc-400',
-  planning: 'bg-sky-400',
-  creative: 'bg-violet-400',
-  review: 'bg-amber-400',
-  approved: 'bg-emerald-400',
-  active: 'bg-green-500',
-  paused: 'bg-orange-400',
-  completed: 'bg-blue-500',
-  cancelled: 'bg-red-400',
-};
+/** Pallino dello stato: tono della mappa unica degli stati. */
+const statusDot = (status: CampaignStatus) => statusTone('campaign', status).solid;
 
 function formatBudget(value: number | string | null): string {
   const n = Number(value || 0);
   if (!n) return '—';
-  return `€${n.toLocaleString('it-IT', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+  return formatEuro(n, { decimals: 0 });
 }
 
 export default function CampagnePage() {
@@ -205,7 +198,7 @@ export default function CampagnePage() {
                 onDrop={() => handleDrop(status)}
               >
                 <div className="flex items-center gap-2 px-3 py-2 border-b rounded-t-lg">
-                  <span className={cn('h-2 w-2 rounded-full', STATUS_DOT[status])} />
+                  <span className={cn('h-2 w-2 rounded-full', statusDot(status))} />
                   <span className="text-sm font-semibold">{CAMPAIGN_STATUS_LABELS[status]}</span>
                   <span className="ml-auto rounded-full bg-background/80 px-1.5 py-0.5 text-xs font-medium text-muted-foreground">{col.length}</span>
                 </div>
@@ -267,7 +260,7 @@ export default function CampagnePage() {
               <p className="text-sm text-muted-foreground truncate">{c.customer_company || c.customer_name || c.project_name || '—'}</p>
               <span className="text-sm text-muted-foreground">{CAMPAIGN_CHANNEL_LABELS[c.channel]}</span>
               <span className="flex items-center gap-1.5 text-sm">
-                <span className={cn('h-2 w-2 rounded-full', STATUS_DOT[c.status])} />
+                <span className={cn('h-2 w-2 rounded-full', statusDot(c.status))} />
                 {CAMPAIGN_STATUS_LABELS[c.status]}
               </span>
               <span className="text-sm tabular-nums text-right">{formatBudget(c.budget_planned)}</span>

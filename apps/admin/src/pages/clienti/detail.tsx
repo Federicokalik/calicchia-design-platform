@@ -26,7 +26,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { useTopbar } from '@/hooks/use-topbar';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { apiFetch } from '@/lib/api';
-import { downloadSdiXml } from '@/lib/sdi';
+import { downloadWithToast } from '@/lib/einvoices';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
 import { ClientUploadsPanel } from '@/components/projects/client-uploads-panel';
@@ -44,7 +44,10 @@ import {
   PORTAL_PROJECT_STATUSES, PROJECT_CATEGORY_LABELS, PROJECT_TYPE_LABELS, projectStatusLabel, type ProjectCategory, type ProjectType,
 } from '@/types/projects';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
+import { formatDate, formatEuro, plural } from '@/lib/format';
+import { statusLabel } from '@/lib/status';
 
+/** Stati delle fatture nell'anteprima del portale (come le vede il cliente). */
 // key per id: gli input non controllati (defaultValue + salvataggio su blur)
 // riusati passando da un record all'altro mostravano, e al blur salvavano,
 // i valori del record precedente.
@@ -138,9 +141,9 @@ function ClienteDetailPage() {
       id: string; invoice_number: string | null; status: string;
       total: number | string; issue_date: string | null;
       due_date: string | null; payment_status: string | null;
-      sdi_status: 'pending' | 'generated' | 'sent' | 'accepted' | 'rejected' | null;
-      sdi_xml_generated_at: string | null;
-      sdi_xml_filename: string | null;
+      /** Fase 8: 'einvoice' = fattura elettronica (PDF di cortesia), 'legacy' = storico. */
+      source: 'einvoice' | 'legacy';
+      document_type: string;
     }>;
     summary: {
       projects_total: number; projects_visible: number;
@@ -170,7 +173,7 @@ function ClienteDetailPage() {
           kind: 'cliente',
           id: String(customer.id ?? id ?? ''),
           title: customer.contact_name || customer.company_name || 'Cliente',
-          summary: [customer.company_name, customer.status].filter(Boolean).join(' · ') || undefined,
+          summary: [customer.company_name, customer.status ? statusLabel('customer', customer.status) : null].filter(Boolean).join(' · ') || undefined,
         }
       : null,
   );
@@ -400,7 +403,7 @@ function ClienteDetailPage() {
       <Tabs value={activeTab} className="space-y-4" onValueChange={setTab}>
         <div className="-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0">
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="overview">Panoramica</TabsTrigger>
           <TabsTrigger value="persone" className="gap-1.5">
             <Users className="h-3.5 w-3.5" />
             Persone
@@ -628,7 +631,7 @@ function ClienteDetailPage() {
                     ? 'Accessi al portale'
                     : portalPeople.length === 0
                       ? 'Nessuno entra ancora nel portale'
-                      : `${portalPeople.length === 1 ? '1 persona entra' : `${portalPeople.length} persone entrano`} nel portale: ${portalPeople.map((p) => p.full_name).join(', ')}`}
+                      : `${plural(portalPeople.length, 'persona entra', 'persone entrano')} nel portale: ${portalPeople.map((p) => p.full_name).join(', ')}`}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   Ogni persona ha il suo codice: si generano, si inviano e si revocano dalla tab Persone, uno per uno.
@@ -701,7 +704,7 @@ function ClienteDetailPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium">{d.full_domain || `${d.domain_name}.${d.tld}`}</p>
                     <p className="text-xs text-muted-foreground">
-                      Scadenza: {d.expiration_date ? new Date(d.expiration_date).toLocaleDateString('it-IT') : 'N/D'}
+                      Scadenza: {d.expiration_date ? formatDate(d.expiration_date) : 'N/D'}
                     </p>
                   </div>
                   <Badge variant="outline" className="text-xs">{d.auto_renew ? 'Auto-rinnovo' : 'Manuale'}</Badge>
@@ -806,7 +809,7 @@ function ClienteDetailPage() {
                         {r.summary && <p className="text-xs text-muted-foreground mt-0.5 line-clamp-1">{r.summary}</p>}
                       </div>
                       <span className="text-[10px] text-muted-foreground shrink-0">
-                        {r.published_at ? new Date(r.published_at).toLocaleDateString('it-IT') : 'Bozza'}
+                        {r.published_at ? formatDate(r.published_at) : 'Bozza'}
                       </span>
                     </div>
                   </div>
@@ -870,7 +873,7 @@ function ClienteDetailPage() {
                       <div className="flex items-center gap-2 mb-1">
                         <Badge variant="secondary" className="text-[10px]">{typeCfg.label}</Badge>
                         <span className="text-[10px] text-muted-foreground">
-                          {new Date(note.created_at).toLocaleDateString('it-IT', {
+                          {formatDate(note.created_at, {
                             day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
                           })}
                         </span>
@@ -928,7 +931,7 @@ function ClienteDetailPage() {
                   <div className="rounded-lg border bg-card p-3">
                     <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Totale fatturato</p>
                     <p className="text-xl font-semibold mt-1 tabular-nums">
-                      €{Number(portalPreviewData.summary.invoices_total_amount).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                      {formatEuro(portalPreviewData.summary.invoices_total_amount)}
                     </p>
                   </div>
                 </div>
@@ -998,12 +1001,12 @@ function ClienteDetailPage() {
                             <p className="text-sm font-medium truncate">{s.title}</p>
                             <p className="text-xs text-muted-foreground">
                               {s.project?.name ? `${s.project.name} · ` : ''}
-                              {s.due_date ? new Date(s.due_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : 'senza scadenza'}
+                              {s.due_date ? formatDate(s.due_date) : 'senza scadenza'}
                             </p>
                           </div>
-                          <Badge variant="outline" className="text-[10px] shrink-0">{s.status}</Badge>
+                          <StatusBadge domain="installment" status={s.status} className="text-[10px]" />
                           <span className="text-sm font-semibold tabular-nums shrink-0">
-                            €{Number(s.amount || 0).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
+                            {formatEuro(s.amount || 0)}
                           </span>
                         </div>
                       ))}
@@ -1021,48 +1024,36 @@ function ClienteDetailPage() {
                     <p className="text-xs text-muted-foreground px-4 py-3">Nessuna fattura.</p>
                   ) : (
                     <div className="divide-y">
-                      {portalPreviewData.invoices.map((i) => {
-                        const sdiGenerated = i.sdi_status && i.sdi_status !== 'pending';
-                        const sdiTitle = i.status === 'draft'
-                          ? 'Emetti la fattura prima di generare XML SDI'
-                          : sdiGenerated
-                            ? `XML SDI già generato${i.sdi_xml_generated_at ? ` il ${new Date(i.sdi_xml_generated_at).toLocaleDateString('it-IT')}` : ''} · clicca per riscaricare`
-                            : 'Scarica XML FatturaPA';
-
-                        return (
-                          <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
-                            <div className="flex-1 min-w-0">
-                              <p className="text-sm font-medium truncate">{i.invoice_number || 'Bozza'}</p>
-                              <p className="text-xs text-muted-foreground">
-                                {i.issue_date ? new Date(i.issue_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' }) : '—'}
-                              </p>
-                            </div>
-                            <Badge variant="outline" className="text-[10px] shrink-0">{i.status}</Badge>
-                            <span className="text-sm font-semibold tabular-nums shrink-0">
-                              €{Number(i.total || 0).toLocaleString('it-IT', { minimumFractionDigits: 2 })}
-                            </span>
+                      {portalPreviewData.invoices.map((i) => (
+                        <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
+                          <div className="flex-1 min-w-0">
+                            <p className="text-sm font-medium truncate">
+                              {i.document_type === 'TD04' ? 'Nota di credito ' : ''}{i.invoice_number || '—'}
+                            </p>
+                            <p className="text-xs text-muted-foreground">
+                              {i.issue_date ? formatDate(i.issue_date) : '—'}
+                              {i.source === 'legacy' ? ' · storico' : ''}
+                            </p>
+                          </div>
+                          <StatusBadge domain="portalInvoice" status={i.status} className="text-[10px]" />
+                          <span className="text-sm font-semibold tabular-nums shrink-0">
+                            {formatEuro(i.total || 0)}
+                          </span>
+                          {i.source === 'einvoice' && (
                             <Button
                               type="button"
                               variant="ghost"
                               size="icon"
                               className="h-7 w-7 shrink-0"
-                              disabled={i.status === 'draft'}
-                              title={sdiTitle}
-                              onClick={async () => {
-                                try {
-                                  await downloadSdiXml(i.id);
-                                  toast.success('XML SDI scaricato');
-                                  queryClient.invalidateQueries({ queryKey: ['portal-preview', id] });
-                                } catch (err) {
-                                  toast.error(err instanceof Error ? err.message : 'Errore generazione XML');
-                                }
-                              }}
+                              title="Scarica il PDF di cortesia (quello che vede il cliente)"
+                              aria-label="Scarica il PDF di cortesia"
+                              onClick={() => void downloadWithToast(i.id, 'pdf')}
                             >
-                              <FileCode2 className={cn('h-3.5 w-3.5', sdiGenerated && 'text-emerald-600')} />
+                              <FileCode2 className="h-3.5 w-3.5" />
                             </Button>
-                          </div>
-                        );
-                      })}
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
                 </div>

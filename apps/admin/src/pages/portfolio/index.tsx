@@ -10,6 +10,8 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { siteAsset } from '@/lib/public-urls';
+import { plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface PortfolioProject {
   id: string;
@@ -28,21 +30,21 @@ export default function PortfolioPage() {
   const { data: projects = [], isLoading } = useQuery({
     queryKey: ['portfolio-projects'],
     queryFn: async () => {
-      const res = await apiFetch('/api/projects');
+      const res = await apiFetch('/api/case-studies');
       return res.projects as PortfolioProject[];
     },
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/projects/${id}`, { method: 'DELETE' }),
+    mutationFn: (id: string) => apiFetch(`/api/case-studies/${id}`, { method: 'DELETE' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
-      toast.success('Progetto eliminato');
+      toast.success('Case study eliminato');
     },
   });
 
   const toggleMutation = useMutation({
-    mutationFn: (id: string) => apiFetch(`/api/projects/${id}/publish`, { method: 'PATCH' }),
+    mutationFn: (id: string) => apiFetch(`/api/case-studies/${id}/publish`, { method: 'PATCH' }),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
       toast.success('Stato aggiornato');
@@ -53,14 +55,14 @@ export default function PortfolioPage() {
     <Button asChild size="sm">
       <Link to="/portfolio/new">
         <Plus className="h-4 w-4 mr-1.5" />
-        Nuovo Progetto
+        Nuovo case study
       </Link>
     </Button>
   ), []);
 
   useTopbar({
-    title: 'Portfolio',
-    subtitle: `${projects.length} progetti showcase`,
+    title: 'Case study',
+    subtitle: `${plural(projects.length, 'lavoro', 'lavori')} in vetrina`,
     actions: topbarActions,
   });
 
@@ -79,9 +81,9 @@ export default function PortfolioPage() {
           ))}
         </div>
       ) : projects.length === 0 ? (
-        <EmptyState title="Nessun progetto" description="Crea il primo progetto per il portfolio">
+        <EmptyState title="Nessun case study" description="Crea il primo case study del portfolio">
           <Button asChild size="sm">
-            <Link to="/portfolio/new">Crea progetto</Link>
+            <Link to="/portfolio/new">Crea case study</Link>
           </Button>
         </EmptyState>
       ) : (
@@ -99,7 +101,7 @@ export default function PortfolioPage() {
                 label: 'Elimina',
                 icon: Trash2,
                 destructive: true,
-                onClick: async () => { if (await confirm({ title: 'Eliminare progetto?', variant: 'destructive' })) deleteMutation.mutate(project.id); },
+                onClick: async () => { if (await confirm({ title: 'Eliminare il case study?', variant: 'destructive' })) deleteMutation.mutate(project.id); },
               },
             ];
             return (
@@ -115,13 +117,7 @@ export default function PortfolioPage() {
               <div className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-sm font-semibold truncate">{project.title}</h3>
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                    project.is_published
-                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                      : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                  }`}>
-                    {project.is_published ? 'Pubblicato' : 'Bozza'}
-                  </span>
+                  <StatusBadge domain="publication" status={project.is_published ? 'published' : 'draft'} className="text-[10px]" />
                 </div>
                 {(project.excerpt || project.description) && (
                   <p className="text-xs text-muted-foreground line-clamp-2 mt-1">

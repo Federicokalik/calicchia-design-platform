@@ -1,5 +1,5 @@
 import { useState, useRef, useMemo } from 'react';
-import { useQuery, useQueryClient, useMutation, keepPreviousData } from '@tanstack/react-query';
+import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
@@ -16,7 +16,6 @@ import { Badge } from '@/components/ui/badge';
 import { FloatingActionMenu } from '@/components/ui/floating-action-menu';
 import type { RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useI18n } from '@/hooks/use-i18n';
 import { apiFetch } from '@/lib/api';
 import {
   CALENDAR_TZ,
@@ -27,7 +26,6 @@ import {
   zonedDateToIso,
 } from '@/lib/timezone';
 import { useConfirm } from '@/hooks/use-confirm';
-import EventoEditModal from '@/pages/calendario/evento-edit';
 import EventoEditor from '@/pages/calendario/evento/evento-editor';
 import {
   CalV2ConflictError,
@@ -53,6 +51,7 @@ import {
 } from '@/lib/calendar-v2-model';
 import { CAL_V2_ABSENT_TOKEN, CAL_V2_OCCURRENCE_MAX_WINDOW_DAYS } from '@calicchia/shared';
 import type {
+  CalV2CalendarView,
   CalV2ComponentView,
   CalV2ObjectView,
   CalV2Occurrence,
@@ -68,14 +67,9 @@ import { CalendarTabs } from '@/components/layout/calendar-tabs';
 import { ScopeDialog } from '@/components/calendar/scope-dialog';
 import { ConflictDialog } from '@/components/calendar/conflict-dialog';
 import { OccurrenceBadgeIcons, OccurrenceBadgeList } from '@/components/calendar/occurrence-badges';
-
-// Source di eventi su cui sono permesse modifiche dirette dal calendario
-// (duplicate, edit, delete). Project/domain/calcom sono read-only aggregati.
-const EDITABLE_SOURCES = new Set(['manual', 'admin', 'agent', 'mcp', 'booking']);
-
-// Source trascinabili/ridimensionabili. 'booking' è escluso: spostare l'evento
-// NON aggiornerebbe la prenotazione né avviserebbe il partecipante (desync).
-const DRAGGABLE_SOURCES = new Set(['manual', 'admin', 'agent', 'mcp']);
+import { CalendarV2Notice } from '@/components/calendar/v2-status';
+import { capabilityReasonsText } from '@/lib/calendar-v2-status';
+import { formatDate, formatTime } from '@/lib/format';
 
 /**
  * Date per FullCalendar (che gira con timeZone 'UTC' e il wall-time di Roma,
@@ -88,16 +82,13 @@ function toCalendarRange(startIso: string, endIso: string, allDay: boolean): { s
     : { start: isoToCalendarDate(startIso), end: isoToCalendarDate(endIso) };
 }
 
-// Colors per source (fallback se evento non ha colore custom dal calendario)
+// Colori per sorgente (se l'evento non ha un colore suo né del calendario).
+// Progetti, domini e task sono sovrapposizioni in sola lettura, non eventi del calendario.
 const SOURCE_COLORS: Record<string, { backgroundColor: string; borderColor: string; textColor: string }> = {
   manual:  { backgroundColor: '#7c3aed', borderColor: '#6d28d9', textColor: '#fff' },
   booking: { backgroundColor: '#0ea5e9', borderColor: '#0284c7', textColor: '#fff' },
-  admin:   { backgroundColor: '#7c3aed', borderColor: '#6d28d9', textColor: '#fff' },
-  agent:   { backgroundColor: '#a855f7', borderColor: '#9333ea', textColor: '#fff' },
-  mcp:     { backgroundColor: '#a855f7', borderColor: '#9333ea', textColor: '#fff' },
   project: { backgroundColor: '#f97316', borderColor: '#ea580c', textColor: '#fff' },
   domain:  { backgroundColor: '#ef4444', borderColor: '#dc2626', textColor: '#fff' },
-  calcom:  { backgroundColor: '#94a3b8', borderColor: '#64748b', textColor: '#fff' },
   system:  { backgroundColor: '#ef4444', borderColor: '#dc2626', textColor: '#fff' },
   ics_pull: { backgroundColor: '#0d9488', borderColor: '#0f766e', textColor: '#fff' },
   task:    { backgroundColor: '#06b6d4', borderColor: '#0891b2', textColor: '#fff' },
@@ -106,23 +97,12 @@ const SOURCE_COLORS: Record<string, { backgroundColor: string; borderColor: stri
 const SOURCE_LABELS: Record<string, string> = {
   manual: 'Manuale',
   booking: 'Booking',
-  admin: 'Admin',
-  agent: 'Agente',
-  mcp: 'MCP',
   project: 'Progetto',
   domain: 'Dominio',
-  calcom: 'Cal.com (storico)',
   system: 'Sistema (festività)',
   ics_pull: 'Importato (ICS)',
   task: 'Task',
 };
-
-interface CalendarApi {
-  id: string;
-  slug: string;
-  name: string;
-  color: string;
-}
 
 interface CalendarEventOcc {
   id: string;
@@ -138,9 +118,8 @@ interface CalendarEventOcc {
   source: string;
   source_id: string | null;
   status: string;
-  original_start: string | null;
   is_override: boolean;
-  // ─── Solo vista con le occorrenze v2 (`caps.occurrences`): `id` è l'id dell'oggetto ───
+  // ─── Eventi del calendario (occorrenze v2): `id` è l'id dell'oggetto. Assente nelle sovrapposizioni di progetti, domini e task ───
   v2?: true;
   /** Chiave dell'istanza ('' = evento singolo o master). */
   recurrence_key?: string;
@@ -184,7 +163,6 @@ function occurrenceToEvent(o: CalV2Occurrence): CalendarEventOcc {
     source: sourceOfKind(o.kind),
     source_id: o.booking_id,
     status: o.status,
-    original_start: null,
     is_override: o.kind === 'override' || o.kind === 'orphan_override',
     v2: true,
     recurrence_key: o.recurrence_key,
@@ -214,7 +192,6 @@ function overlayToEvent(o: CalV2OverlayItem): CalendarEventOcc {
     source: o.source === 'subscription' ? 'ics_pull' : 'system',
     source_id: null,
     status: 'confirmed',
-    original_start: null,
     is_override: false,
     v2: true,
     recurrence_key: o.recurrence_key,
@@ -245,7 +222,6 @@ function viewToEvent(view: CalV2ObjectView): CalendarEventOcc | null {
     source: 'manual',
     source_id: null,
     status: 'confirmed',
-    original_start: null,
     is_override: comp.is_override,
     v2: true,
     recurrence_key: comp.recurrence_key,
@@ -258,15 +234,15 @@ function viewToEvent(view: CalV2ObjectView): CalendarEventOcc | null {
 /** Chiave stabile di un'occorrenza nella vista v2 (l'id oggetto non basta: una serie ha molte istanze). */
 const eventKey = (ev: CalendarEventOcc): string => `${ev.id}|${ev.recurrence_key ?? ''}|${ev.start_time}`;
 
-/** Modificabile dall'editor: oggetti veri (non festività/iscrizioni) e non il blocco conservativo. */
+/** Apribile nell'editor: oggetti veri (non festività/iscrizioni, non progetti/domini/task) e non il blocco conservativo. */
 function isObjectEvent(ev: CalendarEventOcc): boolean {
-  return ev.v2 ? !ev.overlay && ev.occ_kind !== 'conservative' : !!(ev.id && ev.uid);
+  return !!ev.v2 && !ev.overlay && ev.occ_kind !== 'conservative';
 }
 
 /**
- * Trascinabile nella vista v2: oggetto vivo, non in sola lettura, né in
- * quarantena né in hold, né una prenotazione (spostarla non aggiornerebbe la
- * prenotazione, come in v1).
+ * Trascinabile: oggetto vivo, non in sola lettura, né in quarantena né in
+ * hold, né una prenotazione (spostarla non aggiornerebbe la prenotazione né
+ * avviserebbe il partecipante).
  */
 function isDraggableV2(ev: CalendarEventOcc, canWrite: boolean): boolean {
   if (!canWrite || ev.overlay || ev.readonly_reason || ev.stale) return false;
@@ -413,38 +389,17 @@ function dropCalendarIdAt(jsEvent: MouseEvent | TouchEvent): string | null {
   return null;
 }
 
-/**
- * Sceglie l'editor dell'evento (contratto F6 §6.1, §9.2.2): il v2 (client CalDAV
- * quasi 1:1) se l'API lo dichiara leggibile, altrimenti il v1 di sempre con le
- * stesse props. La scelta si fa all'apertura e si fissa finché il modale resta
- * aperto, così un cambio delle capacità durante la modifica non rimonta
- * l'editor e non fa perdere la bozza. Con capacità in caricamento, fallite o
- * scadute `v2Readable` è falso e si apre subito il v1: mai un modale vuoto.
- */
-function EventEditorHost({ v2Readable, ...props }: {
-  v2Readable: boolean;
-  initial: CalendarEventOcc | null;
-  initialStart?: string;
-  initialEnd?: string;
-  initialAllDay?: boolean;
-  onClose: () => void;
-  onSaved: () => void;
-}) {
-  const [kind] = useState<'v1' | 'v2'>(v2Readable ? 'v2' : 'v1');
-  return kind === 'v2' ? <EventoEditor {...props} /> : <EventoEditModal {...props} />;
-}
-
 export default function CalendarioPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  // Capacità dell'API v2: decidono quale editor aprire (nessun'altra chiamata v2 da questa pagina).
-  const { caps: v2Caps } = useCalendarV2Capabilities();
-  // Vista con le occorrenze v2 (`caps.occurrences`, che implica `objects.read`); senza il flag resta /events v1.
+  // Capacità dell'API v2: senza lettura la vista non ha eventi e mostra lo stato (CalendarV2Notice).
+  const { caps: v2Caps, isLoading: capsLoading, error: capsError, refetch: refetchCaps } = useCalendarV2Capabilities();
+  // Vista con le occorrenze v2 (`caps.occurrences`, che implica `objects.read`).
   const occMode = !!v2Caps?.occurrences;
   const canWriteV2 = occMode && !!v2Caps?.objects.write;
   const canTools = canWriteV2 && !!v2Caps?.object_tools;
+  const writeBlocked = v2Caps && !canWriteV2 ? capabilityReasonsText(v2Caps.reasons) : null;
   const confirm = useConfirm();
-  const { intlLocale, locale } = useI18n();
   const calendarRef = useRef<FullCalendar>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventOcc | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEventOcc | null>(null);
@@ -452,14 +407,6 @@ export default function CalendarioPage() {
   const [showEditor, setShowEditor] = useState(false);
   const [dateRange, setDateRange] = useState<{ start: string; end: string; startDay: string; endDay: string } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ event: CalendarEventOcc; x: number; y: number } | null>(null);
-  // Scelta "questa occorrenza / tutta la serie" per eventi ricorrenti.
-  const [recurringAction, setRecurringAction] = useState<{
-    kind: 'move' | 'resize' | 'delete';
-    data: CalendarEventOcc;
-    startIso?: string;
-    endIso?: string;
-    revert?: () => void;
-  } | null>(null);
   // Calendari/sorgenti nascosti dalla legenda (toggle mostra/nascondi).
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const legendRef = useRef<HTMLDivElement>(null);
@@ -490,24 +437,10 @@ export default function CalendarioPage() {
     return next;
   });
 
-  // Caldes Calendar — eventi multi-calendario (sostituisce Google Calendar).
+  // Occorrenze e sovrapposizioni v2 della finestra visibile (spezzata oltre i 100 giorni).
   // Niente catch-che-svuota: un errore API deve mostrare il banner, non un
   // calendario vuoto identico a "nessun evento". keepPreviousData mantiene
   // visibili gli eventi dell'ultimo fetch riuscito durante errori transitori.
-  // Con `caps.occurrences` la sorgente sono le occorrenze v2; la v1 parte subito (anche a capacità ignote, come prima della v2) e si ferma solo con il flag.
-  const { data: eventsData, error: eventsV1Error, refetch: refetchEventsV1 } = useQuery({
-    queryKey: ['admin-calendar-events', dateRange?.start, dateRange?.end],
-    queryFn: async () => {
-      if (!dateRange) return { events: [] };
-      const params = new URLSearchParams({ from: dateRange.start, to: dateRange.end });
-      return await apiFetch(`/api/admin/calendar/events?${params}`);
-    },
-    enabled: !!dateRange && !occMode,
-    retry: 1,
-    placeholderData: keepPreviousData,
-  });
-
-  // Occorrenze e sovrapposizioni v2 della finestra visibile (spezzata oltre i 100 giorni).
   const { data: occData, error: occError, refetch: refetchOcc } = useQuery({
     queryKey: calV2Keys.occurrences(dateRange?.start ?? '', dateRange?.end ?? ''),
     queryFn: () => fetchOccurrencesWindow(dateRange!.start, dateRange!.end),
@@ -522,45 +455,25 @@ export default function CalendarioPage() {
     retry: 1,
     placeholderData: keepPreviousData,
   });
-  const eventsError = occMode ? occError ?? overlayError : eventsV1Error;
-  const refetchEvents = () => {
-    if (occMode) { void refetchOcc(); void refetchOverlays(); } else void refetchEventsV1();
-  };
+  const eventsError = occMode ? occError ?? overlayError : null;
+  const refetchEvents = () => { void refetchOcc(); void refetchOverlays(); };
 
-  // Calendari dove si può spostare un evento (attivi, scrivibili, con eventi): servono solo agli strumenti sull'oggetto.
+  // Calendari v2: legenda, colori e destinazioni di "Sposta in…".
   const { data: v2Calendars } = useQuery({
     queryKey: calV2Keys.calendars,
     queryFn: listCalendarsV2,
-    enabled: canTools,
+    enabled: occMode,
     staleTime: 30_000,
   });
+  const calendars: CalV2CalendarView[] = useMemo(() => v2Calendars?.calendars ?? [], [v2Calendars]);
+  const calendarById = new Map(calendars.map((c) => [c.id, c]));
+  // Calendari dove si può spostare un evento (attivi, scrivibili, con eventi): servono solo agli strumenti sull'oggetto.
   const moveTargets = useMemo(() => new Map(
-    (v2Calendars?.calendars ?? [])
+    calendars
       .filter((c) => c.lifecycle === 'active' && !c.readonly_reason && c.components.includes('VEVENT')
         && c.role !== 'bookings' && c.role !== 'holidays' && c.role !== 'subscription' && c.role !== 'tasks')
       .map((c) => [c.id, c]),
-  ), [v2Calendars]);
-
-  // Calendari per colore + lookup
-  const { data: calData } = useQuery({
-    queryKey: ['admin-calendars'],
-    queryFn: () => apiFetch('/api/admin/calendar/calendars'),
-  });
-  const calendars: CalendarApi[] = calData?.calendars || [];
-  const calendarById = new Map(calendars.map((c) => [c.id, c]));
-
-  // Cal.com bookings (storico legacy, mostrati solo se presenti)
-  const { data: calcomData } = useQuery({
-    queryKey: ['calcom-bookings', dateRange?.start, dateRange?.end],
-    queryFn: async () => {
-      if (!dateRange) return { bookings: [] };
-      const params = new URLSearchParams({ after_start: dateRange.start, before_end: dateRange.end, limit: '100' });
-      try {
-        return await apiFetch(`/api/calcom/bookings?${params}`);
-      } catch { return { bookings: [] }; }
-    },
-    enabled: !!dateRange,
-  });
+  ), [calendars]);
 
   // Progetti che si sovrappongono alla finestra visibile, paginati fino al conteggio vero.
   const { data: projectsWin } = useQuery({
@@ -602,10 +515,10 @@ export default function CalendarioPage() {
   ], [occData, overlayData]);
   const staleCalendarNames = (occData?.staleCalendarIds ?? []).map((id) => calendarById.get(id)?.name ?? id);
 
-  // Dopo ogni scrittura: la vista v1 e v2 e gli editor aperti si rileggono.
+  // Dopo ogni scrittura: la vista, i calendari, le prenotazioni e gli editor aperti si rileggono.
   const invalidateView = () => {
     for (const key of [
-      'admin-calendar-events', 'admin-calendars', 'admin-bookings',
+      calV2Keys.calendars[0], 'admin-bookings',
       'admin-calendar-v2-occurrences', 'admin-calendar-v2-overlays', 'admin-calendar-v2-object',
     ]) queryClient.invalidateQueries({ queryKey: [key] });
   };
@@ -613,44 +526,40 @@ export default function CalendarioPage() {
   // Build events array
   const calendarEvents = (() => {
     const events: any[] = [];
-    const occs: CalendarEventOcc[] = occMode ? v2Events : ((eventsData?.events || []) as CalendarEventOcc[]);
+    const occs: CalendarEventOcc[] = occMode ? v2Events : [];
 
     // Festività e chiusure come "coperta": gli eventi interamente coperti da una
     // festività/chiusura vengono nascosti — in ferie il calendario mostra solo
-    // la chiusura. Eccezioni: bookings (appuntamenti reali, mai nascosti in
-    // silenzio) e il calendario Scadenze. Nascondere "Festività e chiusure"
+    // la chiusura. Eccezioni: prenotazioni (appuntamenti reali, mai nascosti in
+    // silenzio) e i calendari delle scadenze. Nascondere "Festività e chiusure"
     // dalla legenda disattiva anche il filtro (escape hatch per vedere tutto).
-    const festCal = calendars.find((c) => /^festivit/i.test(c.name));
-    const scadenzeCal = calendars.find((c) => c.slug === 'scadenze');
-    const festActive = !!festCal && !hidden.has(festCal.id);
-    // Con le occorrenze v2 le fasce vengono dalle sovrapposizioni `holiday`/`closure`.
-    const isBlock = (e: CalendarEventOcc) => occMode
-      ? (e.overlay === 'holiday' || e.overlay === 'closure') && !hidden.has(e.calendar_id)
-      : festActive && e.calendar_id === festCal!.id;
+    const deadlineCalendarIds = new Set(calendars.filter((c) => c.role === 'deadlines' || c.slug === 'scadenze').map((c) => c.id));
+    // Le fasce vengono dalle sovrapposizioni `holiday`/`closure`.
+    const isBlock = (e: CalendarEventOcc) => (e.overlay === 'holiday' || e.overlay === 'closure') && !hidden.has(e.calendar_id);
     const blockRanges = occs.filter(isBlock)
       .map((e) => ({ s: new Date(e.start_time).getTime(), e: new Date(e.end_time).getTime() }));
     const coveredByBlock = (ev: CalendarEventOcc) => {
       if (!blockRanges.length) return false;
       if (isBlock(ev) || ev.overlay || ev.source === 'booking') return false;
-      if (scadenzeCal && ev.calendar_id === scadenzeCal.id) return false;
+      if (deadlineCalendarIds.has(ev.calendar_id)) return false;
       const s = new Date(ev.start_time).getTime();
       const e = new Date(ev.end_time).getTime();
       return blockRanges.some((b) => s >= b.s && e <= b.e);
     };
 
-    // Caldes Calendar — eventi multi-calendario (sostituisce Google Calendar)
+    // Caldes Calendar — eventi multi-calendario (occorrenze e sovrapposizioni v2)
     for (const ev of occs) {
       if (hidden.has(ev.calendar_id)) continue;
       if (coveredByBlock(ev)) continue;
       const cal = calendarById.get(ev.calendar_id);
       const sourceColor = SOURCE_COLORS[ev.source] || SOURCE_COLORS.manual;
-      // Gli all-day v2 portano già i giorni del calendario (fine esclusiva).
-      const range = ev.v2 && ev.all_day && ev.start_date && ev.end_date
+      // Gli all-day portano già i giorni del calendario (fine esclusiva).
+      const range = ev.all_day && ev.start_date && ev.end_date
         ? { start: ev.start_date, end: ev.end_date }
         : toCalendarRange(ev.start_time, ev.end_time, ev.all_day);
-      const color = (ev.v2 && ev.color) || cal?.color;
+      const color = ev.color || cal?.color;
       events.push({
-        id: ev.v2 ? `${ev.overlay ? 'overlay' : 'event'}-${eventKey(ev)}` : `event-${ev.id}-${ev.start_time}`,
+        id: `${ev.overlay ? 'overlay' : 'event'}-${eventKey(ev)}`,
         title: ev.summary,
         start: range.start,
         end: range.end,
@@ -658,14 +567,14 @@ export default function CalendarioPage() {
         backgroundColor: color || sourceColor.backgroundColor,
         borderColor: color || sourceColor.borderColor,
         textColor: '#fff',
-        editable: ev.v2 ? isDraggableV2(ev, canWriteV2) : DRAGGABLE_SOURCES.has(ev.source),
+        editable: isDraggableV2(ev, canWriteV2),
         extendedProps: { source: ev.source, data: ev, calendar: cal, badges: ev.badges ?? [] },
       });
       // Sfondo "bloccato" sull'intera fascia di festività/chiusure: rende
       // visivamente chiuso il periodo oltre al chip evento cliccabile.
       if (isBlock(ev)) {
         events.push({
-          id: ev.v2 ? `bg-${eventKey(ev)}` : `bg-${ev.id}-${ev.start_time}`,
+          id: `bg-${eventKey(ev)}`,
           start: range.start,
           end: range.end,
           allDay: ev.all_day,
@@ -673,30 +582,6 @@ export default function CalendarioPage() {
           backgroundColor: cal?.color || sourceColor.backgroundColor,
         });
       }
-    }
-
-    // Cal.com storico (se ancora presente nel DB legacy)
-    for (const b of (hidden.has('calcom') ? [] : calcomData?.bookings || [])) {
-      if (b.status === 'cancelled') continue;
-      events.push({
-        id: `calcom-${b.id}`,
-        title: `[Cal.com] ${b.title}`,
-        start: isoToCalendarDate(b.start_time),
-        end: isoToCalendarDate(b.end_time),
-        allDay: false,
-        editable: false,
-        ...SOURCE_COLORS.calcom,
-        // Il pannello dettaglio legge summary/start_time/end_time: con la riga
-        // grezza mostrava titolo vuoto e "Invalid Date" (idem progetti e domini).
-        extendedProps: {
-          source: 'calcom',
-          data: {
-            summary: `[Cal.com] ${b.title}`, description: b.description ?? null,
-            start_time: b.start_time, end_time: b.end_time, all_day: false,
-            source: 'calcom', status: b.status, location: b.location ?? null, url: null,
-          },
-        },
-      });
     }
 
     // Projects (start → end as background bars)
@@ -776,11 +661,7 @@ export default function CalendarioPage() {
     return events;
   })();
 
-  // Una "occorrenza ricorrente" è un'istanza espansa da un master (ha
-  // original_start e NON è un override già materializzato come riga a sé).
-  const isRecurringOccurrence = (ev: CalendarEventOcc) => !!ev.original_start && !ev.is_override;
-
-  // ─── Vista con le occorrenze v2 (`caps.occurrences`) ───
+  // ─── Scritture dalla vista (API v2) ───
 
   /** Ambiti ammessi dal server per questa API (`objects.scopes`), nell'ordine di `allowedScopes`. */
   const supportedScopes = (scopes: CalV2Scope[]): CalV2Scope[] => {
@@ -1030,204 +911,19 @@ export default function CalendarioPage() {
   };
 
   // Drag (sposta) + resize (cambia durata: verticale in settimana/giorno,
-  // orizzontale in mese). Per gli eventi ricorrenti apre la scelta
-  // "questa / tutta la serie"; per singoli/override fa un PUT diretto.
-  const applyMoveOrResize = async (kind: 'move' | 'resize', info: EventDropArg | EventResizeDoneArg) => {
-    if (occMode) {
-      await applyMoveOrResizeV2(kind, info);
-      return;
-    }
-    const source = info.event.extendedProps.source as string | undefined;
-    const data = info.event.extendedProps.data as CalendarEventOcc | undefined;
-    if (!source || !DRAGGABLE_SOURCES.has(source) || !data?.id || !info.event.start) {
-      info.revert();
-      return;
-    }
+  // orizzontale in mese). Per gli eventi ricorrenti chiede l'ambito.
+  const handleEventDrop = (info: EventDropArg) => { void applyMoveOrResizeV2('move', info); };
+  const handleEventResize = (info: EventResizeDoneArg) => { void applyMoveOrResizeV2('resize', info); };
 
-    // FullCalendar restituisce il wall-time di Roma nei campi UTC: si riconverte in istanti veri.
-    // Un all-day resta a mezzanotte di Roma (fine esclusiva).
-    const allDay = info.event.allDay;
-    const startIso = allDay ? zonedDateToIso(calendarDateToDay(info.event.start)) : calendarDateToIso(info.event.start);
-    const endIso = info.event.end
-      ? (allDay ? zonedDateToIso(calendarDateToDay(info.event.end)) : calendarDateToIso(info.event.end))
-      : new Date(
-          new Date(startIso).getTime() +
-            (new Date(data.end_time).getTime() - new Date(data.start_time).getTime()),
-        ).toISOString();
-
-    if (isRecurringOccurrence(data)) {
-      // Chiedi prima: solo questa o tutta la serie. Il revert resta disponibile
-      // se l'utente annulla o l'operazione fallisce.
-      setRecurringAction({ kind, data, startIso, endIso, revert: () => info.revert() });
-      return;
-    }
-
-    try {
-      await apiFetch(`/api/admin/calendar/events/${data.id}`, {
-        method: 'PUT',
-        body: JSON.stringify({ start_time: startIso, end_time: endIso }),
-      });
-      toast.success('Evento aggiornato');
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-    } catch (err) {
-      info.revert();
-      toast.error(err instanceof Error ? err.message : 'Spostamento non riuscito');
-    }
-  };
-
-  const handleEventDrop = (info: EventDropArg) => { void applyMoveOrResize('move', info); };
-  const handleEventResize = (info: EventResizeDoneArg) => { void applyMoveOrResize('resize', info); };
-
-  // Applica l'azione ricorrente alla SOLA occorrenza (crea un'eccezione).
-  const applyToThisOccurrence = async () => {
-    const a = recurringAction;
-    if (!a) return;
-    try {
-      const body: Record<string, unknown> = { original_start: a.data.original_start };
-      if (a.kind === 'delete') body.status = 'cancelled';
-      else { body.new_start = a.startIso; body.new_end = a.endIso; }
-      await apiFetch(`/api/admin/calendar/events/${a.data.id}/exception`, {
-        method: 'POST',
-        body: JSON.stringify(body),
-      });
-      toast.success(a.kind === 'delete' ? 'Occorrenza eliminata' : 'Modificata solo questa occorrenza');
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      setSelectedEvent(null);
-    } catch (err) {
-      a.revert?.();
-      toast.error(err instanceof Error ? err.message : 'Operazione non riuscita');
-    } finally {
-      setRecurringAction(null);
-    }
-  };
-
-  // Applica l'azione ricorrente a TUTTA la serie (agisce sul master).
-  const applyToWholeSeries = async () => {
-    const a = recurringAction;
-    if (!a) return;
-    try {
-      if (a.kind === 'delete') {
-        await apiFetch(`/api/admin/calendar/events/${a.data.id}`, { method: 'DELETE' });
-        toast.success('Serie eliminata');
-      } else {
-        const res = await apiFetch(`/api/admin/calendar/events/${a.data.id}`);
-        const master = res?.event as { start_time: string; end_time: string } | undefined;
-        if (!master) throw new Error('Evento master non trovato');
-        const masterStart = new Date(master.start_time).getTime();
-        const masterEnd = new Date(master.end_time).getTime();
-        if (a.kind === 'move') {
-          const delta = new Date(a.startIso!).getTime() - new Date(a.data.original_start!).getTime();
-          await apiFetch(`/api/admin/calendar/events/${a.data.id}`, {
-            method: 'PUT',
-            body: JSON.stringify({
-              start_time: new Date(masterStart + delta).toISOString(),
-              end_time: new Date(masterEnd + delta).toISOString(),
-            }),
-          });
-          toast.success('Spostata tutta la serie');
-        } else {
-          const newDuration = new Date(a.endIso!).getTime() - new Date(a.startIso!).getTime();
-          await apiFetch(`/api/admin/calendar/events/${a.data.id}`, {
-            method: 'PUT',
-            body: JSON.stringify({ end_time: new Date(masterStart + newDuration).toISOString() }),
-          });
-          toast.success('Durata aggiornata su tutta la serie');
-        }
-      }
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      setSelectedEvent(null);
-    } catch (err) {
-      a.revert?.();
-      toast.error(err instanceof Error ? err.message : 'Operazione non riuscita');
-    } finally {
-      setRecurringAction(null);
-    }
-  };
-
-  // "Questa e le successive": una sola richiesta all'API (saga recurrence_split
-  // con lo store Radicale, transazione unica con Postgres) che tronca la serie
-  // prima di questa occorrenza e, per move/resize, crea la nuova serie da qui
-  // in poi con i nuovi orari. Mai una serie troncata senza la continuazione.
-  const applyToThisAndFollowing = async () => {
-    const a = recurringAction;
-    if (!a) return;
-    try {
-      await apiFetch(`/api/admin/calendar/events/${a.data.id}/split`, {
-        method: 'POST',
-        body: JSON.stringify(a.kind === 'delete'
-          ? { original_start: a.data.original_start, delete: true }
-          : { original_start: a.data.original_start, start_time: a.startIso, end_time: a.endIso }),
-      });
-      toast.success(a.kind === 'delete' ? 'Eliminate questa e le successive' : 'Aggiornate questa e le successive');
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      setSelectedEvent(null);
-    } catch (err) {
-      a.revert?.();
-      toast.error(err instanceof Error ? err.message : 'Operazione non riuscita');
-    } finally {
-      setRecurringAction(null);
-    }
-  };
-
-  const cancelRecurringAction = () => {
-    recurringAction?.revert?.();
-    setRecurringAction(null);
-  };
-
+  // Clic su un evento: pannello di dettaglio (l'editor si apre con "Modifica").
   const handleEventClick = (info: EventClickArg) => {
-    const { data, source } = info.event.extendedProps;
-    setSelectedEvent(data);
-    // Per eventi calendar interni: apri editor cliccando "Modifica" nel pannello dettaglio
-    if (EDITABLE_SOURCES.has(source)) {
-      // resta sul pannello detail; user può cliccare Edit
-    }
+    setSelectedEvent(info.event.extendedProps.data as CalendarEventOcc);
   };
 
-  const duplicateMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/admin/calendar/events/${id}/duplicate`, {
-        method: 'POST',
-        body: JSON.stringify({}),
-      }),
-    onSuccess: (data) => {
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      toast.success('Evento duplicato');
-      // Apri il modal sulla copia per consentire ritocchi immediati
-      const copy = data?.event;
-      if (copy) {
-        setSelectedEvent(null);
-        setEditingEvent(copy);
-        setCreatingFromSlot(null);
-        setShowEditor(true);
-      }
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Errore duplicazione'),
-  });
-
-  const deleteMutation = useMutation({
-    mutationFn: (id: string) =>
-      apiFetch(`/api/admin/calendar/events/${id}`, { method: 'DELETE' }),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['admin-calendar-events'] });
-      queryClient.invalidateQueries({ queryKey: ['admin-bookings'] });
-      toast.success('Evento eliminato');
-      setSelectedEvent(null);
-    },
-    onError: (err) => toast.error(err instanceof Error ? err.message : 'Errore eliminazione'),
-  });
-
-  // Right-click su un evento → menu contestuale (solo per source editabili).
+  // Right-click su un evento → menu contestuale (solo per gli oggetti veri del calendario).
   const handleEventDidMount = (arg: EventMountArg) => {
-    const source = arg.event.extendedProps.source as string | undefined;
     const data = arg.event.extendedProps.data as CalendarEventOcc | undefined;
-    if (!source || !data?.id) return;
-    // v2: ogni oggetto vero (non festività/iscrizioni); v1: sorgenti editabili con UID.
-    if (data.v2 ? !isObjectEvent(data) : !EDITABLE_SOURCES.has(source) || !data.uid) return;
+    if (!data?.id || !isObjectEvent(data)) return;
     const handler = (e: MouseEvent) => {
       e.preventDefault();
       setCtxMenu({ event: data, x: e.clientX, y: e.clientY });
@@ -1248,8 +944,8 @@ export default function CalendarioPage() {
   // azioni del detail panel: Modifica / Duplica / Elimina.
   const buildEventActions = (ev: CalendarEventOcc): RowAction[] => ev.source === 'booking'
     ? [
-      // Come nel modale: l'evento di una prenotazione non si elimina da qui
-      // (il booking resterebbe confermato ma invisibile).
+      // Come nell'editor: l'evento di una prenotazione non si elimina da qui
+      // (la prenotazione resterebbe confermata ma invisibile).
       {
         label: 'Apri prenotazioni',
         icon: Pencil,
@@ -1258,7 +954,8 @@ export default function CalendarioPage() {
     ]
     : [
     {
-      label: 'Modifica',
+      // In sola lettura l'editor si apre per consultare l'evento.
+      label: canWriteV2 && !ev.readonly_reason ? 'Modifica' : 'Apri',
       icon: Pencil,
       onClick: () => {
         setEditingEvent(ev);
@@ -1267,36 +964,28 @@ export default function CalendarioPage() {
         setSelectedEvent(null);
       },
     },
-    // v2: la duplicazione passa da `object_tools`; senza il flag la voce non c'è.
-    ...(ev.v2 && !canTools ? [] : [{
+    // La duplicazione passa da `object_tools`; senza il flag la voce non c'è.
+    ...(canTools ? [{
       label: 'Duplica',
       icon: Copy,
-      onClick: () => (ev.v2 ? void duplicateV2(ev) : duplicateMutation.mutate(ev.id)),
-    }]),
-    { divider: true },
-    {
-      label: 'Elimina',
-      icon: Trash2,
-      destructive: true,
-      onClick: async () => {
-        if (ev.v2) {
-          await deleteV2(ev);
-          return;
-        }
-        // Ricorrente → chiedi questa/serie; singolo → conferma semplice.
-        if (isRecurringOccurrence(ev)) {
-          setRecurringAction({ kind: 'delete', data: ev });
-          return;
-        }
-        if (await confirm({ title: 'Eliminare questo evento?', variant: 'destructive' })) deleteMutation.mutate(ev.id);
+      onClick: () => { void duplicateV2(ev); },
+    }] : []),
+    ...(canWriteV2 ? [
+      { divider: true } as RowAction,
+      {
+        label: 'Elimina',
+        icon: Trash2,
+        destructive: true,
+        onClick: () => { void deleteV2(ev); },
       },
-    },
+    ] : []),
   ];
 
   // Selezione sulla griglia: wall-time di Roma → istanti veri. Una selezione
   // di giorni interi crea un all-day da mezzanotte a mezzanotte di Roma (fine
   // esclusiva), mai un evento 00:00-00:00 UTC.
   const handleDateSelect = (selectInfo: DateSelectArg) => {
+    if (!canWriteV2) return;
     setCreatingFromSlot(selectInfo.allDay
       ? { start: zonedDateToIso(calendarDateToDay(selectInfo.start)), end: zonedDateToIso(calendarDateToDay(selectInfo.end)), allDay: true }
       : { start: calendarDateToIso(selectInfo.start), end: calendarDateToIso(selectInfo.end), allDay: false });
@@ -1318,11 +1007,16 @@ export default function CalendarioPage() {
       <Button variant="outline" size="sm" onClick={() => navigate('/calendario/calendari')}>
         <Settings className="h-3.5 w-3.5 mr-1.5" /> Calendari
       </Button>
-      <Button size="sm" onClick={() => { setEditingEvent(null); setCreatingFromSlot(null); setShowEditor(true); }}>
+      <Button
+        size="sm"
+        disabled={!canWriteV2}
+        title={canWriteV2 ? undefined : `Non disponibile${writeBlocked ? `: ${writeBlocked}` : ''}`}
+        onClick={() => { setEditingEvent(null); setCreatingFromSlot(null); setShowEditor(true); }}
+      >
         <Plus className="h-3.5 w-3.5 mr-1.5" /> Nuovo evento
       </Button>
     </div>
-  ), [navigate]);
+  ), [navigate, canWriteV2, writeBlocked]);
 
   useTopbar({
     title: 'Calendario',
@@ -1334,42 +1028,8 @@ export default function CalendarioPage() {
     <div className="space-y-4">
       <CalendarTabs />
 
-      {/* Scelta questa-occorrenza / tutta-la-serie per eventi ricorrenti */}
-      {recurringAction && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onClick={cancelRecurringAction}>
-          <div className="bg-card border rounded-lg shadow-lg max-w-sm w-full p-5 space-y-4" onClick={(e) => e.stopPropagation()}>
-            <div>
-              <h3 className="font-semibold text-sm">
-                {recurringAction.kind === 'delete' ? 'Eliminare evento ricorrente' : 'Modificare evento ricorrente'}
-              </h3>
-              <p className="text-xs text-muted-foreground mt-1">
-                «{recurringAction.data.summary}» fa parte di una serie. A cosa applichi la modifica?
-              </p>
-            </div>
-            <div className="grid gap-2">
-              <Button
-                variant={recurringAction.kind === 'delete' ? 'destructive' : 'default'}
-                size="sm"
-                onClick={applyToThisOccurrence}
-              >
-                Solo questa occorrenza
-              </Button>
-              <Button variant="outline" size="sm" onClick={applyToThisAndFollowing}>
-                Questa e le successive
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className={recurringAction.kind === 'delete' ? 'text-destructive' : ''}
-                onClick={applyToWholeSeries}
-              >
-                Tutta la serie
-              </Button>
-              <Button variant="ghost" size="sm" onClick={cancelRecurringAction}>Annulla</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* Stato del calendario: errore delle capacità, non disponibile (postgres, cutover) o sola lettura (rollback) */}
+      <CalendarV2Notice caps={v2Caps} isLoading={capsLoading} error={capsError} onRetry={refetchCaps} subject="Gli eventi del calendario" />
 
       {/* Vista v2: ambito della modifica trascinata o dell'eliminazione, e conflitto di versione */}
       {v2Scope && (
@@ -1392,10 +1052,11 @@ export default function CalendarioPage() {
         />
       )}
 
-      {/* Modale crea/edit evento */}
+      {/* Editor dell'evento (v2). Si apre solo con il calendario leggibile (eventi della vista, "Nuovo
+          evento" e selezione sulla griglia con le scritture attive): mai un modale vuoto. Un cambio di
+          capacità a modale aperto non lo smonta; l'editor stesso passa in sola lettura o mostra l'errore. */}
       {showEditor && (
-        <EventEditorHost
-          v2Readable={!!v2Caps?.objects.read}
+        <EventoEditor
           initial={editingEvent}
           initialStart={creatingFromSlot?.start}
           initialEnd={creatingFromSlot?.end}
@@ -1425,7 +1086,7 @@ export default function CalendarioPage() {
             </button>
           );
         })}
-        {(['task', 'project', 'domain', 'calcom'] as const).map((key) => {
+        {(['task', 'project', 'domain'] as const).map((key) => {
           const off = hidden.has(key);
           return (
             <button
@@ -1480,7 +1141,7 @@ export default function CalendarioPage() {
               center: 'title',
               right: 'dayGridMonth,timeGridWeek,timeGridDay',
             }}
-            locale={locale}
+            locale="it"
             timeZone="UTC"
             now={() => isoToCalendarDate(new Date().toISOString())}
             firstDay={1}
@@ -1489,7 +1150,7 @@ export default function CalendarioPage() {
             eventClick={handleEventClick}
             eventDidMount={handleEventDidMount}
             eventWillUnmount={handleEventWillUnmount}
-            eventContent={occMode ? renderEventContent : undefined}
+            eventContent={renderEventContent}
             eventDragStart={canTools ? () => setLegendDragging(true) : undefined}
             eventDragStop={canTools ? handleEventDragStop : undefined}
             datesSet={handleDatesSet}
@@ -1500,11 +1161,9 @@ export default function CalendarioPage() {
             eventResizableFromStart
             eventDrop={handleEventDrop}
             eventResize={handleEventResize}
-            selectable
+            selectable={canWriteV2}
             selectMirror
-            buttonText={locale === 'en'
-              ? { today: 'Today', month: 'Month', week: 'Week', day: 'Day' }
-              : { today: 'Oggi', month: 'Mese', week: 'Settimana', day: 'Giorno' }}
+            buttonText={{ today: 'Oggi', month: 'Mese', week: 'Settimana', day: 'Giorno' }}
             dayMaxEvents={3}
             eventTimeFormat={{ hour: '2-digit', minute: '2-digit', meridiem: false }}
           />
@@ -1541,13 +1200,13 @@ export default function CalendarioPage() {
               <div className="flex items-center gap-2 text-xs">
                 <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                 <div>
-                  <div>{new Date(selectedEvent.start_time).toLocaleDateString(intlLocale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: CALENDAR_TZ })}</div>
+                  <div>{formatDate(selectedEvent.start_time, { weekday: 'long', day: 'numeric', month: 'long', timeZone: CALENDAR_TZ })}</div>
                   <div className="text-muted-foreground">
                     {selectedEvent.all_day ? 'Tutto il giorno' : (
                       <>
-                        {new Date(selectedEvent.start_time).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit', timeZone: CALENDAR_TZ })}
+                        {formatTime(selectedEvent.start_time)}
                         {' — '}
-                        {new Date(selectedEvent.end_time).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit', timeZone: CALENDAR_TZ })}
+                        {formatTime(selectedEvent.end_time)}
                       </>
                     )}
                   </div>
@@ -1587,28 +1246,16 @@ export default function CalendarioPage() {
                 <OccurrenceBadgeList badges={selectedEvent.badges} />
               )}
 
-              {/* Action buttons — solo per eventi del nuovo sistema, no per legacy calcom/project/domain.
-                  Modifica solo su sorgenti editabili: gli ics_pull vengono sovrascritti
-                  a ogni sync e i system (festività) sono auto-gestiti dal cron.
-                  Nella vista v2 decidono `readonly_reason`, il tipo di occorrenza e le capacità. */}
+              {/* Azioni solo per gli oggetti veri del calendario (non progetti, domini, task, festività o iscrizioni):
+                  decidono `readonly_reason`, il tipo di occorrenza e le capacità. */}
               {isObjectEvent(selectedEvent) && (() => {
                 const sel = selectedEvent;
-                const v2 = !!sel.v2;
-                const editable = v2 ? true : EDITABLE_SOURCES.has(sel.source);
-                const toolable = v2 && canTools && !sel.readonly_reason && !sel.stale
+                const toolable = canTools && !sel.readonly_reason && !sel.stale
                   && (sel.occ_kind === 'event' || sel.occ_kind === 'override' || sel.occ_kind === 'orphan_override');
-                const showDuplicate = v2 ? toolable : true;
                 const selKey = eventKey(sel);
                 return (
                   <div className="space-y-2">
-                    {!editable && (
-                      <p className="text-[11px] text-muted-foreground">
-                        {sel.source === 'ics_pull'
-                          ? 'Evento importato da sottoscrizione ICS — sola lettura. Modificalo nel calendario di origine.'
-                          : 'Evento di sistema — sola lettura.'}
-                      </p>
-                    )}
-                    {v2 && sel.readonly_reason && (
+                    {sel.readonly_reason && (
                       <p className="text-[11px] text-muted-foreground">
                         {sel.readonly_reason === 'subscription'
                           ? 'Evento di un\'iscrizione ICS — sola lettura. Modificalo nel calendario di origine.'
@@ -1620,32 +1267,28 @@ export default function CalendarioPage() {
                       </p>
                     )}
                     <div className="grid grid-cols-2 gap-2">
-                      {editable && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className={`text-xs ${toolable ? '' : 'col-span-2'}`}
+                        onClick={() => {
+                          setEditingEvent(sel);
+                          setCreatingFromSlot(null);
+                          setShowEditor(true);
+                          setSelectedEvent(null);
+                        }}
+                      >
+                        <Pencil className="h-3 w-3 mr-1.5" /> {sel.readonly_reason || !canWriteV2 ? 'Apri' : 'Modifica'}
+                      </Button>
+                      {toolable && (
                         <Button
                           size="sm"
                           variant="outline"
-                          className={`text-xs ${showDuplicate ? '' : 'col-span-2'}`}
-                          onClick={() => {
-                            setEditingEvent(sel);
-                            setCreatingFromSlot(null);
-                            setShowEditor(true);
-                            setSelectedEvent(null);
-                          }}
+                          data-testid="cal-panel-duplicate"
+                          className="text-xs"
+                          onClick={() => { void duplicateV2(sel); }}
                         >
-                          <Pencil className="h-3 w-3 mr-1.5" /> {v2 && sel.readonly_reason ? 'Apri' : 'Modifica'}
-                        </Button>
-                      )}
-                      {showDuplicate && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          data-testid={v2 ? 'cal-panel-duplicate' : undefined}
-                          className={`text-xs ${editable ? '' : 'col-span-2'}`}
-                          disabled={!v2 && duplicateMutation.isPending}
-                          onClick={() => (v2 ? void duplicateV2(sel) : duplicateMutation.mutate(sel.id))}
-                        >
-                          <Copy className="h-3 w-3 mr-1.5" />
-                          {!v2 && duplicateMutation.isPending ? 'Duplico…' : 'Duplica'}
+                          <Copy className="h-3 w-3 mr-1.5" /> Duplica
                         </Button>
                       )}
                       {toolable && (

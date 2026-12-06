@@ -55,8 +55,8 @@ export const syncStack = (calendarId?: string): Promise<void> => control('/sync'
 /** Fa scoprire le collezioni create fuori dall'admin (da un dispositivo). */
 export const discoverStack = (): Promise<void> => control('/discover');
 
-/** Cambia il modo del backend (la baseline degli e2e è `radicale`). */
-export const setBackendMode = (mode: 'radicale' | 'postgres'): Promise<void> => control('/mode', { mode });
+/** Cambia il modo del backend (la baseline degli e2e è `radicale`; `rollback` = finestra di rollback, sola lettura). */
+export const setBackendMode = (mode: 'radicale' | 'postgres' | 'rollback'): Promise<void> => control('/mode', { mode });
 
 // ─── Date ───────────────────────────────
 

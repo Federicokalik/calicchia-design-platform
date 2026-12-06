@@ -4,6 +4,7 @@ import { useClientUploadBytes } from '@/hooks/use-client-uploads';
 // Type-only: the parser (and SheetJS with it) lives in the worker bundle.
 import type { XlsxPreviewResult, XlsxPreviewSheet } from '@/lib/xlsx-preview';
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/format';
 
 const PARSE_TIMEOUT_MS = 30_000;
 const DEFAULT_COL_MIN_PX = 64;
@@ -179,7 +180,7 @@ export function XlsxPreview({
       {sheet.truncated && (
         <div className="flex items-center gap-2 border-t border-amber-200 bg-amber-50 px-3 py-1.5 text-xs text-amber-900">
           <Info className="h-3.5 w-3.5 shrink-0" />
-          Anteprima limitata a {sheet.rows.length.toLocaleString('it-IT')} di {sheet.totalRows.toLocaleString('it-IT')} righe
+          Anteprima limitata a {formatNumber(sheet.rows.length)} di {formatNumber(sheet.totalRows)} righe
           e {colCount} di {sheet.totalCols} colonne. Scarica il file per vederlo completo.
         </div>
       )}

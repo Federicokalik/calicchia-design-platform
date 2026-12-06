@@ -16,6 +16,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { plural } from '@/lib/format';
 
 interface MktSegment {
   id: string;
@@ -28,6 +29,8 @@ interface MktSegment {
 interface Definition {
   audience_type?: 'warm' | 'cold';
   email_consent?: string[];
+  consent_basis?: string[];
+  lists_any?: string[];
   tags_any?: string[];
   industry?: string;
   country?: string;
@@ -37,10 +40,13 @@ interface Definition {
 
 function buildDefinition(s: {
   audience: string; consent: string; tags: string; industry: string; country: string; channel: string;
+  basis: string; listId: string;
 }): Definition {
   const def: Definition = {};
   if (s.audience !== 'any') def.audience_type = s.audience as 'warm' | 'cold';
   if (s.consent !== 'any') def.email_consent = [s.consent];
+  if (s.basis !== 'any') def.consent_basis = [s.basis];
+  if (s.listId !== 'any') def.lists_any = [s.listId];
   const tags = s.tags.split(',').map((t) => t.trim()).filter(Boolean);
   if (tags.length) def.tags_any = tags;
   if (s.industry.trim()) def.industry = s.industry.trim();
@@ -75,7 +81,7 @@ export default function SegmentsPage() {
     </Button>
   ), []);
 
-  useTopbar({ title: 'Segmenti', subtitle: `${segments.length} segmenti (filtri salvati)`, actions });
+  useTopbar({ title: 'Segmenti', subtitle: `${plural(segments.length, 'segmento', 'segmenti')} (filtri salvati)`, actions });
 
   if (isLoading) return <LoadingState />;
 
@@ -124,10 +130,18 @@ function SegmentBuilder({ open, onOpenChange }: { open: boolean; onOpenChange: (
   const [industry, setIndustry] = useState('');
   const [country, setCountry] = useState('');
   const [channel, setChannel] = useState('any');
-  const [previewCount, setPreviewCount] = useState<number | null>(null);
+  const [basis, setBasis] = useState('any');
+  const [listId, setListId] = useState('any');
+  const [previewCount, setPreviewCount] = useState<{ count: number; sendable: number } | null>(null);
   const [previewing, setPreviewing] = useState(false);
 
-  const definition = buildDefinition({ audience, consent, tags, industry, country, channel });
+  const { data: listsData } = useQuery<{ lists: { id: string; name: string; system_key: string | null }[] }>({
+    queryKey: ['mkt-lists'],
+    queryFn: () => apiFetch('/api/email-marketing/lists'),
+    enabled: open,
+  });
+
+  const definition = buildDefinition({ audience, consent, tags, industry, country, channel, basis, listId });
 
   async function runPreview() {
     setPreviewing(true);
@@ -135,7 +149,7 @@ function SegmentBuilder({ open, onOpenChange }: { open: boolean; onOpenChange: (
       const res = await apiFetch('/api/email-marketing/segments/preview', {
         method: 'POST', body: JSON.stringify({ definition }),
       });
-      setPreviewCount(res.count);
+      setPreviewCount({ count: res.count, sendable: res.sendable });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Anteprima fallita');
     } finally { setPreviewing(false); }
@@ -213,14 +227,41 @@ function SegmentBuilder({ open, onOpenChange }: { open: boolean; onOpenChange: (
               <Label className="text-xs">Tag (uno qualsiasi)</Label>
               <Input value={tags} onChange={(e) => setTags(e.target.value)} placeholder="apify, milano" />
             </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Base del consenso</Label>
+              <Select value={basis} onValueChange={setBasis}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Qualsiasi</SelectItem>
+                  <SelectItem value="double_optin">Double opt-in</SelectItem>
+                  <SelectItem value="customer_soft_optin">Cliente (soft opt-in)</SelectItem>
+                  <SelectItem value="none">Nessuna base</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1.5">
+              <Label className="text-xs">Lista</Label>
+              <Select value={listId} onValueChange={setListId}>
+                <SelectTrigger><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="any">Qualsiasi</SelectItem>
+                  {(listsData?.lists ?? []).map((l) => <SelectItem key={l.id} value={l.id}>{l.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
           </div>
+          <p className="text-xs text-muted-foreground">
+            Le campagne scrivono solo a chi ha una base valida (double opt-in con prova o cliente che ha comprato) e non si è disiscritto.
+          </p>
 
           <div className="flex items-center gap-2 pt-2 border-t">
             <Button variant="outline" size="sm" onClick={runPreview} disabled={previewing} className="gap-1.5">
               {previewing ? <Loader2 className="h-4 w-4 animate-spin" /> : <Eye className="h-4 w-4" />} Anteprima
             </Button>
             {previewCount !== null && (
-              <span className="text-sm text-muted-foreground">{previewCount} contatti corrispondono</span>
+              <span className="text-sm text-muted-foreground">
+                {previewCount.count} contatti corrispondono · {previewCount.sendable} ricevono email
+              </span>
             )}
           </div>
         </div>

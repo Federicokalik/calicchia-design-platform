@@ -28,6 +28,7 @@ import {
   isPaypalReady,
 } from '../lib/paypal';
 import { logger } from '../lib/logger';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'services' });
 
@@ -218,7 +219,7 @@ services.post('/:id/sync-stripe', async (c) => {
 
   if (!isStripeConfigured()) {
     throw new HTTPException(503, {
-      message: 'Stripe non configurato. Imposta STRIPE_SECRET_KEY in .env',
+      message: notConfigured('Pagamenti con carta (Stripe) non configurati', 'STRIPE_SECRET_KEY'),
     });
   }
 
@@ -289,7 +290,7 @@ services.post('/:id/sync-paypal', async (c) => {
 
   if (!(await isPaypalReady())) {
     throw new HTTPException(503, {
-      message: 'PayPal non configurato. Imposta PAYPAL_CLIENT_ID/SECRET in .env',
+      message: notConfigured('Pagamenti PayPal non configurati', ['PAYPAL_CLIENT_ID', 'PAYPAL_CLIENT_SECRET']),
     });
   }
 

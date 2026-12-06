@@ -14,7 +14,7 @@ import { PaymentDialogs, type PaymentDialogState } from '@/components/money/paym
 import { ReceivableDialogs, type ReceivableDialogState } from '@/components/money/receivable-dialogs';
 import { RecordPaymentDialog } from '@/components/money/record-payment-dialog';
 import { ProjectExpensesPanel } from '@/components/projects/project-expenses-panel';
-import { DOCUMENT_TYPE_LABELS, STATUS_INFO, type EInvoiceStatus } from '@/lib/einvoices';
+import { DOCUMENT_TYPE_LABELS } from '@/lib/einvoices';
 import {
   PAYMENT_SOURCE_LABELS,
   fetchPayment,
@@ -25,7 +25,7 @@ import {
   type PaymentSource,
 } from '@/lib/money';
 import { fetchProfitability, fetchProjectMoney, projectKeys } from '@/lib/projects';
-import { QUOTE_STATUS_META, type QuoteStatus } from '@/lib/quote-status';
+import { effectiveQuoteStatus } from '@/lib/quote-status';
 import { cn } from '@/lib/utils';
 import type {
   ProjectMoneyInvoice,
@@ -34,14 +34,13 @@ import type {
   ProjectMoneyReceivable,
   ProjectProfitability,
 } from '@/types/projects';
-
-/** Euro (redditività, totali dei preventivi) con lo stesso formato dei centesimi del registro. */
-const eur = (value: number) => formatCents(Math.round(value * 100));
+import { formatEuro, formatNumber } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 const RATE_SOURCE_LABELS: Record<ProjectProfitability['hourly_rate_source'], string> = {
   project: 'Tariffa del progetto',
   freelancer_default: 'Tariffa predefinita dello studio',
-  hardcoded_fallback: 'Tariffa di riserva (50 €/h): impostala in Studio freelance',
+  hardcoded_fallback: 'Tariffa di riserva (50 €/h): impostala in Impostazioni → Operatività',
 };
 
 function Profitability({ projectId, estimatedHours }: { projectId: string; estimatedHours: number | null }) {
@@ -57,7 +56,7 @@ function Profitability({ projectId, estimatedHours }: { projectId: string; estim
       actions={
         p && p.running_timers > 0 ? (
           <Badge variant="info" className="gap-1">
-            <Activity className="h-3 w-3" /> {p.running_timers === 1 ? '1 timer in corso' : `${p.running_timers} timer in corso`}
+            <Activity className="h-3 w-3" /> {formatNumber(p.running_timers)} timer in corso
           </Badge>
         ) : undefined
       }
@@ -67,18 +66,18 @@ function Profitability({ projectId, estimatedHours }: { projectId: string; estim
       ) : (
         <div className="space-y-3 p-4">
           <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
-            <KpiTile label="Preventivato" value={eur(p.quoted_eur)} hint="budget del progetto" />
+            <KpiTile label="Preventivato" value={formatEuro(p.quoted_eur)} hint="budget del progetto" />
             <KpiTile
               label="Ore lavorate"
-              value={`${p.hours_total.toLocaleString('it-IT')} h`}
-              hint={`${p.hours_billable.toLocaleString('it-IT')} h fatturabili${estimatedHours ? ` · stimate ${estimatedHours} h` : ''}`}
+              value={`${formatNumber(p.hours_total)} h`}
+              hint={`${formatNumber(p.hours_billable)} h fatturabili${estimatedHours ? ` · stimate ${estimatedHours} h` : ''}`}
             />
-            <KpiTile label="Costo del tempo" value={eur(p.time_cost_eur)} hint={`${eur(p.hourly_rate_eur)}/h sulle ore fatturabili`} />
+            <KpiTile label="Costo del tempo" value={formatEuro(p.time_cost_eur)} hint={`${formatEuro(p.hourly_rate_eur)}/h sulle ore fatturabili`} />
             <KpiTile
               label="Margine"
-              value={eur(p.net_eur)}
+              value={formatEuro(p.net_eur)}
               tone={p.net_eur < 0 ? 'danger' : 'default'}
-              hint={`spese del progetto: ${eur(p.expenses_eur)}`}
+              hint={`spese del progetto: ${formatEuro(p.expenses_eur)}`}
             />
           </div>
           <p className="text-xs text-muted-foreground">
@@ -230,8 +229,7 @@ export function ProjectMoneyPanel({
       key: 'status',
       header: 'Stato',
       cell: (i) => {
-        const info = STATUS_INFO[i.status as EInvoiceStatus];
-        return <Badge variant={info?.variant ?? 'neutral'} title={info?.hint}>{info?.label ?? i.status}</Badge>;
+        return <StatusBadge domain="einvoice" status={i.status} />;
       },
     },
     {
@@ -250,8 +248,7 @@ export function ProjectMoneyPanel({
       key: 'status',
       header: 'Stato',
       cell: (q) => {
-        const meta = QUOTE_STATUS_META[q.status as QuoteStatus];
-        return <Badge variant={meta?.variant ?? 'neutral'}>{meta?.label ?? q.status}</Badge>;
+        return <StatusBadge domain="quote" status={effectiveQuoteStatus(q)} />;
       },
     },
     {
@@ -264,7 +261,7 @@ export function ProjectMoneyPanel({
       key: 'total',
       header: 'Totale',
       align: 'right',
-      cell: (q) => <span className="tabular-nums">{q.total != null ? eur(Number(q.total)) : '—'}</span>,
+      cell: (q) => <span className="tabular-nums">{q.total != null ? formatEuro(Number(q.total)) : '—'}</span>,
     },
   ];
 

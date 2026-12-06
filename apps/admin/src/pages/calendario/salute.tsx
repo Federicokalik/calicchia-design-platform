@@ -30,7 +30,6 @@ import { CalendarTabs } from '@/components/layout/calendar-tabs';
 import { JobProgress } from '@/components/calendar/job-progress';
 import { formatWhen } from '@/components/calendar/history-format';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import {
   CalV2ApiError,
   calV2ErrorMessage,
@@ -40,6 +39,7 @@ import {
   holdPreviewV2,
   useCalendarV2Capabilities,
 } from '@/lib/calendar-v2-api';
+import { plural } from '@/lib/format';
 
 /** Intervallo di aggiornamento dello stato (§9.1.5). */
 const SYNC_STATE_POLL_MS = 20_000;
@@ -315,7 +315,6 @@ function formatBackupAge(hours: number | null): string {
 }
 
 function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: boolean }) {
-  const localizedPath = useLocalizedPath();
   const [hold, setHold] = useState<{ collection: CalV2CollectionState; action: HoldAction } | null>(null);
   const queryClient = useQueryClient();
   const guardActive = !!state.restore_guard_until && new Date(state.restore_guard_until).getTime() > Date.now();
@@ -465,7 +464,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
                     {q.has_last_good_version ? ' · c\'è un\'ultima versione buona' : ''}
                   </p>
                   <Link
-                    to={`${localizedPath('/calendario')}?evento=${encodeURIComponent(q.object_id)}`}
+                    to={`/calendario?evento=${encodeURIComponent(q.object_id)}`}
                     className="mt-1 inline-block underline underline-offset-2 hover:text-foreground"
                   >
                     Apri nell&apos;editor
@@ -484,7 +483,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
               <ul className="space-y-1.5">
                 {state.failed_jobs.map((j) => (
                   <li key={j.id} className="rounded-md border px-2.5 py-2 text-xs">
-                    <p className="font-medium">{j.kind} · {j.attempts} {j.attempts === 1 ? 'tentativo' : 'tentativi'} · {formatWhen(j.finished_at)}</p>
+                    <p className="font-medium">{j.kind} · {plural(j.attempts, 'tentativo', 'tentativi')} · {formatWhen(j.finished_at)}</p>
                     {j.last_error && <p className="break-all text-destructive">{j.last_error}</p>}
                   </li>
                 ))}
@@ -508,7 +507,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
               </ul>
             )}
             {state.booking_conflicts.length > 0 && (
-              <Link to={localizedPath('/calendario/prenotazioni')} className="text-xs underline underline-offset-2 hover:text-foreground">
+              <Link to="/calendario/prenotazioni" className="text-xs underline underline-offset-2 hover:text-foreground">
                 Vai alle prenotazioni
               </Link>
             )}

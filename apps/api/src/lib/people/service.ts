@@ -84,6 +84,28 @@ export async function findPersonByContact(email?: string | null, phone?: string 
   return null;
 }
 
+/**
+ * Cliente di un indirizzo email: una qualunque persona del cliente
+ * (referente, amministrazione, progetto…), non solo customers.email del
+ * referente principale. A parità vince chi ha quell'email come referente,
+ * poi il cliente aggiornato più di recente. Clienti eliminati o anonimizzati
+ * esclusi.
+ */
+export async function customerIdByEmail(email: string | null | undefined, tx: Tx = sql): Promise<string | null> {
+  const e = normEmail(email);
+  if (!e) return null;
+  const [row] = await tx`
+    SELECT c.id FROM customers c
+    LEFT JOIN customer_people cp ON cp.customer_id = c.id
+    LEFT JOIN people p ON p.id = cp.person_id
+    WHERE c.deleted_at IS NULL AND c.anonymized_at IS NULL
+      AND (p.email_norm = ${e} OR lower(c.email) = ${e})
+    ORDER BY (lower(c.email) = ${e}) DESC, cp.is_primary DESC NULLS LAST, c.updated_at DESC
+    LIMIT 1
+  `;
+  return row ? String(row.id) : null;
+}
+
 export async function listCustomerPeople(customerId: string, tx: Tx = sql): Promise<CustomerPersonRow[]> {
   const rows = await tx`
     SELECT p.*, cp.customer_id, cp.roles, cp.is_primary,

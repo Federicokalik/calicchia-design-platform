@@ -430,27 +430,3 @@ analytics.post('/data-retention', async (c) => {
   const [result] = await sql`SELECT run_data_retention() AS summary`;
   return c.json({ retention: (result as { summary: unknown })?.summary ?? {} });
 });
-
-// ─── Legacy index endpoint for back-compat with the current admin page ───────
-// (will be removed when the admin analytics page rewrite ships)
-
-analytics.get('/', async (c) => {
-  const period = periodFromQuery(c.req.query('period'));
-  const overview = await fetchOverview(period, DEFAULT_WEBSITE);
-  return c.json({
-    period: c.req.query('period') || '30d',
-    overview: {
-      pageViews: overview.pageviews,
-      uniqueVisitors: overview.visitors,
-      contacts: 0,
-      avgPagesPerVisitor: overview.sessions
-        ? (overview.pageviews / overview.sessions).toFixed(1)
-        : '0',
-    },
-    blog: { totalPosts: 0, publishedPosts: 0, totalViews: 0 },
-    newsletter: { total: 0, confirmed: 0, pending: 0, unsubscribed: 0 },
-    topPages: [],
-    topReferrers: [],
-    devices: { desktop: 0, mobile: 0, tablet: 0 },
-  });
-});

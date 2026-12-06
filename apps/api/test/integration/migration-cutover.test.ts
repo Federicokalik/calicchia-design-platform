@@ -49,6 +49,7 @@ import { after, before, describe, test } from 'node:test';
 import { onBeforeDatabaseClose, resetCalendarBaseline, sql } from '../helpers/db';
 import { useFixtures } from '../helpers/fixtures';
 import { api } from '../helpers/http';
+import { v2CreateEvent } from '../helpers/admin-v2';
 import {
   type CalDavClient,
   pythonAvailability,
@@ -284,10 +285,9 @@ describe('cutover F4 con Radicale reale: criteri, annullamenti, kill a ogni pass
     }
   }
 
-  /** Evento creato dall'admin v1 nel calendario `c` (route di oggi). */
-  const adminCreate = async (label: string) => api.post('/api/admin/calendar/events', {
-    auth: 'admin',
-    body: { calendar_id: shape!.c.id, summary: fx.name(`Admin ${label}`), start_time: '2027-04-06T08:00:00Z', end_time: '2027-04-06T09:00:00Z' },
+  /** Evento creato dall'admin nel calendario `c` con l'API v2 (l'editor dell'admin). */
+  const adminCreate = async (label: string) => v2CreateEvent({
+    calendarId: shape!.c.id, summary: fx.name(`Admin ${label}`), start: '2027-04-06T08:00:00Z', end: '2027-04-06T09:00:00Z',
   });
 
   /** Ritorno sicuro: mode postgres senza freeze, policy shadow, device in sola lettura, epoch e marker invariati. */
@@ -487,11 +487,18 @@ describe('cutover F4 con Radicale reale: criteri, annullamenti, kill a ogni pass
         } else {
           assert.equal(state.epoch, epochBefore);
         }
-        // Scritture dell'admin durante la transizione: 503 (transition in cutover, write_freeze dopo l'epoch).
+        // Scritture dell'admin durante la transizione, rifiutate: in cutover lo store è ancora Postgres e la v2
+        // risponde 409 STORE_MODE_UNSUPPORTED; dopo l'epoch, con il write_freeze, 503 dal gate delle scritture.
         if (state.mode === 'cutover' || (state.mode === 'radicale' && state.write_freeze)) {
           const res = await adminCreate(`durante-${state.mode}-${runs}`);
-          assert.equal(res.status, 503, `scrittura dell'admin in ${state.mode} (freeze ${state.write_freeze}): ${res.text}`);
-          assert.equal(typeof res.json?.code, 'string');
+          const what = `scrittura dell'admin in ${state.mode} (freeze ${state.write_freeze}): ${res.text}`;
+          if (state.mode === 'cutover') {
+            assert.equal(res.status, 409, what);
+            assert.equal(res.json?.code, 'STORE_MODE_UNSUPPORTED', what);
+          } else {
+            assert.equal(res.status, 503, what);
+            assert.equal(typeof res.json?.code, 'string');
+          }
         }
         // Prenotazione presa durante il freeze (mode cutover): busy legacy, proiezione in coda.
         if (!bookingUid && state.mode === 'cutover') {
@@ -565,8 +572,8 @@ describe('cutover F4 con Radicale reale: criteri, annullamenti, kill a ogni pass
 
     // Scrittura dell'admin dopo il passaggio: sullo store Radicale (oggetto nella collezione c).
     const written = await adminCreate('dopo il passaggio');
-    assert.equal(written.status, 200, written.text);
-    const createdId = (written.json as { event: { id: string } }).event.id;
+    assert.equal(written.status, 201, written.text);
+    const createdId = (written.json as { object: { id: string } }).object.id;
     const [{ href }] = await sql`SELECT href FROM cal_object_ids WHERE id = ${createdId}::uuid`;
     const stored = await svc!.get(objectPath(P, 'c', href));
     assert.match(stored.body, /Admin dopo il passaggio/);

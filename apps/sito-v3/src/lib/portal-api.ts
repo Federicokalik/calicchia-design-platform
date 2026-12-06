@@ -238,6 +238,12 @@ export interface PortalInvoice {
   notes?: string | null;
   stripe_hosted_invoice_url: string | null;
   stripe_invoice_pdf: string | null;
+  /** Fase 8: 'einvoice' = fattura elettronica (PDF di cortesia), 'legacy' = storico. */
+  source?: 'einvoice' | 'legacy';
+  /** TD01 fattura, TD04 nota di credito. */
+  document_type?: string;
+  pdf_url?: string | null;
+  stamp_duty?: number;
 }
 
 export interface PortalQuote {

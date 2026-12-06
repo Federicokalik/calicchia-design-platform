@@ -23,6 +23,7 @@ import { fetchKpi, formatCents } from '@/lib/money';
 import { LoadingState } from '@/components/shared/loading-state';
 import type { Customer } from '@/types/customer';
 import { CUSTOMER_STATUS_CONFIG } from '@/types/customer';
+import { plural } from '@/lib/format';
 
 export default function ClientiPage() {
   const navigate = useNavigate();
@@ -78,7 +79,7 @@ export default function ClientiPage() {
 
   useTopbar({
     title: 'Clienti',
-    subtitle: `${stats.total} clienti · ${stats.active} attivi`,
+    subtitle: `${plural(stats.total, 'cliente', 'clienti')} · ${plural(stats.active, 'attivo', 'attivi')}`,
     actions: topbarActions,
   });
 

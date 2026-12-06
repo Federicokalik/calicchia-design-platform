@@ -83,13 +83,28 @@ await sql.begin(async (tx: any) => {
 });
 await sql`ALTER TABLE e_invoices ENABLE TRIGGER e_invoices_immutable`.catch(() => undefined);
 
+// Profilo aziendale e conto di fantasia (unica fonte del fornitore, migrazione 187).
 await sql`
-  INSERT INTO site_settings (key, value) VALUES ('quote.settings', ${jsonb({
-    ragione_sociale: 'Calicchia Design',
-    iban: 'IT60X0542811101000000123456',
-    soglia_bollo: 77.47,
-    importo_bollo: 2,
+  INSERT INTO site_settings (key, value) VALUES ('business.profile', ${jsonb({
+    legal_form: 'individual',
+    owner: { first_name: 'Mario', last_name: 'Rossi' },
+    trade_name: 'Calicchia Design',
+    vat_number: '12345678903',
+    fiscal_code: 'RSSMRA80A01H501U',
+    tax_regime: 'RF19',
+    address: { street: 'Via Esempio 1', postal_code: '03023', city: 'Ceccano', province: 'FR', country: 'IT' },
+    email: 'studio@example.com',
   })})
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+`;
+await sql`
+  INSERT INTO site_settings (key, value) VALUES ('billing.bank_accounts', ${jsonb({
+    accounts: [{ id: 'demo', label: 'Conto principale', bank_name: 'Banca Esempio', iban: 'IT60X0542811101000000123456', is_default: true }],
+  })})
+  ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
+`;
+await sql`
+  INSERT INTO site_settings (key, value) VALUES ('quote.settings', ${jsonb({ soglia_bollo: 77.47, importo_bollo: 2 })})
   ON CONFLICT (key) DO UPDATE SET value = site_settings.value || EXCLUDED.value
 `;
 

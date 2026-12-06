@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { sql } from '../db';
+import { companyBrand } from './company-profile';
 
 // Credentials can come from env or from DB settings
 let dbCredentials: { client_id: string; client_secret: string; mode: string } | null = null;
@@ -233,7 +234,8 @@ export async function createPaypalOrder(opts: {
         paypal: {
           experience_context: {
             payment_method_preference: 'IMMEDIATE_PAYMENT_REQUIRED',
-            brand_name: 'Calicchia Design',
+            // Nome commerciale del profilo aziendale (PayPal: max 127 caratteri); vuoto = omesso.
+            brand_name: (await companyBrand()).name.slice(0, 127) || undefined,
             landing_page: 'LOGIN',
             user_action: 'PAY_NOW',
             return_url: opts.return_url,
@@ -452,7 +454,7 @@ export async function createPaypalSubscription(opts: {
       plan_id: opts.plan_id,
       custom_id: opts.custom_id,
       application_context: {
-        brand_name: 'Calicchia Design',
+        brand_name: (await companyBrand()).name.slice(0, 127) || undefined,
         user_action: 'SUBSCRIBE_NOW',
         return_url: opts.return_url,
         cancel_url: opts.cancel_url,

@@ -9,12 +9,13 @@ import { sql } from '../db';
 import { logger } from '../lib/logger';
 import { firstZodIssue } from '@calicchia/shared';
 import { buildSegmentWhere } from '../lib/marketing/segment';
-import { emailEligibility, whatsappEligibility } from '../lib/marketing/eligibility';
+import { emailEligibility, refreshConsentBasis, whatsappEligibility } from '../lib/marketing/eligibility';
 import {
   compileCampaignTemplate, renderForMessage, sendMarketingEmail, personalize,
 } from '../lib/email-marketing';
 import { generateMarketingEmailCopy } from '../lib/ai';
 import { isOpenAIConfigured } from '../lib/ai/openai';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'mkt-campaigns' });
 
@@ -61,7 +62,7 @@ const aiGenerateSchema = z.object({
 
 campaignsRouter.post('/ai-generate', async (c) => {
   if (!isOpenAIConfigured()) {
-    return c.json({ error: 'Generazione AI non disponibile: configura OPENAI_API_KEY' }, 503);
+    return c.json({ error: notConfigured('Generazione con l\'AI non configurata', 'OPENAI_API_KEY') }, 503);
   }
   const parsed = aiGenerateSchema.safeParse(await c.req.json().catch(() => ({})));
   if (!parsed.success) return c.json({ error: firstZodIssue(parsed.error) }, 400);
@@ -178,11 +179,18 @@ campaignsRouter.get('/:id/audience-preview', async (c) => {
   const where = await audienceWhere(campaign);
   if (!where) return c.json({ total: 0, eligible: 0 });
   const eligibility = campaign.channel === 'whatsapp' ? whatsappEligibility : emailEligibility;
-  const [[{ total }], [{ eligible }]] = await Promise.all([
+  const [[{ total }], [{ eligible }], byReason] = await Promise.all([
     sql`SELECT count(*)::int AS total FROM mkt_contacts mc WHERE mc.status='active' ${where()}`,
     sql`SELECT count(*)::int AS eligible FROM mkt_contacts mc WHERE mc.status='active' ${eligibility()} ${where()}`,
+    // Perché gli altri restano fuori (solo email: per WhatsApp decide l'opt-in).
+    campaign.channel === 'email'
+      ? sql`SELECT mkt_email_block_reason(mc) AS reason, count(*)::int AS n
+            FROM mkt_contacts mc WHERE mc.status='active' ${where()}
+              AND mkt_email_block_reason(mc) IS NOT NULL
+            GROUP BY 1 ORDER BY 2 DESC`
+      : Promise.resolve([]),
   ]);
-  return c.json({ total, eligible, skipped: total - eligible });
+  return c.json({ total, eligible, skipped: total - eligible, by_reason: byReason });
 });
 
 // Send a one-off test to a given email.
@@ -252,6 +260,9 @@ campaignsRouter.post('/:id/send', async (c) => {
   }
 
   const eligibility = campaign.channel === 'whatsapp' ? whatsappEligibility : emailEligibility;
+  // Base del consenso salvata allineata agli incassi e ai preventivi firmati
+  // di oggi: i segmenti che filtrano per base la leggono.
+  if (campaign.channel === 'email') await refreshConsentBasis();
   const inserted = await sql`
     INSERT INTO mkt_messages (campaign_id, contact_id, channel, to_email, to_phone, status)
     SELECT ${campaign.id}, mc.id, ${campaign.channel}, mc.email, mc.phone, 'queued'

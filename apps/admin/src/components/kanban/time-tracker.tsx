@@ -3,6 +3,7 @@ import { Play, Square, Clock, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import type { TimeEntry } from '@/types/projects';
+import { formatDate } from '@/lib/format';
 
 interface TimeTrackerProps {
   projectId: string;
@@ -180,7 +181,7 @@ export function TimeTracker({
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-xs text-muted-foreground">
-                    {new Date(entry.start_time).toLocaleDateString('it-IT')}
+                    {formatDate(entry.start_time)}
                   </span>
                   <button
                     onClick={() => onDeleteEntry(entry.id)}

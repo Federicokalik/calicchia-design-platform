@@ -15,6 +15,8 @@ import {
 } from '@/components/ui/select';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
+import { plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 const PAGE_SIZE = 25;
 
@@ -131,7 +133,7 @@ export default function BlogPage() {
 
   useTopbar({
     title: 'Blog',
-    subtitle: `${total} articoli totali · pagina ${page + 1}/${totalPages}`,
+    subtitle: `${plural(total, 'articolo', 'articoli')} · pagina ${page + 1}/${totalPages}`,
     actions: topbarActions,
   });
 
@@ -211,15 +213,7 @@ export default function BlogPage() {
                 <div className="flex-1">
                   <div className="flex items-center gap-3">
                     <h3 className="font-semibold">{post.title}</h3>
-                    <span
-                      className={`rounded-full px-2 py-1 text-xs ${
-                        post.is_published
-                          ? 'bg-green-100 text-green-700'
-                          : 'bg-yellow-100 text-yellow-700'
-                      }`}
-                    >
-                      {post.is_published ? 'Pubblicato' : 'Bozza'}
-                    </span>
+                    <StatusBadge domain="publication" status={post.is_published ? 'published' : 'draft'} />
                   </div>
                   <p className="text-sm text-muted-foreground mt-1">
                     {post.category && <span className="mr-2">{post.category}</span>}

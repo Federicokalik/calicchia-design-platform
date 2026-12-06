@@ -31,6 +31,7 @@ import { SDI_STATES, type ProviderUpdate, type SdiState } from './providers/type
 import { EInvoiceError, getInvoice, invoiceFile, refreshSnapshots, type EInvoiceRow, type EInvoiceStatus } from './service';
 import { fatturaXmlFrom } from './p7m';
 import { documentTotalCents, parseFatturaPA } from './parse';
+import { notConfigured } from '../not-configured';
 
 const log = logger.child({ scope: 'einvoice-sdi' });
 
@@ -194,7 +195,7 @@ export interface SendOutcome {
 
 export async function sendInvoice(id: string, provider: EInvoicingProvider = getProvider()): Promise<SendOutcome> {
   if (!provider.transmits) {
-    throw new EInvoiceError('Nessun provider SDI configurato (INVOICETRONIC_API_KEY): scarica l\'XML e segna l\'esito a mano', 409);
+    throw new EInvoiceError(`${notConfigured('Invio automatico allo SDI non configurato', 'INVOICETRONIC_API_KEY').replace(/\.$/, '')}, oppure scarica l'XML e segna l'esito a mano`, 409);
   }
   let validationErrors: SendOutcome['errors'];
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/format';
 
 interface Step {
   step: number;
@@ -35,7 +36,7 @@ export function FunnelView({ steps, stepLabels = [] }: Props) {
                   <span className="text-red-600">-{dropoff}%</span>
                 )}
                 <span className="font-semibold text-foreground tabular-nums">
-                  {s.count.toLocaleString('it-IT')}
+                  {formatNumber(s.count)}
                 </span>
               </div>
             </div>

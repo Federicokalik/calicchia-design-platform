@@ -9,7 +9,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -22,7 +21,9 @@ import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu
 import { useTopbar } from '@/hooks/use-topbar';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import { cn } from '@/lib/utils';
+import { formatDate } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { statusOptions } from '@/lib/status';
 
 type SignableType = 'nda' | 'contract' | 'sow' | 'other';
 type SignableStatus = 'draft' | 'sent' | 'viewed' | 'signed' | 'expired' | 'cancelled';
@@ -51,24 +52,6 @@ const TYPE_LABEL: Record<SignableType, string> = {
   contract: 'Contratto',
   sow: 'SOW',
   other: 'Altro',
-};
-
-const STATUS_LABEL: Record<SignableStatus, string> = {
-  draft: 'Bozza',
-  sent: 'Inviato',
-  viewed: 'Visualizzato',
-  signed: 'Firmato',
-  expired: 'Scaduto',
-  cancelled: 'Annullato',
-};
-
-const STATUS_BADGE: Record<SignableStatus, string> = {
-  draft: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800/50 dark:text-zinc-400',
-  sent: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  viewed: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  signed: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  expired: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-  cancelled: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
 };
 
 const TEMPLATES: Record<SignableType, string> = {
@@ -321,8 +304,8 @@ export default function FirmePage() {
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Tutti gli stati</SelectItem>
-              {(Object.keys(STATUS_LABEL) as SignableStatus[]).map((s) => (
-                <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>
+              {statusOptions('signature').map((s) => (
+                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
@@ -406,12 +389,10 @@ export default function FirmePage() {
                     )}
                   </td>
                   <td className="px-4 py-3">
-                    <Badge variant="secondary" className={cn('text-xs', STATUS_BADGE[d.status])}>
-                      {STATUS_LABEL[d.status]}
-                    </Badge>
+                    <StatusBadge domain="signature" status={d.status} className="text-xs" />
                     {d.signed_at && (
                       <div className="text-[10px] text-muted-foreground mt-0.5">
-                        {new Date(d.signed_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {formatDate(d.signed_at)}
                       </div>
                     )}
                   </td>

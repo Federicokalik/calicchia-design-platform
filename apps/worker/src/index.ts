@@ -247,7 +247,8 @@ async function snapSession(row: SessionRow): Promise<void> {
       fullPage,
     })) as Buffer;
 
-    const [proj] = await sql`SELECT slug FROM projects WHERE id = ${row.project_id}`;
+    // case_studies (ex projects, 188); capture_sessions.project_id è il case study.
+    const [proj] = await sql`SELECT slug FROM case_studies WHERE id = ${row.project_id}`;
     const slug = (proj?.slug as string) || `project-${row.project_id}`;
     const label = fullPage ? 'headful-full' : 'headful';
     const { url, key } = await saveCapture(buffer, slug, label);

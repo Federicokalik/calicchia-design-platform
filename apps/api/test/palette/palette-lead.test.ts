@@ -13,12 +13,12 @@ import type { BrandPalette } from '@calicchia/shared/palette';
 import { onBeforeDatabaseClose, onDatabaseReady, sql, useTestDatabase } from '../helpers/db';
 import { api } from '../helpers/http';
 import {
-  paletteUnsubscribeUrl,
   runLeadPaletteSequence,
   schedulePaletteOnboardingSequence,
   signPaletteUnsubscribe,
   verifyPaletteUnsubscribe,
 } from '../../src/jobs/lead-palette-sequence';
+import { leadSequenceUnsubscribeUrl } from '../../src/lib/marketing/consent';
 import { renderPaletteEmail1 } from '../../src/templates/palette-email-1';
 import { renderPaletteEmail2 } from '../../src/templates/palette-email-2';
 import { renderPaletteEmail3 } from '../../src/templates/palette-email-3';
@@ -40,6 +40,10 @@ async function cleanup(): Promise<void> {
   // email_sequences cade in cascata con contacts.
   await sql`DELETE FROM leads WHERE email LIKE ${`%@${EMAIL_DOMAIN}`}`;
   await sql`DELETE FROM contacts WHERE email LIKE ${`%@${EMAIL_DOMAIN}`}`;
+  // La disiscrizione è quella unica del marketing (migrazione 186).
+  await sql`DELETE FROM mkt_contacts WHERE email LIKE ${`%@${EMAIL_DOMAIN}`}`;
+  await sql`DELETE FROM mkt_suppression WHERE email_norm LIKE ${`%@${EMAIL_DOMAIN}`}`;
+  await sql`DELETE FROM communication_preferences WHERE email LIKE ${`%@${EMAIL_DOMAIN}`}`;
 }
 
 // Non before/after: l'after di useTestDatabase chiude il pool prima dei nostri.
@@ -136,7 +140,8 @@ test('disiscrizione: token firmato, chiude tutti gli step anche futuri', async (
   assert.equal(verifyPaletteUnsubscribe(contact.id, token), true);
   assert.equal(verifyPaletteUnsubscribe(contact.id, `${token.slice(0, -2)}xx`), false);
   assert.equal(verifyPaletteUnsubscribe('non-un-uuid', token), false);
-  assert.match(paletteUnsubscribeUrl(contact.id), /^https:\/\/api\.caldes\.test\/api\/palette\/unsubscribe\?c=/);
+  // Le email nuove usano il link unico delle sequenze; quelle già spedite il link palette.
+  assert.match(leadSequenceUnsubscribeUrl(contact.id), /^https:\/\/api\.caldes\.test\/api\/mkt-track\/sequenza\?c=/);
 
   const bad = await api.get('/api/palette/unsubscribe', { query: { c: contact.id, t: 'sbagliato' } });
   assert.equal(bad.status, 400);
@@ -154,6 +159,9 @@ test('disiscrizione: token firmato, chiude tutti gli step anche futuri', async (
     [2, true],
     [3, true],
   ]);
+  // Link già spedito = disiscrizione unica dal marketing (migrazione 186).
+  const [supp] = await sql`SELECT reason FROM mkt_suppression WHERE email_norm = ${`unsub@${EMAIL_DOMAIN}`}`;
+  assert.equal(supp?.reason, 'unsubscribed');
 
   // One-click (RFC 8058): idempotente.
   const oneClick = await api.post('/api/palette/unsubscribe', { query: { c: contact.id, t: token } });

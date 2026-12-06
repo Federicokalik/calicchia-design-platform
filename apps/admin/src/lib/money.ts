@@ -8,6 +8,8 @@
  */
 
 import { apiFetch } from '@/lib/api';
+import { formatCents, formatDate } from '@/lib/format';
+import { STATUS, type StatusVariant } from '@/lib/status';
 
 // ─── Tipi ───────────────────────────────
 
@@ -264,7 +266,7 @@ export interface TaxPayment {
 
 // ─── Etichette ───────────────────────────────
 
-export type BadgeVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type BadgeVariant = StatusVariant;
 
 export const METHOD_LABELS: Record<PaymentMethod, string> = {
   bank_transfer: 'Bonifico',
@@ -275,13 +277,7 @@ export const METHOD_LABELS: Record<PaymentMethod, string> = {
   other: 'Altro',
 };
 
-export const RECEIVABLE_STATUS: Record<ReceivableStatus, { label: string; variant: BadgeVariant }> = {
-  open: { label: 'Aperto', variant: 'info' },
-  partial: { label: 'Parziale', variant: 'warning' },
-  paid: { label: 'Pagato', variant: 'success' },
-  overdue: { label: 'Scaduto', variant: 'danger' },
-  cancelled: { label: 'Annullato', variant: 'neutral' },
-};
+export const RECEIVABLE_STATUS: Record<ReceivableStatus, { label: string; variant: BadgeVariant }> = STATUS.receivable;
 
 export const PAYMENT_SOURCE_LABELS: Record<PaymentSource, string> = {
   manual: 'Registrato a mano',
@@ -324,12 +320,7 @@ export const TAX_INSTALLMENT_LABELS: Record<TaxInstallment, string> = {
   rata: 'Rata',
 };
 
-export const DEADLINE_STATUS: Record<TaxDeadline['status'], { label: string; variant: BadgeVariant }> = {
-  paid: { label: 'Versato', variant: 'success' },
-  overdue: { label: 'Scaduto', variant: 'danger' },
-  upcoming: { label: 'Da versare', variant: 'warning' },
-  nothing_due: { label: 'Niente da versare', variant: 'neutral' },
-};
+export const DEADLINE_STATUS: Record<TaxDeadline['status'], { label: string; variant: BadgeVariant }> = STATUS.taxDeadline;
 
 /** Stato dell'abbinamento di un incasso ai crediti. */
 export function allocationState(p: LedgerPayment): { label: string; variant: BadgeVariant } {
@@ -343,19 +334,9 @@ export function allocationState(p: LedgerPayment): { label: string; variant: Bad
 
 // ─── Formattazione ───────────────────────────────
 
-// useGrouping 'always': in italiano il CLDR raggruppa solo da 5 cifre ("2379,00 €"),
-// qui si vuole "2.379,00 €" come nei documenti. L'opzione è ES2023: il lib di
-// TypeScript (ES2020) la tipizza ancora come booleano.
-const EUR = new Intl.NumberFormat('it-IT', {
-  style: 'currency',
-  currency: 'EUR',
-  useGrouping: 'always' as unknown as boolean,
-});
-
-/** 123456 → "1.234,56 €". */
-export function formatCents(cents: number | null | undefined): string {
-  return EUR.format(Math.round(Number(cents ?? 0)) / 100);
-}
+// Valute, date e plurali vivono nel modulo unico dei formati: qui restano
+// come re-export per i chiamanti del registro.
+export { formatCents, plural } from '@/lib/format';
 
 /** Centesimi → testo per un input ("1234,56", senza separatore delle migliaia). */
 export function centsToInput(cents: number | null | undefined): string {
@@ -400,7 +381,7 @@ export function dayToDate(day: string): Date {
 /** "2026-12-03" → "3 dic 2026" (o con le opzioni date). */
 export function formatDay(day: string | null | undefined, options?: Intl.DateTimeFormatOptions): string {
   if (!day) return '—';
-  return dayToDate(day).toLocaleDateString('it-IT', options ?? { day: 'numeric', month: 'short', year: 'numeric' });
+  return formatDate(day.slice(0, 10), options);
 }
 
 /** Oggi nel fuso di Roma, YYYY-MM-DD. */
@@ -418,10 +399,6 @@ export function formatMonth(month: string, long = false): string {
   return d.toLocaleDateString('it-IT', long ? { month: 'long', year: 'numeric' } : { month: 'short' });
 }
 
-/** "1 credito", "3 crediti": evita "1 crediti" (audit §9.4). */
-export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
-}
 
 /** Percentuale da un rapporto: 0.2607 → "26,07%". */
 export function formatRate(rate: number): string {

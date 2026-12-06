@@ -31,6 +31,7 @@ import {
   serializeServices,
 } from '@/data/service-options';
 import { TranslationsPanelEN } from './TranslationsPanelEN';
+import { plural } from '@/lib/format';
 
 const schema = z.object({
   title: z.string().min(1, 'Titolo richiesto'),
@@ -112,11 +113,11 @@ export default function PortfolioEditorPage() {
     </Button>
   ), [isNew]);
 
-  useTopbar({ title: isNew ? 'Nuovo Progetto Portfolio' : 'Modifica Progetto' , actions: topbarActions });
+  useTopbar({ title: isNew ? 'Nuovo case study' : 'Modifica case study', actions: topbarActions });
 
   const { data } = useQuery({
     queryKey: ['portfolio-project', id],
-    queryFn: () => apiFetch(`/api/projects/${id}`),
+    queryFn: () => apiFetch(`/api/case-studies/${id}`),
     enabled: !isNew,
   });
 
@@ -248,12 +249,12 @@ export default function PortfolioEditorPage() {
         is_restyling: values.is_restyling,
         before_after: serializeBeforeAfter(beforeAfter),
       };
-      if (isNew) return apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(body) });
-      return apiFetch(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      if (isNew) return apiFetch('/api/case-studies', { method: 'POST', body: JSON.stringify(body) });
+      return apiFetch(`/api/case-studies/${id}`, { method: 'PUT', body: JSON.stringify(body) });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
-      toast.success(isNew ? 'Progetto creato' : 'Salvato');
+      toast.success(isNew ? 'Case study creato' : 'Salvato');
       navigate('/portfolio');
     },
     onError: (err: Error) => toast.error(err.message || 'Errore nel salvataggio'),
@@ -264,7 +265,7 @@ export default function PortfolioEditorPage() {
   // so the button is disabled while isNew. Pre-fills the form, user reviews.
   const seoMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiFetch(`/api/projects/${id}/ai/seo`, {
+      const res = await apiFetch(`/api/case-studies/${id}/ai/seo`, {
         method: 'POST',
         body: JSON.stringify({}),
       });
@@ -362,7 +363,7 @@ export default function PortfolioEditorPage() {
                   <span className="text-[10px] text-muted-foreground">
                     {serviceSlugs.length === 0
                       ? 'Nessuno selezionato'
-                      : `${serviceSlugs.length} selezionat${serviceSlugs.length === 1 ? 'o' : 'i'}`}
+                      : plural(serviceSlugs.length, 'selezionato', 'selezionati')}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -436,7 +437,7 @@ export default function PortfolioEditorPage() {
             <div className="rounded-xl border bg-card p-5 space-y-4">
               <div className="space-y-1.5">
                 <Label className="text-xs">Descrizione breve (per card index e SEO meta)</Label>
-                <Textarea {...form.register('description')} rows={3} placeholder="Una frase secca per la card del progetto e meta description fallback." />
+                <Textarea {...form.register('description')} rows={3} placeholder="Una frase secca per la scheda del lavoro: se manca la descrizione per Google, si usa questa." />
               </div>
               <div className="space-y-1.5">
                 <Label className="text-xs">Brief (body del case study)</Label>
@@ -477,7 +478,7 @@ export default function PortfolioEditorPage() {
                 </p>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Outcome</Label>
+                <Label className="text-xs">Risultato</Label>
                 <Textarea
                   {...form.register('outcome')}
                   rows={5}
@@ -622,14 +623,14 @@ export default function PortfolioEditorPage() {
                 onChange={(url) => form.setValue('cover_image', url)}
               />
               <div className="space-y-1.5">
-                <Label className="text-xs">Alt text cover</Label>
+                <Label className="text-xs">Testo alternativo della copertina</Label>
                 <Input
                   {...form.register('cover_alt')}
                   placeholder="Descrizione concisa dell'immagine — usata da screen reader e SEO."
                   maxLength={250}
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  Vuoto = fallback automatico a "{form.watch('title') || 'titolo progetto'} — case study".
+                  Se lo lasci vuoto si usa "{form.watch('title') || 'titolo progetto'} — case study".
                 </p>
               </div>
             </div>
@@ -708,7 +709,7 @@ export default function PortfolioEditorPage() {
                     if ((hasTitle || hasDesc) && !(await confirm({ title: 'Sovrascrivo i campi SEO esistenti?', variant: 'default' }))) return;
                     seoMutation.mutate();
                   }}
-                  title={isNew ? 'Salva prima il progetto per usare la generazione AI' : 'Genera seo_title + seo_description da contenuto IT'}
+                  title={isNew ? 'Salva prima il case study per usare la generazione AI' : 'Genera seo_title + seo_description da contenuto IT'}
                 >
                   {seoMutation.isPending ? (
                     <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
@@ -786,7 +787,7 @@ export default function PortfolioEditorPage() {
                     </p>
                   </div>
                   <span className="text-[10px] font-mono text-muted-foreground">
-                    {extractedLinks.length} trovato{extractedLinks.length === 1 ? '' : 'i'}
+                    {plural(extractedLinks.length, 'trovato', 'trovati')}
                   </span>
                 </div>
                 {extractedLinks.length === 0 ? (

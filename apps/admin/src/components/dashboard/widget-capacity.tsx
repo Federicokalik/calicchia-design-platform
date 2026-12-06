@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Gauge, Activity } from 'lucide-react';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { STATUS_TONE } from '@/lib/status';
 
 interface CapacityWeek {
   week_start: string;
@@ -16,12 +17,12 @@ interface CapacityWeek {
 }
 
 const SOURCE_LABEL: Record<string, string> = {
-  time_entries: 'Time entries',
+  time_entries: 'Ore registrate',
   'calendar:manual': 'Eventi manuali',
   'calendar:booking': 'Prenotazioni',
-  'calendar:admin': 'Eventi admin',
-  'calendar:mcp': 'Eventi MCP',
-  'calendar:agent': 'Eventi agent',
+  'calendar:admin': 'Eventi dal gestionale',
+  'calendar:mcp': 'Eventi dall\'assistente',
+  'calendar:agent': 'Eventi dall\'agente AI',
   'calendar:ics_pull': 'Calendari importati',
   'calendar:system': 'Festività',
 };
@@ -33,9 +34,9 @@ const STATUS_LABEL: Record<CapacityWeek['status'], string> = {
 };
 
 const STATUS_BAR_COLOR: Record<CapacityWeek['status'], string> = {
-  light: 'bg-blue-500',
-  optimal: 'bg-emerald-500',
-  overbooked: 'bg-red-500',
+  light: STATUS_TONE.info.solid,
+  optimal: STATUS_TONE.success.solid,
+  overbooked: STATUS_TONE.danger.solid,
 };
 
 const STATUS_TEXT_COLOR: Record<CapacityWeek['status'], string> = {

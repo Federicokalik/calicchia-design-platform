@@ -4,10 +4,10 @@ Questo documento spiega come collegare Claude Desktop o Claude Code al gestional
 
 ## Cosa fa
 
-Espone tutti i tool registrati in `apps/api/src/lib/agent/tools.ts` (lettura + scrittura su progetti, clienti, mail, appuntamenti `cal_bookings`, note, idee, ecc.) come tool MCP. Da Claude puoi dire:
+Espone tutti i tool registrati in `apps/api/src/lib/agent/tools.ts` (lettura + scrittura su progetti, clienti, mail, prenotazioni e calendario, note, idee, ecc.) come tool MCP. Da Claude puoi dire:
 
 - *"Mostrami i clienti con 'ACME' nel nome"* -> `get_customers`
-- *"Prendimi un appuntamento con Mario Rossi venerdì alle 15"* -> `create_cal_booking`
+- *"Prendimi un appuntamento con Mario Rossi venerdì alle 15"* -> `create_booking`
 - *"Imposta lo stato del cliente 42 a 'vip'"* -> `update_customer`
 - *"Crea un'idea: testare il nuovo MCP"* -> `create_idea` (nota con tag `idea`)
 - *"Che email ho scambiato con Rossi negli ultimi 30 giorni?"* -> `search_emails`
@@ -121,7 +121,7 @@ mcp.tuodominio.com {
 Quando apri una conversazione:
 
 1. **Lista tool**: Claude dovrebbe elencare i tool `caldes` disponibili.
-2. **Chiamata read**: *"Elencami gli appuntamenti dei prossimi 7 giorni"* -> Claude chiama `list_cal_bookings`.
+2. **Chiamata read**: *"Elencami gli appuntamenti dei prossimi 7 giorni"* -> Claude chiama `list_bookings`.
 3. **Chiamata high-risk**: *"Invia una mail a ..."* -> Claude riceve `needs_otp`, poi usa `mcp_unlock` e riprova.
 
 ## Sicurezza

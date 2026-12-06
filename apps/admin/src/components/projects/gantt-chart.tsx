@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import type { ClientProjectView } from '@/types/projects';
-import { PROJECT_STATUS_CONFIG } from '@/types/projects';
+import { PROJECT_STATUS_CONFIG, projectStatusLabel } from '@/types/projects';
 
 type ZoomLevel = 'week' | 'month' | 'quarter';
 
@@ -149,7 +149,7 @@ export function GanttChart({ projects }: GanttChartProps) {
                   <p className="text-[10px] text-muted-foreground truncate">
                     {project.customer_name || 'Nessun cliente'}
                     {' · '}
-                    <span className={cn('rounded-sm px-1', statusCfg?.color)}>{statusCfg?.label ?? project.status}</span>
+                    <span className={cn('rounded-sm px-1', statusCfg?.color)}>{projectStatusLabel(project.status)}</span>
                   </p>
                 </div>
 

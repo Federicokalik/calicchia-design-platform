@@ -463,7 +463,15 @@ function buildContactNotificationHtml(contact: ContactForEmail): string {
 
 export async function sendContactNotification(contact: ContactForEmail): Promise<SendResult> {
   const { renderContactFormEmail } = await import('../templates/contact-form');
-  const adminEmail = process.env.ADMIN_EMAIL || 'federico@calicchia.design';
+  // ADMIN_EMAIL, altrimenti l'email del profilo aziendale (nessun indirizzo nel codice).
+  const adminEmail = process.env.ADMIN_EMAIL || await import('./company-profile')
+    .then((m) => m.loadCompanyProfile())
+    .then((p) => p.email)
+    .catch((err: unknown) => {
+      logger.error({ err }, 'contact notification: profilo aziendale non leggibile');
+      return '';
+    });
+  if (!adminEmail) return { success: false, error: 'Destinatario non configurato: ADMIN_EMAIL o email del profilo aziendale' };
   const sourceParts = [contact.source_page, contact.source_service, contact.source_profession]
     .filter(Boolean)
     .join(' · ');
@@ -480,14 +488,14 @@ export async function sendContactNotification(contact: ContactForEmail): Promise
 }
 
 // ============================================
-// Newsletter Email with Unsubscribe Link (GDPR)
+// Newsletter: conferma del double opt-in (le campagne passano da lib/email-marketing.ts)
 // ============================================
 
 const SITE_URL = process.env.SITE_URL || 'https://calicchia.design';
 const API_URL = process.env.API_URL || 'http://localhost:3001';
 
 /**
- * Double-opt-in confirmation email — sent on /api/newsletter/subscribe.
+ * Double-opt-in confirmation email — sent on /api/newsletter/subscribe (token del contatto in mkt_contacts).
  * Audit A-010: subscribe was persisting the row with `pending` status but
  * never reading back the confirmation_token nor mailing the confirm link,
  * so every signup ended in a dead-letter row no human could escape from.
@@ -540,43 +548,6 @@ export async function sendNewsletterConfirmEmail(data: {
     html,
     text,
     transport: 'critical',
-  });
-}
-
-export async function sendNewsletterEmail(data: {
-  to: string;
-  subject: string;
-  htmlContent: string;
-  unsubscribeToken: string;
-}): Promise<SendResult> {
-  const unsubscribeUrl = `${API_URL}/api/newsletter/unsubscribe?token=${data.unsubscribeToken}`;
-
-  const html = `<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"></head>
-<body style="background-color:#f9fafb;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Ubuntu,sans-serif;margin:0;padding:40px 0">
-  <div style="background-color:#ffffff;border-radius:8px;max-width:600px;margin:0 auto;box-shadow:0 1px 3px 0 rgba(0,0,0,0.1)">
-    <div style="padding:32px 40px">
-      ${data.htmlContent}
-    </div>
-    <div style="padding:24px 40px;background-color:#f9fafb;border-top:1px solid #e5e7eb;border-radius:0 0 8px 8px">
-      <p style="color:#9ca3af;font-size:11px;text-align:center;margin:0 0 8px">
-        Calicchia Design — <a href="${SITE_URL}" style="color:#6b7280">${SITE_URL}</a>
-      </p>
-      <p style="color:#9ca3af;font-size:11px;text-align:center;margin:0">
-        Non vuoi più ricevere queste email? <a href="${unsubscribeUrl}" style="color:#2563eb;text-decoration:underline">Disiscriviti</a>
-        &nbsp;|&nbsp;
-        <a href="${SITE_URL}/privacy-policy" style="color:#6b7280">Privacy Policy</a>
-      </p>
-    </div>
-  </div>
-</body>
-</html>`;
-
-  return sendEmail({
-    to: data.to,
-    subject: data.subject,
-    html,
   });
 }
 

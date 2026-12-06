@@ -8,21 +8,20 @@
  */
 
 import { romeToday } from './money';
+import { STATUS, STATUS_TONE, type StatusVariant } from './status';
 
 export const QUOTE_STATUSES = ['draft', 'sent', 'viewed', 'signed', 'expired', 'rejected', 'cancelled'] as const;
 export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
 
-export type QuoteStatusVariant = 'success' | 'warning' | 'danger' | 'info' | 'neutral';
+export type QuoteStatusVariant = StatusVariant;
 
-export const QUOTE_STATUS_META: Record<QuoteStatus, { label: string; variant: QuoteStatusVariant; color: string }> = {
-  draft: { label: 'Bozza', variant: 'neutral', color: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400' },
-  sent: { label: 'Inviato', variant: 'info', color: 'bg-blue-100 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400' },
-  viewed: { label: 'Visto', variant: 'info', color: 'bg-cyan-100 text-cyan-600 dark:bg-cyan-900/30 dark:text-cyan-400' },
-  signed: { label: 'Firmato', variant: 'success', color: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400' },
-  expired: { label: 'Scaduto', variant: 'warning', color: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400' },
-  rejected: { label: 'Rifiutato', variant: 'danger', color: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400' },
-  cancelled: { label: 'Annullato', variant: 'neutral', color: 'bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500' },
-};
+/** Etichetta e variante dalla mappa unica (lib/status.ts); `color`: classi dei token. */
+export const QUOTE_STATUS_META = Object.fromEntries(
+  QUOTE_STATUSES.map((s) => {
+    const { label, variant } = STATUS.quote[s];
+    return [s, { label, variant, color: STATUS_TONE[variant].badge }];
+  }),
+) as Record<QuoteStatus, { label: string; variant: QuoteStatusVariant; color: string }>;
 
 export interface QuoteStatusInput {
   status?: string | null;

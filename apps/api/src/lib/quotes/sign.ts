@@ -2,8 +2,10 @@
  * Firma del preventivo (fase 6): cosa succede quando il cliente firma.
  *
  * Nella stessa transazione (riga del preventivo bloccata):
- *   1. il preventivo passa a 'signed' con la firma, l'hash probatorio e la
- *      modalità di pagamento scelta;
+ *   1. il preventivo passa a 'signed' con la firma, l'hash probatorio, la
+ *      modalità di pagamento scelta e lo snapshot del fornitore (profilo
+ *      aziendale e conto di quel momento: copie rigenerate ed email della
+ *      firma non cambiano se poi cambia il profilo);
  *   2. nasce il progetto (ensureProjectForQuote, idempotente);
  *   3. le rate della modalità scelta diventano rate del progetto e quindi
  *      crediti (createSchedulesForSignedQuote);
@@ -15,7 +17,9 @@
  * email al firmatario con la copia firmata, le rate e l'IBAN.
  */
 
+import { formatIban, type DocumentSupplier } from '@calicchia/shared';
 import { sql, jsonb } from '../../db';
+import { loadDocumentSupplier } from '../company-profile';
 import type { Tx } from '../money/ledger';
 import { logger } from '../logger';
 import { sendEmail } from '../email';
@@ -31,7 +35,7 @@ import {
   type PaymentOption,
 } from './plan';
 import { formatEuroAmount, quoteDisplayTitle } from './format';
-import { quotePdfAvailable, quotePdfName, renderAndStoreQuotePdf } from './pdf';
+import { quotePdfAvailable, quotePdfName, quoteSupplier, renderAndStoreQuotePdf } from './pdf';
 
 const log = logger.child({ scope: 'quote-sign' });
 
@@ -101,6 +105,15 @@ export async function markLeadWon(tx: Tx, leadId: string | null, customerId: str
 }
 
 export async function commitSignature(input: CommitInput): Promise<CommitResult> {
+  // Letto prima della transazione (con il pool). Un profilo non valido non
+  // blocca la firma del cliente: lo snapshot si scrive alla prima generazione
+  // del PDF firmato (quoteSupplier), quando il profilo è stato corretto.
+  let supplier: DocumentSupplier | null = null;
+  try {
+    supplier = await loadDocumentSupplier();
+  } catch (err) {
+    log.error({ err, quoteId: input.quoteId }, 'supplier snapshot not available at signature');
+  }
   return sql.begin(async (tx: Tx) => {
     const [quote] = await tx`
       SELECT id, title, total, currency, status, customer_id, lead_id, otp_hash,
@@ -126,6 +139,7 @@ export async function commitSignature(input: CommitInput): Promise<CommitResult>
         vessatorie_approved_at = ${input.vessatorieList ? sql`now()` : null},
         vessatorie_snapshot = ${vessatorie},
         chosen_payment_option_id = ${input.option?.id ?? null},
+        supplier_snapshot = ${supplier ? jsonb(supplier) : null},
         otp_code = NULL, otp_hash = NULL, otp_expires_at = NULL, otp_attempts = 0,
         updated_at = now()
       WHERE id = ${input.quoteId}
@@ -220,7 +234,7 @@ export async function deliverSignedQuote(quoteId: string, opts: { regenerate?: b
   try {
     const [quote] = await sql`
       SELECT q.id, q.title, q.total, q.status, q.signed_at, q.signer_name, q.signer_email,
-             q.chosen_payment_option_id, c.contact_name
+             q.chosen_payment_option_id, q.supplier_snapshot, c.contact_name
       FROM quotes q LEFT JOIN customers c ON c.id = q.customer_id
       WHERE q.id = ${quoteId}
     `;
@@ -235,9 +249,9 @@ export async function deliverSignedQuote(quoteId: string, opts: { regenerate?: b
     const option = plan.find((o) => o.id === quote.chosen_payment_option_id) ?? null;
     const stamp = await quoteStampSettings();
     const amounts = option ? optionAmounts(quote, option, stamp) : null;
-    const [settingsRow] = await sql`SELECT value FROM site_settings WHERE key = 'quote.settings'`;
-    const settings = (settingsRow?.value ?? {}) as Record<string, unknown>;
-    const iban = String(settings.iban ?? '').trim();
+    // Lo stesso fornitore del PDF firmato allegato (snapshot della firma).
+    const supplier = await quoteSupplier(quote);
+    const iban = String(supplier.iban ?? '').trim();
 
     const title = quoteDisplayTitle(quote.title) || 'Preventivo';
     const total = amounts ? amounts.base_cents / 100 : Number(quote.total ?? 0);
@@ -258,8 +272,13 @@ export async function deliverSignedQuote(quoteId: string, opts: { regenerate?: b
           }
         : null,
       bank: iban
-        ? { iban, bic: String(settings.bic ?? '').trim() || null, holder: String(settings.legale_rappresentante ?? settings.ragione_sociale ?? '').trim() || null }
+        ? {
+            iban: formatIban(iban),
+            bic: String(supplier.bic ?? '').trim() || null,
+            holder: String(supplier.holder || supplier.legal_name || supplier.name || '').trim() || null,
+          }
         : null,
+      brand: String(supplier.name ?? '').trim() || null,
     });
 
     const pdfName = quotePdfName(stored.pdfPath);

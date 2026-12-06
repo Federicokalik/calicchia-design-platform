@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { HTTPException } from 'hono/http-exception';
 import { z } from 'zod';
 import { sql, sqlv, jsonb } from '../db';
+import { loadCompanyProfile } from '../lib/company-profile';
 import { stripe, isStripeConfigured, createStripeRefund } from '../lib/stripe';
 import { createPaypalOrder, capturePaypalOrder, getPaypalOrder, isPaypalConfigured, isPaypalReady, refundPaypalCapture } from '../lib/paypal';
 import { createRevolutOrder, getRevolutOrder, cancelRevolutOrder, isRevolutConfigured, isRevolutReady } from '../lib/revolut';
@@ -10,6 +11,7 @@ import { zValidator } from '../lib/z-validator';
 import { recordPaymentSuccess, recordRefund, type PaymentProvider } from '../lib/payment-events';
 import { generateReceiptForPaymentLink } from '../lib/receipt-pdf';
 import { logger } from '../lib/logger';
+import { notConfigured } from '../lib/not-configured';
 
 const log = logger.child({ scope: 'payments' });
 
@@ -391,38 +393,20 @@ payments.post('/links', zValidator('json', createPaymentLinkSchema), async (c) =
 
   // ── Bank Transfer (no external API) ────────────────────
   if (provider === 'bank_transfer') {
-    const [settingsRow] = await sql`
-      SELECT value FROM site_settings WHERE key = 'billing.bank_accounts' LIMIT 1
-    ` as Array<{ value: unknown }>;
-
-    const settingsValue = isRecord(settingsRow?.value) ? settingsRow.value : {};
-    const accounts = Array.isArray(settingsValue.accounts)
-      ? settingsValue.accounts as Array<Record<string, unknown>>
-      : [];
-    const defaultAccount = accounts.find((a) => Boolean(a.is_default)) ?? accounts[0];
-
-    // billing.bank_accounts non ha una UI: l'IBAN che l'admin inserisce è in
-    // Impostazioni → Profilo aziendale (business.profile). Stessi ripieghi dello
-    // snapshot dei preventivi (quotes.ts), compreso invoice_settings.
-    const [profileRow] = await sql`
-      SELECT value FROM site_settings WHERE key = 'business.profile' LIMIT 1
-    ` as Array<{ value: unknown }>;
-    const profile = isRecord(profileRow?.value) ? profileRow.value : {};
-    const [invoiceFallback] = await sql`
-      SELECT company_name, bank_iban, bank_bic FROM invoice_settings ORDER BY updated_at DESC LIMIT 1
-    ` as Array<{ company_name: string | null; bank_iban: string | null; bank_bic: string | null }>;
-
-    const iban = String(defaultAccount?.iban || profile.bank_iban || invoiceFallback?.bank_iban || '').trim();
-    if (!iban) {
-      return c.json({ error: 'IBAN non configurato: inseriscilo in Impostazioni → Profilo aziendale' }, 400);
+    // Conto predefinito di Impostazioni → Conti bancari (billing.bank_accounts):
+    // la stessa fonte dell'IBAN di preventivi, proforma e fatture.
+    const profile = await loadCompanyProfile();
+    const account = profile.default_bank;
+    if (!account) {
+      return c.json({ error: 'IBAN non configurato: aggiungi un conto in Impostazioni → Conti bancari' }, 400);
     }
 
     linkPayload = {
       type: 'bank_transfer',
-      iban,
-      bic: String(defaultAccount?.bic || profile.bank_bic || invoiceFallback?.bank_bic || ''),
-      holder_name: String(defaultAccount?.holder_name || profile.legal_name || profile.company_name || invoiceFallback?.company_name || ''),
-      causal: String(body.causal ?? defaultAccount?.default_causal ?? ''),
+      iban: account.iban,
+      bic: account.bic,
+      holder_name: account.holder_name || profile.legal_name,
+      causal: String(body.causal ?? account.default_causal ?? ''),
       amount,
       currency,
     };
@@ -453,7 +437,7 @@ payments.post('/links', zValidator('json', createPaymentLinkSchema), async (c) =
   // ── Stripe Checkout Session ────────────────────────────
   if (provider === 'stripe') {
     if (!isStripeConfigured()) {
-      return c.json({ error: 'Stripe non configurato. Aggiungi STRIPE_SECRET_KEY.' }, 400);
+      return c.json({ error: notConfigured('Pagamenti con carta non configurati', 'STRIPE_SECRET_KEY') }, 400);
     }
 
     const session = await stripe.checkout.sessions.create({

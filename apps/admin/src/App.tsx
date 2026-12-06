@@ -1,116 +1,128 @@
-import { Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom';
-import { useEffect } from 'react';
+import { Suspense } from 'react';
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '@/hooks/use-auth';
 import { AppLayout } from '@/components/layout/app-layout';
-import { useI18n } from '@/hooks/use-i18n';
-import { localizeAdminPath } from '@/lib/admin-routes';
+import { lazyWithReload as page } from '@/lib/chunk-reload';
 
-// Auth pages
-import LoginPage from '@/pages/login';
-import SetupPage from '@/pages/setup';
-import QuoteSignPage from '@/pages/preventivi/sign';
+/*
+ * Ogni pagina è un chunk a sé, caricato alla prima visita (prima 80 pagine
+ * nel bundle di avvio). L'admin è solo in italiano: niente alias inglesi.
+ * Il crawler e2e (e2e/crawl/crawl.ts) legge le <Route path="…" element={<X />}>
+ * di questo file: mantenere il formato.
+ */
 
-// Main pages
-import DashboardPage from '@/pages/dashboard';
-import OggiPage from '@/pages/oggi';
-import NotifichePage from '@/pages/notifiche';
-import PostaPage from '@/pages/posta';
-import PipelinePage from '@/pages/pipeline';
-import ClientiPage from '@/pages/clienti';
-import ClienteDetailPage from '@/pages/clienti/detail';
-import PersonePage from '@/pages/persone';
-import ProgettiPage from '@/pages/progetti';
-import ProgettoDetailPage from '@/pages/progetti/detail';
-import TimeTrackingPage from '@/pages/time-tracking';
-import TassePage from '@/pages/tasse';
-import IncassiPage from '@/pages/incassi';
-import FatturePage from '@/pages/fatture';
-import SpesePage from '@/pages/spese';
-import FirmePage from '@/pages/firme';
-import CalendarioPage from '@/pages/calendario';
-import EventTypesPage from '@/pages/calendario/event-types';
-import EventTypeEditPage from '@/pages/calendario/event-type-edit';
-import DisponibilitaPage from '@/pages/calendario/disponibilita';
-import PrenotazioniPage from '@/pages/calendario/prenotazioni';
-import CalendariPage from '@/pages/calendario/calendari';
-import MigrazionePage from '@/pages/calendario/migrazione';
-import CestinoPage from '@/pages/calendario/cestino';
-import SaluteCalendarioPage from '@/pages/calendario/salute';
+// Accesso e firma (pubbliche)
+const LoginPage = page(() => import('@/pages/login'));
+const SetupPage = page(() => import('@/pages/setup'));
+const QuoteSignPage = page(() => import('@/pages/preventivi/sign'));
 
-// Content pages
-import BlogPage from '@/pages/blog';
-import BlogEditPage from '@/pages/blog/edit';
-import BlogAIGeneratorPage from '@/pages/blog/ai-generator';
-import PortfolioPage from '@/pages/portfolio';
-import PortfolioEditorPage from '@/pages/portfolio/edit';
+// Home, notifiche, comunicazioni
+const HomePage = page(() => import('@/pages/home'));
+const NotifichePage = page(() => import('@/pages/notifiche'));
+const PostaPage = page(() => import('@/pages/posta'));
+const WhatsAppInboxPage = page(() => import('@/pages/whatsapp'));
+const WhatsAppEventsPage = page(() => import('@/pages/whatsapp/events'));
 
-// Collaboratori
-import CollaboratoriPage from '@/pages/collaboratori';
-import CollaboratoreDetailPage from '@/pages/collaboratori/detail';
+// Clienti e trattative
+const PipelinePage = page(() => import('@/pages/pipeline'));
+const ContattiPage = page(() => import('@/pages/contatti'));
+const ClientiPage = page(() => import('@/pages/clienti'));
+const ClienteDetailPage = page(() => import('@/pages/clienti/detail'));
+const PersonePage = page(() => import('@/pages/persone'));
+const CollaboratoriPage = page(() => import('@/pages/collaboratori'));
+const CollaboratoreDetailPage = page(() => import('@/pages/collaboratori/detail'));
 
-// Preventivi
-import PreventiviPage from '@/pages/preventivi';
-import PreventivoEditorPage from '@/pages/preventivi/edit';
-import PreventivoDetailPage from '@/pages/preventivi/detail';
+// Preventivi e firme
+const PreventiviPage = page(() => import('@/pages/preventivi'));
+const PreventivoEditorPage = page(() => import('@/pages/preventivi/edit'));
+const PreventivoDetailPage = page(() => import('@/pages/preventivi/detail'));
+const FirmePage = page(() => import('@/pages/firme'));
 
-// Workflows
-import WorkflowsPage from '@/pages/workflows';
-import WorkflowEditorPage from '@/pages/workflows/editor';
+// Progetti
+const ProgettiPage = page(() => import('@/pages/progetti'));
+const ProgettoDetailPage = page(() => import('@/pages/progetti/detail'));
+const TimeTrackingPage = page(() => import('@/pages/time-tracking'));
+const CampagnePage = page(() => import('@/pages/marketing/campagne'));
+const CampagnaDetailPage = page(() => import('@/pages/marketing/campagne/detail'));
 
-// Second Brain & Knowledge
-import BrainPage from '@/pages/brain';
-import NotesPage from '@/pages/notes';
-import NoteEditorPage from '@/pages/notes/edit';
-import BoardListPage from '@/pages/boards/list';
-import SketchEditorPage from '@/pages/boards/sketch';
-import MindMapEditorPage from '@/pages/boards/mindmap';
+// Incassi e amministrazione
+const IncassiPage = page(() => import('@/pages/incassi'));
+const FatturePage = page(() => import('@/pages/fatture'));
+const FatturazionePage = page(() => import('@/pages/fatturazione'));
+const SpesePage = page(() => import('@/pages/spese'));
+const TassePage = page(() => import('@/pages/tasse'));
+const DominiPage = page(() => import('@/pages/domini'));
+const ServiziPage = page(() => import('@/pages/servizi'));
 
-// Tool pages
-import DominiPage from '@/pages/domini';
-import FatturazionePage from '@/pages/fatturazione';
-import ServiziPage from '@/pages/servizi';
-import AnalyticsPage from '@/pages/analytics';
-import ImpostazioniPage from '@/pages/impostazioni';
-import WhatsAppInboxPage from '@/pages/whatsapp';
-import WhatsAppEventsPage from '@/pages/whatsapp/events';
-import ContattiPage from '@/pages/contatti';
-import GdprRequestsPage from '@/pages/privacy/gdpr-requests';
-import CookieConsentAuditPage from '@/pages/privacy/cookie-consent';
-import NewsletterPage from '@/pages/marketing/newsletter';
-import CampagnePage from '@/pages/marketing/campagne';
-import CampagnaDetailPage from '@/pages/marketing/campagne/detail';
-import AudiencePage from '@/pages/email-marketing/audience';
-import ListsPage from '@/pages/email-marketing/lists';
-import SegmentsPage from '@/pages/email-marketing/segments';
-import CampaignsPage from '@/pages/email-marketing/campaigns';
-import CampaignEditorPage from '@/pages/email-marketing/campaign-editor';
-import FormsPage from '@/pages/email-marketing/forms';
-import AutomationsPage from '@/pages/email-marketing/automations';
-import MarketingAnalyticsPage from '@/pages/email-marketing/analytics';
-import FaqCmsPage from '@/pages/cms/faq';
-import TeamCmsPage from '@/pages/cms/team';
-import GlossarioCmsPage from '@/pages/cms/glossario';
-import SeoCitiesCmsPage from '@/pages/cms/seo-cities';
-import ServicesCmsPage from '@/pages/cms/services';
-import CuriositaCmsPage from '@/pages/cms/curiosita';
-import ApproachCmsPage from '@/pages/cms/approach';
-import ClientsCmsPage from '@/pages/cms/clients';
+// Calendario
+const CalendarioPage = page(() => import('@/pages/calendario'));
+const CalendariPage = page(() => import('@/pages/calendario/calendari'));
+const PrenotazioniPage = page(() => import('@/pages/calendario/prenotazioni'));
+const EventTypesPage = page(() => import('@/pages/calendario/event-types'));
+const EventTypeEditPage = page(() => import('@/pages/calendario/event-type-edit'));
+const DisponibilitaPage = page(() => import('@/pages/calendario/disponibilita'));
+const MigrazionePage = page(() => import('@/pages/calendario/migrazione'));
+const CestinoPage = page(() => import('@/pages/calendario/cestino'));
+const SaluteCalendarioPage = page(() => import('@/pages/calendario/salute'));
+
+// Contenuti
+const BlogPage = page(() => import('@/pages/blog'));
+const BlogEditPage = page(() => import('@/pages/blog/edit'));
+const BlogAIGeneratorPage = page(() => import('@/pages/blog/ai-generator'));
+const PortfolioPage = page(() => import('@/pages/portfolio'));
+const PortfolioEditorPage = page(() => import('@/pages/portfolio/edit'));
+const FaqCmsPage = page(() => import('@/pages/cms/faq'));
+const TeamCmsPage = page(() => import('@/pages/cms/team'));
+const GlossarioCmsPage = page(() => import('@/pages/cms/glossario'));
+const SeoCitiesCmsPage = page(() => import('@/pages/cms/seo-cities'));
+const ServicesCmsPage = page(() => import('@/pages/cms/services'));
+const CuriositaCmsPage = page(() => import('@/pages/cms/curiosita'));
+const ApproachCmsPage = page(() => import('@/pages/cms/approach'));
+const ClientsCmsPage = page(() => import('@/pages/cms/clients'));
+
+// Marketing
+const AudiencePage = page(() => import('@/pages/email-marketing/audience'));
+const ListsPage = page(() => import('@/pages/email-marketing/lists'));
+const SegmentsPage = page(() => import('@/pages/email-marketing/segments'));
+const CampaignsPage = page(() => import('@/pages/email-marketing/campaigns'));
+const CampaignEditorPage = page(() => import('@/pages/email-marketing/campaign-editor'));
+const FormsPage = page(() => import('@/pages/email-marketing/forms'));
+const AutomationsPage = page(() => import('@/pages/email-marketing/automations'));
+const MarketingAnalyticsPage = page(() => import('@/pages/email-marketing/analytics'));
+
+// Appunti (Second Brain)
+const BrainPage = page(() => import('@/pages/brain'));
+const NotesPage = page(() => import('@/pages/notes'));
+const NoteEditorPage = page(() => import('@/pages/notes/edit'));
+const BoardListPage = page(() => import('@/pages/boards/list'));
+const SketchEditorPage = page(() => import('@/pages/boards/sketch'));
+const MindMapEditorPage = page(() => import('@/pages/boards/mindmap'));
+
+// Impostazioni e sistema
+const ImpostazioniPage = page(() => import('@/pages/impostazioni'));
+const WorkflowsPage = page(() => import('@/pages/workflows'));
+const WorkflowEditorPage = page(() => import('@/pages/workflows/editor'));
+const AnalyticsPage = page(() => import('@/pages/analytics'));
+const GdprRequestsPage = page(() => import('@/pages/privacy/gdpr-requests'));
+const CookieConsentAuditPage = page(() => import('@/pages/privacy/cookie-consent'));
+
+function FullScreenSpinner() {
+  return (
+    <div className="flex h-screen items-center justify-center" role="status" aria-label="Caricamento">
+      <div className="h-8 w-8 animate-spin rounded-full border-b-2 border-primary" />
+    </div>
+  );
+}
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth();
   const location = useLocation();
 
-  if (isLoading) {
-    return (
-      <div className="flex h-screen items-center justify-center">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary" />
-      </div>
-    );
-  }
+  if (isLoading) return <FullScreenSpinner />;
 
   if (!user) {
     // ?next: aprendo a freddo un link profondo (es. da una notifica) si torna
-    // lì dopo il login invece che in dashboard.
+    // lì dopo il login invece che in Home.
     const back = location.pathname + location.search;
     const target = back && back !== '/' ? `/login?next=${encodeURIComponent(back)}` : '/login';
     return <Navigate to={target} replace />;
@@ -119,201 +131,123 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
   return <>{children}</>;
 }
 
-function LocalizedRouteSync() {
-  const { locale } = useI18n();
-  const location = useLocation();
-  const navigate = useNavigate();
-
-  useEffect(() => {
-    const current = `${location.pathname}${location.search}${location.hash}`;
-    const next = localizeAdminPath(current, locale);
-    if (next !== current) navigate(next, { replace: true });
-  }, [locale, location.hash, location.pathname, location.search, navigate]);
-
-  return null;
-}
-
 export default function App() {
   return (
-    <Routes>
-      {/* Public */}
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/setup" element={<SetupPage />} />
-      <Route path="/firma/:token" element={<QuoteSignPage />} />
+    <Suspense fallback={<FullScreenSpinner />}>
+      <Routes>
+        {/* Pubbliche. /firma/:token arriva ai clienti per email: non si rinomina. */}
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/setup" element={<SetupPage />} />
+        <Route path="/firma/:token" element={<QuoteSignPage />} />
 
-      {/* Protected — AppLayout with sidebar */}
-      <Route
-        path="/"
-        element={
-          <ProtectedRoute>
-            <LocalizedRouteSync />
-            <AppLayout />
-          </ProtectedRoute>
-        }
-      >
-        <Route index element={<DashboardPage />} />
-        <Route path="oggi" element={<OggiPage />} />
-        <Route path="today" element={<OggiPage />} />
-        <Route path="notifiche" element={<NotifichePage />} />
-        <Route path="notifications" element={<NotifichePage />} />
-        <Route path="posta" element={<PostaPage />} />
-        <Route path="mail" element={<PostaPage />} />
-        <Route path="whatsapp" element={<WhatsAppInboxPage />} />
-        <Route path="whatsapp/events" element={<WhatsAppEventsPage />} />
-        <Route path="whatsapp/:conversationId" element={<WhatsAppInboxPage />} />
+        {/* Protette — AppLayout con sidebar; le pagine si caricano dentro il suo Suspense */}
+        <Route
+          path="/"
+          element={
+            <ProtectedRoute>
+              <AppLayout />
+            </ProtectedRoute>
+          }
+        >
+          {/* Home unica: sostituisce Dashboard e Oggi */}
+          <Route index element={<HomePage />} />
+          <Route path="oggi" element={<Navigate to="/" replace />} />
+          <Route path="notifiche" element={<NotifichePage />} />
+          <Route path="posta" element={<PostaPage />} />
+          <Route path="whatsapp" element={<WhatsAppInboxPage />} />
+          <Route path="whatsapp/events" element={<WhatsAppEventsPage />} />
+          <Route path="whatsapp/:conversationId" element={<WhatsAppInboxPage />} />
 
-        {/* CRM */}
-        <Route path="pipeline" element={<PipelinePage />} />
-        <Route path="clienti" element={<ClientiPage />} />
-        <Route path="clienti/:id" element={<ClienteDetailPage />} />
-        <Route path="clients" element={<ClientiPage />} />
-        <Route path="clients/:id" element={<ClienteDetailPage />} />
-        {/* Rubrica (fase 5): ogni persona una volta sola */}
-        <Route path="persone" element={<PersonePage />} />
-        <Route path="people" element={<PersonePage />} />
+          {/* Clienti e trattative */}
+          <Route path="pipeline" element={<PipelinePage />} />
+          <Route path="contatti" element={<ContattiPage />} />
+          <Route path="clienti" element={<ClientiPage />} />
+          <Route path="clienti/:id" element={<ClienteDetailPage />} />
+          <Route path="persone" element={<PersonePage />} />
+          <Route path="collaboratori" element={<CollaboratoriPage />} />
+          <Route path="collaboratori/:id" element={<CollaboratoreDetailPage />} />
 
-        {/* Collaboratori */}
-        <Route path="collaboratori" element={<CollaboratoriPage />} />
-        <Route path="collaboratori/:id" element={<CollaboratoreDetailPage />} />
-        <Route path="collaborators" element={<CollaboratoriPage />} />
-        <Route path="collaborators/:id" element={<CollaboratoreDetailPage />} />
+          {/* Preventivi e firme */}
+          <Route path="preventivi" element={<PreventiviPage />} />
+          <Route path="preventivi/new" element={<PreventivoEditorPage />} />
+          <Route path="preventivi/:id" element={<PreventivoDetailPage />} />
+          <Route path="preventivi/:id/edit" element={<PreventivoEditorPage />} />
+          <Route path="firme" element={<FirmePage />} />
 
-        {/* Preventivi */}
-        <Route path="preventivi" element={<PreventiviPage />} />
-        <Route path="preventivi/new" element={<PreventivoEditorPage />} />
-        <Route path="preventivi/:id" element={<PreventivoDetailPage />} />
-        <Route path="preventivi/:id/edit" element={<PreventivoEditorPage />} />
-        <Route path="quotes" element={<PreventiviPage />} />
-        <Route path="quotes/new" element={<PreventivoEditorPage />} />
-        <Route path="quotes/:id" element={<PreventivoDetailPage />} />
-        <Route path="quotes/:id/edit" element={<PreventivoEditorPage />} />
+          {/* Progetti */}
+          <Route path="progetti" element={<ProgettiPage />} />
+          <Route path="progetti/:id" element={<ProgettoDetailPage />} />
+          <Route path="time-tracking" element={<TimeTrackingPage />} />
+          <Route path="marketing/campagne" element={<CampagnePage />} />
+          <Route path="marketing/campagne/:id" element={<CampagnaDetailPage />} />
 
-        {/* Projects */}
-        <Route path="progetti" element={<ProgettiPage />} />
-        <Route path="progetti/:id" element={<ProgettoDetailPage />} />
-        <Route path="projects" element={<ProgettiPage />} />
-        <Route path="projects/:id" element={<ProgettoDetailPage />} />
+          {/* Incassi e amministrazione */}
+          <Route path="incassi" element={<IncassiPage />} />
+          <Route path="fatture" element={<FatturePage />} />
+          <Route path="fatturazione" element={<FatturazionePage />} />
+          <Route path="spese" element={<SpesePage />} />
+          <Route path="tasse" element={<TassePage />} />
+          <Route path="domini" element={<DominiPage />} />
+          <Route path="servizi" element={<ServiziPage />} />
 
-        {/* Time tracking */}
-        <Route path="time-tracking" element={<TimeTrackingPage />} />
+          {/* Calendario: /calendario/prenotazioni?uid= è scritto in Radicale e nei feed ICS */}
+          <Route path="calendario" element={<CalendarioPage />} />
+          <Route path="calendario/calendari" element={<CalendariPage />} />
+          <Route path="calendario/prenotazioni" element={<PrenotazioniPage />} />
+          <Route path="calendario/event-types" element={<EventTypesPage />} />
+          <Route path="calendario/event-types/:id" element={<EventTypeEditPage />} />
+          <Route path="calendario/disponibilita" element={<DisponibilitaPage />} />
+          <Route path="calendario/migrazione" element={<MigrazionePage />} />
+          <Route path="calendario/cestino" element={<CestinoPage />} />
+          <Route path="calendario/salute" element={<SaluteCalendarioPage />} />
 
-        {/* Soldi: registro incassi, crediti, da abbinare (fase 3) */}
-        <Route path="incassi" element={<IncassiPage />} />
-        <Route path="income" element={<IncassiPage />} />
-        {/* Fatture elettroniche (fase 4) */}
-        <Route path="fatture" element={<FatturePage />} />
-        <Route path="invoices" element={<FatturePage />} />
+          {/* Contenuti */}
+          <Route path="blog" element={<BlogPage />} />
+          <Route path="blog/new" element={<BlogEditPage />} />
+          <Route path="blog/:id" element={<BlogEditPage />} />
+          <Route path="blog/ai" element={<BlogAIGeneratorPage />} />
+          <Route path="portfolio" element={<PortfolioPage />} />
+          <Route path="portfolio/new" element={<PortfolioEditorPage />} />
+          <Route path="portfolio/:id" element={<PortfolioEditorPage />} />
+          <Route path="cms/faq" element={<FaqCmsPage />} />
+          <Route path="cms/team" element={<TeamCmsPage />} />
+          <Route path="cms/glossario" element={<GlossarioCmsPage />} />
+          <Route path="cms/seo-cities" element={<SeoCitiesCmsPage />} />
+          <Route path="cms/services" element={<ServicesCmsPage />} />
+          <Route path="cms/curiosita" element={<CuriositaCmsPage />} />
+          <Route path="cms/approach" element={<ApproachCmsPage />} />
+          <Route path="cms/clients" element={<ClientsCmsPage />} />
 
-        {/* Tasse / fiscal */}
-        <Route path="tasse" element={<TassePage />} />
-        <Route path="taxes" element={<TassePage />} />
-        <Route path="spese" element={<SpesePage />} />
-        <Route path="expenses" element={<SpesePage />} />
+          {/* Marketing */}
+          <Route path="email-marketing/audience" element={<AudiencePage />} />
+          <Route path="email-marketing/liste" element={<ListsPage />} />
+          <Route path="email-marketing/segmenti" element={<SegmentsPage />} />
+          <Route path="email-marketing/campagne" element={<CampaignsPage />} />
+          <Route path="email-marketing/campagne/:id" element={<CampaignEditorPage />} />
+          <Route path="email-marketing/form" element={<FormsPage />} />
+          <Route path="email-marketing/automazioni" element={<AutomationsPage />} />
+          <Route path="email-marketing/analytics" element={<MarketingAnalyticsPage />} />
 
-        {/* Firme / e-sign */}
-        <Route path="firme" element={<FirmePage />} />
-        <Route path="signatures" element={<FirmePage />} />
+          {/* Appunti (Second Brain) */}
+          <Route path="brain" element={<BrainPage />} />
+          <Route path="notes" element={<NotesPage />} />
+          <Route path="notes/:id" element={<NoteEditorPage />} />
+          <Route path="boards/sketch" element={<BoardListPage type="sketch" />} />
+          <Route path="boards/sketch/:id" element={<SketchEditorPage />} />
+          <Route path="boards/mindmap" element={<BoardListPage type="mindmap" />} />
+          <Route path="boards/mindmap/:id" element={<MindMapEditorPage />} />
 
-        {/* Calendar */}
-        <Route path="calendario" element={<CalendarioPage />} />
-        <Route path="calendario/calendari" element={<CalendariPage />} />
-        <Route path="calendario/prenotazioni" element={<PrenotazioniPage />} />
-        <Route path="calendario/event-types" element={<EventTypesPage />} />
-        <Route path="calendario/event-types/:id" element={<EventTypeEditPage />} />
-        <Route path="calendario/disponibilita" element={<DisponibilitaPage />} />
-        <Route path="calendario/migrazione" element={<MigrazionePage />} />
-        <Route path="calendario/cestino" element={<CestinoPage />} />
-        <Route path="calendario/salute" element={<SaluteCalendarioPage />} />
-        <Route path="calendar" element={<CalendarioPage />} />
-        <Route path="calendar/calendars" element={<CalendariPage />} />
-        <Route path="calendar/bookings" element={<PrenotazioniPage />} />
-        <Route path="calendar/event-types" element={<EventTypesPage />} />
-        <Route path="calendar/event-types/:id" element={<EventTypeEditPage />} />
-        <Route path="calendar/availability" element={<DisponibilitaPage />} />
-        <Route path="calendar/migration" element={<MigrazionePage />} />
-        <Route path="calendar/trash" element={<CestinoPage />} />
-        <Route path="calendar/health" element={<SaluteCalendarioPage />} />
+          {/* Impostazioni e sistema */}
+          <Route path="impostazioni" element={<ImpostazioniPage />} />
+          <Route path="workflows" element={<WorkflowsPage />} />
+          <Route path="workflows/:id" element={<WorkflowEditorPage />} />
+          <Route path="analytics" element={<AnalyticsPage />} />
+          <Route path="privacy/gdpr-requests" element={<GdprRequestsPage />} />
+          <Route path="privacy/cookie-consent" element={<CookieConsentAuditPage />} />
+        </Route>
 
-        {/* Content */}
-        <Route path="blog" element={<BlogPage />} />
-        <Route path="blog/new" element={<BlogEditPage />} />
-        <Route path="blog/:id" element={<BlogEditPage />} />
-        <Route path="blog/ai" element={<BlogAIGeneratorPage />} />
-        <Route path="portfolio" element={<PortfolioPage />} />
-        <Route path="portfolio/new" element={<PortfolioEditorPage />} />
-        <Route path="portfolio/:id" element={<PortfolioEditorPage />} />
-
-        {/* Second Brain & Knowledge */}
-        <Route path="brain" element={<BrainPage />} />
-        <Route path="second-brain" element={<BrainPage />} />
-        <Route path="notes" element={<NotesPage />} />
-        <Route path="notes/:id" element={<NoteEditorPage />} />
-        <Route path="boards/sketch" element={<BoardListPage type="sketch" />} />
-        <Route path="boards/sketch/:id" element={<SketchEditorPage />} />
-        <Route path="boards/mindmap" element={<BoardListPage type="mindmap" />} />
-        <Route path="boards/mindmap/:id" element={<MindMapEditorPage />} />
-        <Route path="boards/mind-maps" element={<BoardListPage type="mindmap" />} />
-        <Route path="boards/mind-maps/:id" element={<MindMapEditorPage />} />
-
-        {/* Workflows */}
-        <Route path="workflows" element={<WorkflowsPage />} />
-        <Route path="workflows/:id" element={<WorkflowEditorPage />} />
-
-        {/* Tools */}
-        <Route path="domini" element={<DominiPage />} />
-        <Route path="fatturazione" element={<FatturazionePage />} />
-        <Route path="servizi" element={<ServiziPage />} />
-        <Route path="analytics" element={<AnalyticsPage />} />
-        <Route path="impostazioni" element={<ImpostazioniPage />} />
-        <Route path="domains" element={<DominiPage />} />
-        <Route path="billing" element={<FatturazionePage />} />
-        <Route path="services" element={<ServiziPage />} />
-        <Route path="settings" element={<ImpostazioniPage />} />
-
-        {/* Inbox / CRM intake (audit J-08) */}
-        <Route path="contatti" element={<ContattiPage />} />
-        <Route path="contacts" element={<ContattiPage />} />
-
-        {/* Privacy / GDPR (audit J-10 + J-11) */}
-        <Route path="privacy/gdpr-requests" element={<GdprRequestsPage />} />
-        <Route path="privacy/cookie-consent" element={<CookieConsentAuditPage />} />
-
-        {/* Marketing (audit J-09) */}
-        <Route path="marketing/newsletter" element={<NewsletterPage />} />
-        <Route path="marketing/campagne" element={<CampagnePage />} />
-        <Route path="marketing/campagne/:id" element={<CampagnaDetailPage />} />
-        <Route path="marketing/campaigns" element={<CampagnePage />} />
-        <Route path="marketing/campaigns/:id" element={<CampagnaDetailPage />} />
-
-        {/* Email Marketing (self-hosted platform — Phase 1: audience) */}
-        <Route path="email-marketing/audience" element={<AudiencePage />} />
-        <Route path="email-marketing/contacts" element={<AudiencePage />} />
-        <Route path="email-marketing/liste" element={<ListsPage />} />
-        <Route path="email-marketing/lists" element={<ListsPage />} />
-        <Route path="email-marketing/segmenti" element={<SegmentsPage />} />
-        <Route path="email-marketing/segments" element={<SegmentsPage />} />
-        <Route path="email-marketing/campagne" element={<CampaignsPage />} />
-        <Route path="email-marketing/campaigns" element={<CampaignsPage />} />
-        <Route path="email-marketing/campagne/:id" element={<CampaignEditorPage />} />
-        <Route path="email-marketing/campaigns/:id" element={<CampaignEditorPage />} />
-        <Route path="email-marketing/form" element={<FormsPage />} />
-        <Route path="email-marketing/forms" element={<FormsPage />} />
-        <Route path="email-marketing/automazioni" element={<AutomationsPage />} />
-        <Route path="email-marketing/automations" element={<AutomationsPage />} />
-        <Route path="email-marketing/analytics" element={<MarketingAnalyticsPage />} />
-
-        {/* CMS pubblico (audit C-013/C-014) */}
-        <Route path="cms/faq" element={<FaqCmsPage />} />
-        <Route path="cms/team" element={<TeamCmsPage />} />
-        <Route path="cms/glossario" element={<GlossarioCmsPage />} />
-        <Route path="cms/seo-cities" element={<SeoCitiesCmsPage />} />
-        <Route path="cms/services" element={<ServicesCmsPage />} />
-        <Route path="cms/curiosita" element={<CuriositaCmsPage />} />
-        <Route path="cms/approach" element={<ApproachCmsPage />} />
-        <Route path="cms/clients" element={<ClientsCmsPage />} />
-      </Route>
-
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </Suspense>
   );
 }

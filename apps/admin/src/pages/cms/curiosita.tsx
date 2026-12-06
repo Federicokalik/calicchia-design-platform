@@ -47,7 +47,7 @@ const EMPTY_DRAFT: DraftRow = {
 };
 
 export default function CuriositaCmsPage() {
-  useTopbar({ title: 'CMS — Curiosità', subtitle: 'Fun facts personali del carosello in /perche-scegliere-me.' });
+  useTopbar({ title: 'CMS — Curiosità', subtitle: 'Le curiosità su di te nel carosello della pagina «Perché scegliere me».' });
 
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -190,7 +190,7 @@ export default function CuriositaCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessuna curiosità"
-          description="Aggiungi la prima curiosità. Finché la tabella è vuota, il sito usa quelle hardcoded di apps/sito-v3/src/data/curiosita.ts."
+          description="Aggiungi la prima curiosità. Finché è vuota, il sito mostra i contenuti predefiniti."
         />
       ) : (
         <div className="space-y-6">

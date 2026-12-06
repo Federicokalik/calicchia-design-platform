@@ -56,6 +56,7 @@ describe('api-policy', () => {
       '/api/whatsapp-admin/conversations/1/messages',
       '/api/whatsapp-admin/send-to-phone',
       '/api/projects/1/publish',
+      '/api/case-studies/1/publish',
       '/api/blog/scheduled/publish',
       '/api/payments/schedules',
       '/api/customers/1/payment-link',

@@ -18,7 +18,6 @@ import { ResponsiveTable, type ResponsiveTableColumn } from '@/components/ui/res
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { useConfirm } from '@/hooks/use-confirm';
-import { cn } from '@/lib/utils';
 import { formatCents, formatDay } from '@/lib/money';
 import {
   EXPENSE_CATEGORIES,
@@ -331,17 +330,15 @@ function ReceivedDetailDialog({
 function ConfirmExpenseDialog({ r, onClose }: { r: ReceivedInvoice; onClose: () => void }) {
   const [category, setCategory] = useState('');
   const [description, setDescription] = useState(suggestedDescription(r));
-  const [deductible, setDeductible] = useState('100');
   const creditNote = isCreditNote(r);
-  const pct = Number(deductible);
-  const pctValid = Number.isInteger(pct) && pct >= 0 && pct <= 100;
 
   const mutation = useMutation({
     mutationFn: () =>
       einvoiceApi.confirmReceived(r.id, {
         category: category || 'other',
         ...(description.trim() ? { description: description.trim() } : {}),
-        deductible_percent: pct,
+        // In forfettario le spese non si deducono: il campo storico resta al 100%.
+        deductible_percent: 100,
       }),
     onSuccess: () => {
       toast.success(creditNote ? 'Nota di credito segnata come vista' : 'Spesa registrata');
@@ -381,17 +378,12 @@ function ConfirmExpenseDialog({ r, onClose }: { r: ReceivedInvoice; onClose: () 
               <Label htmlFor="exp-desc" className="text-xs">Descrizione</Label>
               <Input id="exp-desc" value={description} maxLength={1000} onChange={(e) => setDescription(e.target.value)} placeholder="Cosa hai comprato" />
             </div>
-            <div className="space-y-1">
-              <Label htmlFor="exp-deductible" className="text-xs">Deducibile (%)</Label>
-              <Input id="exp-deductible" inputMode="numeric" className={cn('w-28', !pctValid && 'border-status-danger')} value={deductible} onChange={(e) => setDeductible(e.target.value)} />
-              <p className="text-[11px] text-muted-foreground">In forfettario le spese non riducono le tasse: la percentuale serve solo ai tuoi conti.</p>
-            </div>
           </div>
         )}
 
         <DialogFooter className="gap-2">
           <Button variant="outline" onClick={onClose}>Annulla</Button>
-          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending || (!creditNote && (!category || !pctValid))}>
+          <Button onClick={() => mutation.mutate()} disabled={mutation.isPending || (!creditNote && !category)}>
             {mutation.isPending ? <Loader2 className="animate-spin" /> : <CheckCircle2 />}
             {creditNote ? 'Segna come vista' : 'Registra la spesa'}
           </Button>

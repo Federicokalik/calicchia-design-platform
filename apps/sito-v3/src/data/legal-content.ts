@@ -1,3 +1,5 @@
+import { SITE } from './site';
+
 export type LegalSection = {
   id: string;
   number: string;
@@ -15,7 +17,12 @@ export type LegalDocument = {
   sections: LegalSection[];
 };
 
-export const TITOLARE_EMAIL = 'mail@calicchia.design';
+/**
+ * Contatti del titolare: gli stessi del sito (data/site.ts, che
+ * /api/public/site-config sovrascrive con il profilo aziendale del gestionale).
+ * Prima l'email qui era un'altra (mail@ invece di quella dei contatti).
+ */
+export const TITOLARE_EMAIL = SITE.contact.email;
 export const LAST_LEGAL_UPDATE = '2026-05-24';
 /** Cookie e privacy policy: foto Unsplash e brand kit in PDF della Palette di settore. */
 const PRIVACY_DOCS_UPDATE = '2026-10-16';
@@ -31,8 +38,8 @@ export const LEGAL_MAJOR_VERSIONS = {
 } as const;
 
 const TITOLARE = 'Federico Calicchia';
-const TITOLARE_ADDRESS = 'Via Scifelli 74, Ceccano 03023 FR';
-const TITOLARE_VAT = 'P.IVA 03160480608';
+const TITOLARE_ADDRESS = SITE.contact.address;
+const TITOLARE_VAT = SITE.contact.vat;
 const OPERATING_AREA = 'Frosinone, Ciociaria';
 
 export const LEGAL_CONTENT: Record<LegalDocument['slug'], LegalDocument> = {

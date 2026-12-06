@@ -70,18 +70,25 @@ gdprRequests.post('/', async (c) => {
   `;
 
   // Notify admin (standard transport — SMTP)
-  const adminEmail = process.env.ADMIN_EMAIL || 'federico@calicchia.design';
-  renderGdprRequestEmail({
-    requestType: request_type as 'access' | 'erasure' | 'rectification' | 'portability' | 'objection' | 'restriction',
-    email,
-    fullName: name ?? null,
-    message: message ?? null,
-    requestId: String(inserted.id),
-  })
-    .then(({ subject, html, text }) =>
-      sendEmail({ to: adminEmail, subject, html, text })
-    )
-    .catch((err) => log.error({ err }, 'Email notify failed'));
+  // ADMIN_EMAIL, altrimenti l'email del profilo aziendale (nessun indirizzo nel codice).
+  const adminEmail = process.env.ADMIN_EMAIL || await import('../lib/company-profile')
+    .then((m) => m.loadCompanyProfile())
+    .then((p) => p.email)
+    .catch(() => '');
+  // Senza destinatario resta la campanella qui sotto.
+  if (adminEmail) {
+    renderGdprRequestEmail({
+      requestType: request_type as 'access' | 'erasure' | 'rectification' | 'portability' | 'objection' | 'restriction',
+      email,
+      fullName: name ?? null,
+      message: message ?? null,
+      requestId: String(inserted.id),
+    })
+      .then(({ subject, html, text }) => sendEmail({ to: adminEmail, subject, html, text }))
+      .catch((err) => log.error({ err }, 'Email notify failed'));
+  } else {
+    log.warn('richiesta GDPR: email all’admin non inviata (ADMIN_EMAIL ed email del profilo vuote)');
+  }
 
   // Campanella + Telegram: la scadenza legale è di 30 giorni (l'email
   // dettagliata parte qui sopra).
@@ -144,6 +151,32 @@ gdprRequests.put('/:id', authMiddleware, async (c) => {
   return c.json({ request: updated });
 });
 
+// ─── Audience marketing dell'interessato ──
+
+/** Persone dell'interessato: per email e per le sue trattative (anche arrivate col solo telefono). */
+async function marketingPersonIds(email: string, leadIds: string[]): Promise<string[]> {
+  const rows = await sql<Array<{ id: string }>>`
+    SELECT id FROM people WHERE email_norm = ${email}
+    UNION
+    SELECT person_id FROM leads WHERE id = ANY(${leadIds}::uuid[]) AND person_id IS NOT NULL`;
+  return rows.map((r) => r.id);
+}
+
+/**
+ * Condizione sui contatti marketing dell'interessato (colonne di mkt_contacts
+ * non qualificate): email, cliente, lead, persona e, per i contatti senza
+ * email, il telefono della persona. Nuovo frammento a ogni chiamata.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function mktContactsOf(q: any, email: string, customerIds: string[], leadIds: string[], personIds: string[]): any {
+  return q`(email_norm = ${email}
+    OR customer_id = ANY(${customerIds}::uuid[])
+    OR lead_id = ANY(${leadIds}::uuid[])
+    OR person_id = ANY(${personIds}::uuid[])
+    OR (email IS NULL AND norm_phone(phone) IN (
+          SELECT phone_e164 FROM people WHERE id = ANY(${personIds}::uuid[]) AND phone_e164 IS NOT NULL)))`;
+}
+
 // ─── Admin: Export user data (for access/portability requests) ──
 
 gdprRequests.get('/export/:email', authMiddleware, async (c) => {
@@ -160,11 +193,11 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
   ` as Array<{ id: string; kind: 'customer' | 'lead' }>;
   const customerIds = linked.filter(r => r.kind === 'customer').map(r => r.id);
   const leadIds = linked.filter(r => r.kind === 'lead').map(r => r.id);
+  const personIds = await marketingPersonIds(email, leadIds);
 
   const anyLinked = customerIds.length > 0 || leadIds.length > 0;
   const [
     contacts,
-    newsletterSubs,
     waConvs,
     waMessages,
     commPrefs,
@@ -172,12 +205,15 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
     leadRows,
     mktContacts,
     paletteKits,
+    mktConsentReport,
     geoAudits,
     quotes,
     invoices,
+    einvoices,
+    proformas,
+    payments,
   ] = await Promise.all([
     sql`SELECT name, email, phone, company, message, services, sectors, wants_call, wants_meet, source_page, brand_palette, created_at FROM contacts WHERE LOWER(email) = ${email}`,
-    sql`SELECT email, name, status, confirmed_at, created_at FROM newsletter_subscribers WHERE LOWER(email) = ${email}`,
     customerIds.length || leadIds.length
       ? sql`SELECT id, chat_id, phone, contact_name, customer_id, lead_id, ai_mode, last_message_at, created_at
             FROM whatsapp_conversations
@@ -208,23 +244,25 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
       ? sql`SELECT id, name, email, phone, company, source, status, notes, tags, gdpr_consent, consent_ip, brand_palette, created_at, updated_at
             FROM leads WHERE id = ANY(${leadIds as any})`
       : Promise.resolve([] as any[]),
+    // Audience marketing (iscritti alla newsletter compresi, migrazione 186):
+    // anche i contatti della persona senza email (solo telefono).
     sql`SELECT email, phone, first_name, last_name, company, role, website, industry, city, country,
-               email_consent, email_legal_basis, wa_consent, consent_source, consent_collected_at, consent_ip,
-               tags, status, created_at, updated_at
+               email_consent, consent_basis, wa_consent, consent_source, consent_collected_at, consent_ip,
+               consent_user_agent, optin_confirmed_at, optin_confirmed_ip, optin_user_agent,
+               consent_revoked_at, consent_revoked_via, tags, status, created_at, updated_at
         FROM mkt_contacts
-        WHERE email_norm = ${email}
-           OR customer_id = ANY(${customerIds as any})
-           OR lead_id = ANY(${leadIds as any})`,
+        WHERE ${mktContactsOf(sql, email, customerIds, leadIds, personIds)}`,
     // Brand kit della Palette di settore: cade in cascata con mkt_contacts
     // nella cancellazione, qui solo l'export.
     sql`SELECT r.palette, r.locale, r.sector_label, r.consent_version, r.request_ip, r.created_at,
                r.confirmed_at, r.confirm_ip, r.sent_at
         FROM palette_kit_requests r
-        JOIN mkt_contacts m ON m.id = r.contact_id
-        WHERE m.email_norm = ${email}
-           OR m.customer_id = ANY(${customerIds as any})
-           OR m.lead_id = ANY(${leadIds as any})
+        WHERE r.contact_id IN (SELECT id FROM mkt_contacts WHERE ${mktContactsOf(sql, email, customerIds, leadIds, personIds)})
         ORDER BY r.created_at`,
+    sql`SELECT kind, email, detail, created_at FROM mkt_consent_migration_report
+        WHERE lower(email) = ${email}
+           OR contact_id IN (SELECT id FROM mkt_contacts WHERE ${mktContactsOf(sql, email, customerIds, leadIds, personIds)})
+        ORDER BY created_at`,
     sql`SELECT url, score, email, locale, ip, created_at
         FROM geo_audits
         WHERE LOWER(email) = ${email} OR lead_id = ANY(${leadIds as any})`,
@@ -237,6 +275,24 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
       ? sql`SELECT id, invoice_number, issue_date, total, status FROM invoices
             WHERE customer_id = ANY(${customerIds as any}) ORDER BY issue_date`
       : Promise.resolve([] as any[]),
+    // Fase 8: le fatture vere (elettroniche) e la loro copia dei dati del
+    // cliente, le proforma e gli incassi: prima l'export li ometteva.
+    customerIds.length
+      ? sql`SELECT id, document_type, number, issue_date, status, total_cents, customer_snapshot, sdi_state
+            FROM e_invoices WHERE customer_id = ANY(${customerIds as any}) AND status <> 'draft'
+            ORDER BY issue_date`
+      : Promise.resolve([] as any[]),
+    customerIds.length
+      ? sql`SELECT id, number, issue_date, due_date, status, total_cents, customer_snapshot, paid_at
+            FROM proformas WHERE customer_id = ANY(${customerIds as any}) AND status <> 'draft'
+            ORDER BY issue_date`
+      : Promise.resolve([] as any[]),
+    customerIds.length
+      ? sql`SELECT id, amount_cents, refunded_cents, currency, received_on, method, payer_name, payer_email, description, voided_at
+            FROM payments WHERE customer_id = ANY(${customerIds as any}) OR LOWER(payer_email) = ${email}
+            ORDER BY received_on`
+      : sql`SELECT id, amount_cents, refunded_cents, currency, received_on, method, payer_name, payer_email, description, voided_at
+            FROM payments WHERE LOWER(payer_email) = ${email} ORDER BY received_on`,
   ]);
 
   return c.json({
@@ -245,12 +301,15 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
     customers: customerRows,
     leads: leadRows,
     contacts,
-    newsletter: newsletterSubs,
     marketing_contacts: mktContacts,
+    marketing_consent_report: mktConsentReport,
     palette_brand_kits: paletteKits,
     geo_audits: geoAudits,
     quotes,
     invoices,
+    e_invoices: einvoices,
+    proformas,
+    payments,
     whatsapp_conversations: waConvs,
     whatsapp_messages: waMessages,
     communication_preferences: commPrefs,
@@ -263,9 +322,11 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
 // GDPR-03 — Erasure policy. Three categories, applied atomically:
 //
 //  • DELETE — pure-PII records with no retention obligation:
-//      contacts, newsletter_subscribers, communication_preferences,
+//      contacts, communication_preferences,
 //      whatsapp_conversations (whatsapp_messages cascade), portal_login_events,
-//      mkt_contacts (audience marketing; palette_kit_requests in cascata).
+//      mkt_contacts (audience marketing con gli iscritti alla newsletter, anche
+//      per persona e telefono; palette_kit_requests e token in cascata),
+//      mkt_consent_migration_report.
 //      geo_audits: email e IP azzerati.
 //
 //  • ANONYMIZE — records that cannot be deleted because fiscal/contractual
@@ -276,7 +337,8 @@ gdprRequests.get('/export/:email', authMiddleware, async (c) => {
 //      fiscal links survive in anonymized form.
 //
 //  • RETAINED / MANUAL — not touched here, surfaced in the response:
-//      invoices/payments/quotes (legal retention), email_messages (mailbox
+//      invoices/e_invoices/proformas/payments/quotes (legal retention: le
+//      fatture elettroniche tengono la loro copia dei dati), email_messages (mailbox
 //      correspondence — controller's business record, manual review),
 //      client_uploads files on storage, and the Stripe customer (separate
 //      processor). cookie_consents/analytics hold no person-linkable PII.
@@ -303,11 +365,12 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
   ` as Array<{ id: string; kind: 'customer' | 'lead' }>;
   const customerIds = linked.filter(r => r.kind === 'customer').map(r => r.id);
   const leadIds = linked.filter(r => r.kind === 'lead').map(r => r.id);
+  // Prima dell'anonimizzazione delle persone (che toglie email e telefono).
+  const personIds = await marketingPersonIds(email, leadIds);
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const result = await sql.begin(async (tx: any) => {
     const deletedContacts = await tx`DELETE FROM contacts WHERE LOWER(email) = ${email} RETURNING id`;
-    const deletedNewsletter = await tx`DELETE FROM newsletter_subscribers WHERE LOWER(email) = ${email} RETURNING id`;
     const deletedPrefs = await tx`
       DELETE FROM communication_preferences
       WHERE LOWER(email) = ${email}
@@ -322,16 +385,17 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
     const deletedLoginEvents = await tx`
       DELETE FROM portal_login_events
       WHERE LOWER(email) = ${email} OR customer_id = ANY(${customerIds as any}) RETURNING id`;
-    // Audience marketing: senza questo l'interessato restava contatto
-    // 'confirmed' e continuava a ricevere campagne dopo la cancellazione.
-    // Le cascade coprono list_members, messaggi e automation_runs. Le fonti
-    // della sync notturna (clienti/lead anonimizzati, newsletter cancellata)
-    // non hanno più l'email, quindi non viene reinserito.
+    // Audience marketing (iscritti alla newsletter compresi): senza questo
+    // l'interessato restava contatto e continuava a ricevere campagne. Anche i
+    // contatti della persona senza email (solo telefono). Le cascade coprono
+    // liste, messaggi, automazioni, brand kit e token della newsletter; le
+    // fonti della sync notturna (clienti e lead anonimizzati) non hanno più
+    // l'email, quindi non viene reinserito.
     const deletedMktContacts = await tx`
       DELETE FROM mkt_contacts
-      WHERE email_norm = ${email}
-         OR customer_id = ANY(${customerIds as any})
-         OR lead_id = ANY(${leadIds as any}) RETURNING id`;
+      WHERE ${mktContactsOf(tx, email, customerIds, leadIds, personIds)} RETURNING id`;
+    const deletedConsentReport = await tx`
+      DELETE FROM mkt_consent_migration_report WHERE lower(email) = ${email} RETURNING id`;
     const anonGeoAudits = await tx`
       UPDATE geo_audits SET email = NULL, ip = NULL
       WHERE LOWER(email) = ${email} OR lead_id = ANY(${leadIds as any}) RETURNING id`;
@@ -405,7 +469,7 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
       anonPeople: anonPeople.length,
       deletedNotes: deletedNotes.length,
       deletedContacts: deletedContacts.length,
-      deletedNewsletter: deletedNewsletter.length,
+      deletedConsentReport: deletedConsentReport.length,
       deletedPrefs: deletedPrefs.length,
       deletedWaConvs: deletedWaConvs.length,
       deletedLoginEvents: deletedLoginEvents.length,
@@ -419,11 +483,11 @@ gdprRequests.delete('/erase/:email', authMiddleware, async (c) => {
 
   const deleted = {
     contacts: result.deletedContacts,
-    newsletter: result.deletedNewsletter,
     communication_preferences: result.deletedPrefs,
     whatsapp_conversations: result.deletedWaConvs,
     portal_login_events: result.deletedLoginEvents,
     marketing_contacts: result.deletedMktContacts,
+    marketing_consent_report: result.deletedConsentReport,
   };
   const anonymized = {
     geo_audits: result.anonGeoAudits,

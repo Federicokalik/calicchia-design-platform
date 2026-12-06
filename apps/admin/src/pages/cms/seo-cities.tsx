@@ -64,8 +64,8 @@ function slugify(input: string): string {
 
 export default function SeoCitiesCmsPage() {
   useTopbar({
-    title: 'CMS — SEO Cities',
-    subtitle: 'Comuni serviti — usati per /zone, sitemap, matrix SEO.',
+    title: 'CMS — Comuni serviti',
+    subtitle: 'I comuni in cui lavori: alimentano le pagine delle zone del sito e la mappa per i motori di ricerca.',
   });
 
   const queryClient = useQueryClient();
@@ -255,7 +255,7 @@ export default function SeoCitiesCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessun comune"
-          description="Aggiungi il primo comune. Finché la tabella è vuota, il sito usa la lista hardcoded di apps/sito-v3/src/data/seo-cities.ts (199 comuni)."
+          description="Aggiungi il primo comune. Finché è vuota, il sito usa l'elenco predefinito di 199 comuni."
         />
       ) : (
         <div className="space-y-6">

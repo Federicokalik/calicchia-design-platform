@@ -22,7 +22,6 @@ import { ConflictDialog } from '@/components/calendar/conflict-dialog';
 import { HistoryDrawer } from '@/components/calendar/history-drawer';
 import { ScopeDialog } from '@/components/calendar/scope-dialog';
 import { useConfirm } from '@/hooks/use-confirm';
-import { apiFetch } from '@/lib/api';
 import {
   CalV2ApiError,
   CalV2ConflictError,
@@ -31,6 +30,7 @@ import {
   createObjectV2,
   deleteObjectV2,
   getObjectV2,
+  listCalendarsV2,
   patchObjectV2,
   useCalendarV2Capabilities,
 } from '@/lib/calendar-v2-api';
@@ -63,7 +63,7 @@ import { TabTempo } from './tab-tempo';
 
 // ─── Props ───────────────────────────────
 
-/** Occorrenza (o evento) della lista v1 `/events`, come la passa la pagina del calendario. */
+/** Occorrenza (o evento) della vista del calendario, come la passa la pagina del calendario. */
 export interface EditorOccurrence {
   id?: string;
   uid?: string;
@@ -203,18 +203,23 @@ export default function EventoEditor(props: EventoEditorProps) {
     refetchOnWindowFocus: false,
     refetchOnReconnect: false,
   });
+  // Calendari v2 (stessa chiave della vista e della pagina Calendari): quelli in sola lettura
+  // (iscrizioni, archivio) e quelli che non accettano eventi non sono destinazioni possibili.
   const calendarsQuery = useQuery({
-    queryKey: ['admin-calendars'],
-    queryFn: () => apiFetch('/api/admin/calendar/calendars'),
+    queryKey: calV2Keys.calendars,
+    queryFn: listCalendarsV2,
+    staleTime: 30_000,
   });
   const calendars: CalendarRow[] = useMemo(
-    () => ((calendarsQuery.data?.calendars ?? []) as Array<Partial<CalendarRow> & { id: string }>).map((c) => ({
-      id: c.id,
-      name: c.name ?? c.id,
-      color: c.color ?? '#7c3aed',
-      timezone: c.timezone || CALENDAR_TZ,
-      is_default: !!c.is_default,
-    })),
+    () => (calendarsQuery.data?.calendars ?? [])
+      .filter((c) => c.lifecycle === 'active' && c.readonly_reason === null && c.components.includes('VEVENT'))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        color: c.color,
+        timezone: c.timezone || CALENDAR_TZ,
+        is_default: c.is_default,
+      })),
     [calendarsQuery.data],
   );
 

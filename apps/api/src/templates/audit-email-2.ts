@@ -1,7 +1,11 @@
+import { unsubscribeFooter } from './_audit';
+
 export interface AuditEmail2Data {
   name: string;
   siteUrl: string;
   bookingUrl: string;
+  /** Link di disiscrizione unico delle sequenze (lib/marketing/consent.ts). */
+  unsubscribeUrl: string;
   finding?: string | null;
 }
 
@@ -30,6 +34,7 @@ export function renderAuditEmail2(data: AuditEmail2Data): { subject: string; htm
     <p>${esc(finding)}</p>
     <p>Vediamo se vale 15 minuti per parlarne? Slot disponibili qui: <a href="${esc(data.bookingUrl)}">${esc(data.bookingUrl)}</a>.</p>
     <p>Federico</p>
+    ${unsubscribeFooter(data.unsubscribeUrl)}
   </div>
 </body>
 </html>`;

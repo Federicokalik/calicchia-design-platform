@@ -67,10 +67,13 @@ const qualified = (key: string): string => {
 export type BackupGroup = 'state' | 'calendar' | 'business';
 
 /**
- * Gruppo S con nomi espliciti: cal_bookings, cal_sync_log e cal_webhook_logs
- * (integrazione Cal.com, migrazione 023) sono dati di business nonostante il
- * prefisso, quindi niente regola su "cal_*". Le tabelle dell'indice e dei job
- * (163-164) e lo stato (162/165) vanno elencate qui quando nascono.
+ * Gruppo S con nomi espliciti, mai una regola su "cal_*": il prefisso da solo
+ * non dice che una tabella è stato del calendario (lo avevano anche le tabelle
+ * dell'integrazione Cal.com, dati di business eliminati con la migrazione 185).
+ * Le tabelle dell'indice e dei job (163-164) e lo stato (162/165) vanno
+ * elencate qui quando nascono. Le tabelle di un backup che non esistono più
+ * nel database (per esempio quelle di Cal.com in un backup precedente alla
+ * 185) finiscono in `unknown` e non si ripristinano.
  *
  * schema_migrations è stato dello schema, non un dato: il ripristino non cambia
  * lo schema (le tabelle del backup devono già esistere), quindi il ledger deve

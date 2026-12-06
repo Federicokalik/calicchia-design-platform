@@ -50,7 +50,7 @@ const EMPTY_DRAFT: DraftRow = {
 };
 
 export default function ApproachCmsPage() {
-  useTopbar({ title: 'CMS — Approach', subtitle: 'Pilastri metodologici mostrati in /perche-scegliere-me.' });
+  useTopbar({ title: 'CMS — Metodo', subtitle: 'I pilastri del metodo mostrati nella pagina «Perché scegliere me».' });
 
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -138,14 +138,14 @@ export default function ApproachCmsPage() {
           </SelectContent>
         </Select>
         <Button onClick={() => setDraft({ ...EMPTY_DRAFT, locale: localeFilter === 'en' ? 'en' : 'it' })}>
-          <Plus className="h-4 w-4 mr-2" /> Nuovo pillar
+          <Plus className="h-4 w-4 mr-2" /> Nuovo pilastro
         </Button>
       </div>
 
       {draft && (
         <div className="rounded-xl border bg-card p-6 space-y-4">
           <div className="flex items-center justify-between">
-            <h3 className="text-sm font-semibold">{draft.id ? 'Modifica pillar' : 'Nuovo pillar'}</h3>
+            <h3 className="text-sm font-semibold">{draft.id ? 'Modifica pilastro' : 'Nuovo pilastro'}</h3>
             <Button variant="ghost" size="sm" onClick={() => setDraft(null)}><X className="h-4 w-4" /></Button>
           </div>
           <div className="grid grid-cols-3 gap-4">
@@ -206,8 +206,8 @@ export default function ApproachCmsPage() {
 
       {rows.length === 0 ? (
         <EmptyState
-          title="Nessun pillar"
-          description="Aggiungi il primo pillar metodologico. Finché la tabella è vuota, il sito usa quelli hardcoded di apps/sito-v3/src/data/approach.ts."
+          title="Nessun pilastro"
+          description="Aggiungi il primo pilastro del metodo. Finché è vuota, il sito mostra i contenuti predefiniti."
         />
       ) : (
         <div className="space-y-6">

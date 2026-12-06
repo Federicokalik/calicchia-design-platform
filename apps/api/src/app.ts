@@ -35,7 +35,7 @@ import { proformas } from './routes/proformas';
 import { media } from './routes/media';
 import { newsletter } from './routes/newsletter';
 import { blog } from './routes/blog';
-import { projects } from './routes/projects';
+import { caseStudies } from './routes/case-studies';
 import { contacts } from './routes/contacts';
 import { geoAudit } from './routes/geo-audit';
 import { palette, paletteAdmin } from './routes/palette';
@@ -59,7 +59,6 @@ import { projectTasks } from './routes/project-tasks';
 import { milestones } from './routes/milestones';
 import { timeEntries } from './routes/time-entries';
 import { projectComments } from './routes/project-comments';
-import { calcom } from './routes/calcom';
 import { calendarPublic } from './routes/calendar/public';
 import { calendarAdmin } from './routes/calendar/admin';
 import { calendarFeed } from './routes/calendar/feed';
@@ -107,8 +106,7 @@ import { portal } from './routes/portal/index';
 import { cookieConsent } from './routes/cookie-consent';
 import { gdprRequests } from './routes/gdpr-requests';
 import { portalAdmin } from './routes/portal-admin';
-import { inbox } from './routes/inbox';
-import { myWork } from './routes/my-work';
+import { home } from './routes/home';
 import { mail } from './routes/mail';
 import { mcp } from './routes/mcp';
 import { mcpTokens } from './routes/mcp-tokens';
@@ -219,7 +217,7 @@ app.use('*', async (c, next) => {
     origin: (process.env.CORS_ORIGINS || 'http://localhost:5173,http://localhost:3000').split(',').map((s) => s.trim()).filter(Boolean),
     credentials: true,
     allowMethods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
-    allowHeaders: ['Content-Type', 'Authorization', 'Accept-Language', 'X-Admin-Locale'],
+    allowHeaders: ['Content-Type', 'Authorization', 'Accept-Language'],
   })(c, next);
 });
 
@@ -497,6 +495,8 @@ const protectedPaths = [
   '/api/proformas',
   '/api/media',
   '/api/blog',
+  // Case study del portfolio (188); /api/projects resta come alias.
+  '/api/case-studies',
   '/api/projects',
   '/api/analytics',
   '/api/keys',
@@ -507,7 +507,6 @@ const protectedPaths = [
   '/api/milestones',
   '/api/time-entries',
   '/api/project-comments',
-  '/api/calcom',
   '/api/admin/calendar',
   '/api/notifications',
   '/api/dashboard',
@@ -542,8 +541,7 @@ const protectedPaths = [
   '/api/knowledge',
   '/api/brain',
   '/api/portal-admin',
-  '/api/inbox',
-  '/api/my-work',
+  '/api/home',
   '/api/mail',
   '/api/mcp-tokens',
   '/api/caldav-tokens',
@@ -577,7 +575,8 @@ app.route('/api/domains', domains);
 app.route('/api/proformas', proformas);
 app.route('/api/media', media);
 app.route('/api/blog', blog);
-app.route('/api/projects', projects);
+app.route('/api/case-studies', caseStudies);
+app.route('/api/projects', caseStudies);
 app.route('/api/analytics', analytics);
 app.route('/api/keys', keys);
 app.route('/api/export', exportRoutes);
@@ -587,7 +586,6 @@ app.route('/api/project-tasks', projectTasks);
 app.route('/api/milestones', milestones);
 app.route('/api/time-entries', timeEntries);
 app.route('/api/project-comments', projectComments);
-app.route('/api/calcom', calcom);
 // Strumento di migrazione del calendario a Radicale (F3, contratto f3-modules
 // §10): montato PRIMA di /api/admin/calendar, stesso JWT admin (protectedPaths).
 app.route('/api/admin/calendar/migration', calendarMigration);
@@ -627,8 +625,7 @@ app.route('/api/ai/knowledge', aiKnowledge);
 app.route('/api/knowledge', knowledge);
 app.route('/api/brain', brain);
 app.route('/api/portal-admin', portalAdmin);
-app.route('/api/inbox', inbox);
-app.route('/api/my-work', myWork);
+app.route('/api/home', home);
 app.route('/api/mail', mail);
 app.route('/api/mcp-tokens', mcpTokens);
 app.route('/api/device', device);  // auth device propria (Bearer dvt_*), NON in protectedPaths

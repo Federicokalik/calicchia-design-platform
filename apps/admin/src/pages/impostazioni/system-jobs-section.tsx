@@ -1,12 +1,14 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AlertTriangle, ChevronDown, ChevronRight, History, RefreshCw, Timer } from 'lucide-react';
-import { Badge, type BadgeProps } from '@/components/ui/badge';
+import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/lib/format';
+import { STATUS as STATUS_MAP, type StatusMeta } from '@/lib/status';
 
 /**
  * Sistema → Job in background: le attività automatiche dell'API (cron interno
@@ -59,13 +61,11 @@ interface JobsOverview {
   jobs: JobOverview[];
 }
 
-const STATUS: Record<JobStatus, { label: string; variant: NonNullable<BadgeProps['variant']>; order: number }> = {
-  error: { label: 'Errore', variant: 'danger', order: 0 },
-  late: { label: 'In ritardo', variant: 'warning', order: 1 },
-  running: { label: 'In corso', variant: 'info', order: 2 },
-  never: { label: 'Mai eseguito', variant: 'neutral', order: 3 },
-  ok: { label: 'OK', variant: 'success', order: 4 },
-};
+/** Etichetta e variante dalla mappa unica (lib/status.ts); `order`: i problemi in cima. */
+const STATUS_ORDER: Record<JobStatus, number> = { error: 0, late: 1, running: 2, never: 3, ok: 4 };
+const STATUS = Object.fromEntries(
+  (Object.keys(STATUS_ORDER) as JobStatus[]).map((s) => [s, { ...STATUS_MAP.systemJob[s], order: STATUS_ORDER[s] }]),
+) as Record<JobStatus, StatusMeta & { order: number }>;
 
 /** Etichette del riepilogo in testa ("2 in errore", "13 ok"). */
 const SUMMARY_LABELS: Record<JobStatus, string> = {
@@ -73,7 +73,7 @@ const SUMMARY_LABELS: Record<JobStatus, string> = {
   late: 'in ritardo',
   running: 'in corso',
   never: 'mai eseguiti',
-  ok: 'ok',
+  ok: 'regolari',
 };
 
 /** Prossimo avvio: una stima già passata (job in attesa del suo giro) si legge "a breve". */
@@ -95,11 +95,6 @@ const CATCH_UP_LABELS: Record<NonNullable<JobOverview['catch_up']>['mode'], stri
   'if-not-run': 'rifatto all\'avvio solo se oggi non è partito',
   never: 'mai recuperato all\'avvio',
 };
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
-}
 
 function relative(iso: string | null): string {
   if (!iso) return '—';

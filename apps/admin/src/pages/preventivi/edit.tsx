@@ -34,6 +34,7 @@ import { formatCents } from '@/lib/money';
 import {
   optionProblems, stampCents, stampFromSettings, type TemplateModalita,
 } from '@/lib/payment-plan';
+import { formatEuro } from '@/lib/format';
 
 // === Types ===
 interface Statistica { valore: string; label: string; }
@@ -188,7 +189,8 @@ export default function PreventivoEditorPage() {
   });
 
   // quote.settings drives the default materials list and the global contract
-  // articles the per-quote override editor falls back to.
+  // articles the per-quote override editor falls back to (the supplier comes
+  // from the company profile, see PdfPreview).
   const { data: settingsData } = useQuery({
     queryKey: ['settings'],
     queryFn: () => apiFetch('/api/settings'),
@@ -803,7 +805,7 @@ export default function PreventivoEditorPage() {
                 value={amountSummary}
                 onChange={(e) => setAmountSummary(e.target.value)}
                 maxLength={120}
-                placeholder={`Vuoto = totale (€${planTotal.toLocaleString('it-IT')}). Es. €540 al mese per 12 mesi`}
+                placeholder={`Vuoto = totale (${formatEuro(planTotal)}). Es. 540 € al mese per 12 mesi`}
               />
               <p className="text-[11px] text-muted-foreground">Usato nel messaggio di invio (email e WhatsApp) e nella pagina di firma, al posto del totale. Utile per canoni mensili o quote fatturate da un partner.</p>
             </div>
@@ -988,7 +990,7 @@ export default function PreventivoEditorPage() {
               <Separator />
               <div className="flex justify-between font-semibold text-base">
                 <span>Totale</span>
-                <span>€{planTotal.toLocaleString('it-IT', { minimumFractionDigits: 2 })}</span>
+                <span>{formatEuro(planTotal)}</span>
               </div>
               {bolloCents > 0 && (
                 <div className="flex justify-between text-xs text-muted-foreground">
@@ -1003,6 +1005,7 @@ export default function PreventivoEditorPage() {
             <div className="space-y-2">
               <h4 className="text-xs font-medium text-muted-foreground">Preview PDF (live)</h4>
               <PdfPreview
+                supplierSnapshot={data?.quote?.status === 'signed' ? data.quote.supplier_snapshot : null}
                 data={{
                   title,
                   subtitle,

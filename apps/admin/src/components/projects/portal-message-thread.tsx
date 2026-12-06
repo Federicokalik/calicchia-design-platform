@@ -11,6 +11,7 @@ import { apiFetch } from '@/lib/api';
 import { projectKeys } from '@/lib/projects';
 import { cn } from '@/lib/utils';
 import { MessageText } from '@/components/shared/message-text';
+import { formatDateTime } from '@/lib/format';
 
 interface PortalMessage {
   id: string;
@@ -139,7 +140,7 @@ export function PortalMessageThread({ projectId }: PortalMessageThreadProps) {
                     {badgeLabel}
                   </Badge>
                   <span className="text-[10px] text-muted-foreground ml-auto">
-                    {new Date(m.created_at).toLocaleString('it-IT', {
+                    {formatDateTime(m.created_at, {
                       day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
                     })}
                   </span>

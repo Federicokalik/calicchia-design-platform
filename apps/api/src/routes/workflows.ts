@@ -3,7 +3,6 @@ import { randomBytes, randomUUID } from 'crypto';
 import { sql } from '../db';
 import { executeWorkflow } from '../lib/workflow/engine';
 import { getNodeTypes } from '../lib/workflow/nodes';
-import { getAdminLocale } from '../lib/admin-locale';
 import { decryptSecret, encryptSecret, isEncryptedSecret } from '../lib/crypto';
 
 export const workflows = new Hono();
@@ -82,7 +81,7 @@ workflows.get('/', async (c) => {
 
 // GET /api/workflows/node-types — available node types for the editor
 workflows.get('/node-types', async (c) => {
-  return c.json({ nodeTypes: getNodeTypes(getAdminLocale(c)) });
+  return c.json({ nodeTypes: getNodeTypes() });
 });
 
 // GET /api/workflows/:id — detail

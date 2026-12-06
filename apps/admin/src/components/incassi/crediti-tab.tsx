@@ -11,6 +11,7 @@ import { LoadingState } from '@/components/shared/loading-state';
 import { ReceivablesTable } from '@/components/money/money-tables';
 import { ReceivableDialogs, type ReceivableDialogState } from '@/components/money/receivable-dialogs';
 import { fetchReceivables, formatCents, type ReceivablesQuery } from '@/lib/money';
+import { plural } from '@/lib/format';
 
 type StatusFilter = NonNullable<ReceivablesQuery['status']>;
 
@@ -79,7 +80,7 @@ export function CreditiTab() {
 
       {rows.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {rows.length === 1 ? '1 credito' : `${rows.length} crediti`}
+          {plural(rows.length, 'credito', 'crediti')}
           {status !== 'paid' && status !== 'cancelled' && ` · residuo ${formatCents(outstanding)}`}
         </p>
       )}

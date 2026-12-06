@@ -57,6 +57,7 @@ import {
 import { closeActiveRuns, persistedRun, runToEnd } from '../calendar/_migration-apply-shared';
 import { buildProductionShape, type ProductionShape } from '../calendar/_migration-init-shared';
 import { executeTool } from '../../src/lib/agent/tools';
+import { v2CreateEvent, v2PatchEvent } from '../helpers/admin-v2';
 import { invalidateBackendModeCache } from '../../src/lib/calendar/backend-mode';
 import { indexBusyRanges } from '../../src/lib/calendar/busy';
 import { getBusyRanges as legacyBusyRanges } from '../../src/lib/calendar/legacy/events-pg';
@@ -410,16 +411,15 @@ describe('rollback F4 con Radicale reale: anteprima, annullamento, kill a ogni p
     window.rdateHref = `${randomUUID().toUpperCase()}.ics`;
     assert.equal(await devicePutIcs('c', window.rdateHref, eventIcs(`${randomUUID()}@iphone.test`, 'Corso con date sparse', { date: '20270305', extra: ['RDATE:20270312T090000Z,20270319T090000Z'] })), 201);
 
-    // Admin v1 (store Radicale): creazione e modifica di un evento migrato.
-    const created = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: { calendar_id: shape.c.id, summary: fx.name('Admin nella finestra'), start_time: '2027-03-08T08:00:00Z', end_time: '2027-03-08T09:00:00Z' },
+    // Admin (API v2, store Radicale): creazione e modifica di un evento migrato.
+    const created = await v2CreateEvent({
+      calendarId: shape.c.id, summary: fx.name('Admin nella finestra'), start: '2027-03-08T08:00:00Z', end: '2027-03-08T09:00:00Z',
     });
-    assert.equal(created.status, 200, created.text);
-    window.adminEventId = (created.json as { event: { id: string } }).event.id;
+    assert.equal(created.status, 201, created.text);
+    window.adminEventId = (created.json as { object: { id: string } }).object.id;
     const single = shape.singles[0];
     assert.ok(single, 'evento singolo migrato');
-    const edited = await api.put(`/api/admin/calendar/events/${single.id}`, { auth: 'admin', body: { summary: fx.name('Modificato dall\'admin nella finestra') } });
+    const edited = await v2PatchEvent(single.id, { summary: fx.name('Modificato dall\'admin nella finestra') });
     assert.equal(edited.status, 200, edited.text);
 
     // MCP: creazione e modifica.
@@ -607,13 +607,14 @@ describe('rollback F4 con Radicale reale: anteprima, annullamento, kill a ogni p
     }
     const [{ jobs }] = await sql`SELECT count(*)::int AS jobs FROM cal_jobs WHERE kind = 'reverse_projection' AND status = 'pending'`;
     assert.equal(jobs, 0, 'proiezione inversa ferma');
-    const written = await api.post('/api/admin/calendar/events', {
-      auth: 'admin',
-      body: { calendar_id: shape!.c.id, summary: fx.name('Admin dopo il rollback'), start_time: '2027-05-04T08:00:00Z', end_time: '2027-05-04T09:00:00Z' },
-    });
-    assert.equal(written.status, 200, written.text);
+    // In mode postgres l'editor dell'admin (v2) non scrive: la scrittura legacy arriva dall'MCP.
+    const written = JSON.parse(await executeTool('create_event', { calendar: 'c', summary: fx.name('MCP dopo il rollback'), start: '2027-05-04T08:00:00Z', end: '2027-05-04T09:00:00Z' }));
+    assert.equal(written.error, undefined, JSON.stringify(written));
+    const writtenId = String(written.event?.id ?? '');
+    const [writtenRow] = await sql`SELECT id FROM calendar_events WHERE id = ${writtenId}::uuid`;
+    assert.ok(writtenRow, 'scrittura legacy in PG');
     // L'evento dopo il rollback si toglie subito: il piano del passo 5 riguarda gli oggetti non toccati.
-    await sql`DELETE FROM calendar_events WHERE id = ${(written.json as { event: { id: string } }).event.id}::uuid`;
+    await sql`DELETE FROM calendar_events WHERE id = ${writtenId}::uuid`;
   });
 
   test('5. nuovo cutover dopo il rollback: piano a zero scritture; export v2 rifiutato in mode postgres', async () => {

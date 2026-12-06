@@ -73,7 +73,7 @@ function slugify(input: string): string {
 export default function ServicesCmsPage() {
   useTopbar({
     title: 'CMS — Servizi',
-    subtitle: 'Catalogo servizi (matrix + standalone). NB: il dettaglio long-form di /servizi/[slug] resta in apps/sito-v3/src/data/services-content/*.',
+    subtitle: 'Il catalogo dei servizi del sito: principali e singoli. Il testo lungo della pagina di ogni servizio si modifica nel codice del sito.',
   });
 
   const queryClient = useQueryClient();
@@ -188,8 +188,8 @@ export default function ServicesCmsPage() {
             <SelectTrigger className="w-40"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Tutte le categorie</SelectItem>
-              <SelectItem value="matrix">Matrix</SelectItem>
-              <SelectItem value="standalone">Standalone</SelectItem>
+              <SelectItem value="matrix">Principali</SelectItem>
+              <SelectItem value="standalone">Singoli</SelectItem>
             </SelectContent>
           </Select>
         </div>
@@ -220,8 +220,8 @@ export default function ServicesCmsPage() {
               <Select value={draft.category} onValueChange={(v) => setDraft({ ...draft, category: v as DraftRow['category'] })}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="matrix">Matrix (web-design, e-commerce, sviluppo, seo)</SelectItem>
-                  <SelectItem value="standalone">Standalone (manutenzione, wp, perf...)</SelectItem>
+                  <SelectItem value="matrix">Principale (web design, e-commerce, sviluppo, SEO)</SelectItem>
+                  <SelectItem value="standalone">Singolo (manutenzione, WordPress, prestazioni…)</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -283,7 +283,7 @@ export default function ServicesCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessun servizio"
-          description="Aggiungi il primo servizio. Finché la tabella è vuota, il sito usa il catalogo hardcoded di apps/sito-v3/src/data/services.ts. Il dettaglio long-form (awareness/process/faq/features) resta SEMPRE in services-content/*.ts."
+          description="Aggiungi il primo servizio. Finché è vuota, il sito mostra il catalogo predefinito. Il testo lungo della pagina di ogni servizio resta comunque nel codice del sito."
         />
       ) : (
         <div className="space-y-6">
@@ -293,7 +293,7 @@ export default function ServicesCmsPage() {
               <div key={key} className="space-y-2">
                 <div className="flex items-center gap-2">
                   <h2 className="text-sm font-semibold uppercase tracking-wide">{locale === 'it' ? 'Italiano' : 'English'}</h2>
-                  <Badge variant="outline">{category}</Badge>
+                  <Badge variant="outline">{category === 'matrix' ? 'Principali' : 'Singoli'}</Badge>
                   <Badge variant="outline">{list.length}</Badge>
                 </div>
                 <div className="space-y-2">

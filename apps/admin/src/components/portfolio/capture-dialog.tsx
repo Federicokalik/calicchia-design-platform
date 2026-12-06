@@ -34,7 +34,7 @@ interface CaptureResult {
 }
 
 interface CaptureDialogProps {
-  /** Project ID (DB). Required to call /api/projects/:id/capture. */
+  /** Project ID (DB). Required to call /api/case-studies/:id/capture. */
   projectId: string;
   /** Pre-filled URL (typically the project live_url). Editable in the dialog. */
   defaultUrl: string;
@@ -110,7 +110,7 @@ export function CaptureDialog({
     setError(null);
     setResults(null);
     try {
-      const data = await apiFetch(`/api/projects/${projectId}/capture`, {
+      const data = await apiFetch(`/api/case-studies/${projectId}/capture`, {
         method: 'POST',
         body: JSON.stringify({
           url: url.trim(),

@@ -33,6 +33,7 @@ import {
   QUOTE_STATUSES, QUOTE_STATUS_META, canCancelQuote, canSendQuote, effectiveQuoteStatus,
   todayRome, validUntilDate, type QuoteStatus,
 } from '@/lib/quote-status';
+import { formatDate, formatEuro, formatTime, plural } from '@/lib/format';
 
 const STATUS_ICONS: Record<QuoteStatus, typeof Clock> = {
   draft: Clock,
@@ -339,7 +340,7 @@ export default function PreventiviPage() {
 
   useTopbar({
     title: 'Preventivi',
-    subtitle: `${stats.total} preventivi · ${stats.signed} firmati · €${stats.totalValue.toLocaleString('it-IT')} valore totale`,
+    subtitle: `${plural(stats.total, 'preventivo', 'preventivi')} · ${plural(stats.signed, 'firmato', 'firmati')} · ${formatEuro(stats.totalValue)} valore totale`,
     actions: topbarActions,
   });
 
@@ -402,16 +403,16 @@ export default function PreventiviPage() {
                       {q.customer_name || 'Nessun cliente'}
                       {q.company_name ? ` · ${q.company_name}` : ''}
                       {' · '}
-                      {new Date(q.created_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}
+                      {formatDate(q.created_at, 'dayMonth')}
                     </p>
                   </div>
 
                   {/* Amount */}
                   <div className="text-right shrink-0">
-                    <p className="text-sm font-semibold">€{parseFloat(q.total || '0').toLocaleString('it-IT')}</p>
+                    <p className="text-sm font-semibold">{formatEuro(q.total || 0)}</p>
                     {validUntil && !['signed', 'cancelled'].includes(q.status) && (
                       <p className={cn('text-[10px]', status === 'expired' ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground')}>
-                        {status === 'expired' ? 'Scaduto il' : 'Valido fino al'} {new Date(`${validUntil}T12:00:00`).toLocaleDateString('it-IT')}
+                        {status === 'expired' ? 'Scaduto il' : 'Valido fino al'} {formatDate(validUntil)}
                       </p>
                     )}
                   </div>
@@ -420,7 +421,7 @@ export default function PreventiviPage() {
                   {q.scheduled_send_at && !['signed', 'cancelled'].includes(q.status) && (
                     <Badge variant="outline" className="shrink-0 text-[10px] px-1.5 border-amber-400/50 text-amber-600 dark:text-amber-400">
                       <Clock className="h-2.5 w-2.5 mr-1" />
-                      Invio {new Date(q.scheduled_send_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })} {new Date(q.scheduled_send_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+                      Invio {formatDate(q.scheduled_send_at, 'dayMonth')} {formatTime(q.scheduled_send_at)}
                     </Badge>
                   )}
 

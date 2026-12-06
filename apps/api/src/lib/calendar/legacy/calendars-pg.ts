@@ -224,7 +224,7 @@ export async function rotateFeedToken(id: string): Promise<Calendar | null> {
 
 /**
  * Conteggio degli eventi non cancellati per calendario (override compresi):
- * la query di GET /api/admin/calendar/calendars e del tool MCP list_calendars.
+ * la query del tool MCP list_calendars.
  */
 export async function countEventsByCalendar(): Promise<Map<string, number>> {
   const counts = await sql<{ calendar_id: string; n: number }[]>`

@@ -17,8 +17,8 @@ interface BoardListProps {
 }
 
 const TYPE_CONFIG = {
-  sketch: { label: 'Sketch', icon: PenTool, path: '/boards/sketch', description: 'Disegni e wireframe a mano libera' },
-  mindmap: { label: 'Mappe', icon: GitBranch, path: '/boards/mindmap', description: 'Mappe concettuali e brainstorming' },
+  sketch: { label: 'Sketch', empty: 'Nessuno sketch', icon: PenTool, path: '/boards/sketch', description: 'Disegni e wireframe a mano libera' },
+  mindmap: { label: 'Mappe', empty: 'Nessuna mappa', icon: GitBranch, path: '/boards/mindmap', description: 'Mappe concettuali e brainstorming' },
 };
 
 export default function BoardListPage({ type }: BoardListProps) {
@@ -150,7 +150,7 @@ export default function BoardListPage({ type }: BoardListProps) {
 
   {boards.length === 0 ? (
       <EmptyState
-        title={`Nessun ${config.label.toLowerCase()}`}
+        title={config.empty}
         description={config.description}
         icon={config.icon}
       >

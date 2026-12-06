@@ -8,40 +8,64 @@ import { stripe, isStripeConfigured } from '../../lib/stripe';
 import { createPaypalOrder, isPaypalReady, capturePaypalOrder } from '../../lib/paypal';
 import { recordPaymentSuccess } from '../../lib/payment-events';
 import { logger } from '../../lib/logger';
+import { customerEInvoices, customerLegacyInvoices } from '../../lib/einvoice/portal';
 
 const log = logger.child({ scope: 'portal-invoices' });
 
 export const invoicesRoutes = new Hono<PortalEnv>();
 
-// ── List invoices for this customer ──────────────────────
+// ── Fatture del cliente ──────────────────────────────────
+// Fase 8: le fatture vere sono le elettroniche (e_invoices, fase 4) con il PDF
+// di cortesia; la vecchia tabella invoices resta come storico in sola lettura
+// (source = 'legacy'). Stessa forma di prima per il sito, più source,
+// document_type e pdf_url. Bozze, fatture scartate dallo SDI e cestinate no.
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 invoicesRoutes.get('/', portalClientAuth, async (c) => {
   const customerId = c.get('customer_id') as string;
+  const [einvoices, legacy] = await Promise.all([customerEInvoices(customerId), customerLegacyInvoices(customerId)]);
+  const invoices = [...einvoices, ...legacy].sort((a, b) => String(b.issue_date ?? '').localeCompare(String(a.issue_date ?? '')));
 
-  const invoices = await sql`
-    SELECT id, invoice_number, status, subtotal, tax_amount, total,
-           amount_paid, amount_due, currency,
-           issue_date, due_date, paid_at, payment_status, line_items, notes,
-           stripe_hosted_invoice_url, stripe_invoice_pdf
-    FROM invoices
-    -- Le bozze (anche quelle generate da una proforma) e le fatture eliminate
-    -- non sono documenti per il cliente: prima comparivano nel portale.
-    WHERE customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
-    ORDER BY issue_date DESC
-  ` as Array<Record<string, unknown>>;
-
-  const [totals] = await sql`
-    SELECT
-      COALESCE(SUM(CASE WHEN status = 'paid' THEN total ELSE 0 END), 0) AS total_paid,
-      COALESCE(SUM(CASE WHEN status = 'open' THEN total ELSE 0 END), 0) AS total_pending
-    FROM invoices
-    WHERE customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
-  ` as Array<{ total_paid: string; total_pending: string }>;
+  // Pagato e da pagare: fatture (non note di credito). Per le elettroniche
+  // vale l'incassato abbinato; per le vecchie lo stato salvato.
+  let totalPaid = 0;
+  let totalPending = 0;
+  for (const inv of invoices) {
+    if (inv.document_type === 'TD04') continue;
+    if (inv.source === 'einvoice') {
+      totalPaid += Number(inv.amount_paid ?? 0);
+      totalPending += Number(inv.amount_due ?? 0);
+    } else if (inv.status === 'paid') {
+      totalPaid += Number(inv.total ?? 0);
+    } else if (inv.status === 'open') {
+      totalPending += Number(inv.total ?? 0);
+    }
+  }
 
   return c.json({
     invoices,
     totals: {
-      total_paid: Number(totals?.total_paid || 0),
-      total_pending: Number(totals?.total_pending || 0),
+      total_paid: Math.round(totalPaid * 100) / 100,
+      total_pending: Math.round(totalPending * 100) / 100,
+    },
+  });
+});
+
+// PDF di cortesia di una fattura elettronica del cliente.
+invoicesRoutes.get('/:id/pdf', portalClientAuth, async (c) => {
+  const customerId = c.get('customer_id') as string;
+  const id = c.req.param('id');
+  if (!UUID_RE.test(id)) throw new HTTPException(404, { message: 'Fattura non trovata' });
+  const [own] = await customerEInvoices(customerId, id);
+  if (!own) throw new HTTPException(404, { message: 'Fattura non trovata' });
+  const { invoiceFile } = await import('../../lib/einvoice/service');
+  const file = await invoiceFile(id, 'pdf');
+  return new Response(new Uint8Array(file.buffer), {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${file.filename}"`,
+      'Cache-Control': 'private, no-store',
     },
   });
 });
@@ -417,17 +441,10 @@ invoicesRoutes.get('/payment-links/:linkId/status', portalClientAuth, async (c) 
 invoicesRoutes.get('/:id', portalClientAuth, async (c) => {
   const customerId = c.get('customer_id') as string;
   const id = c.req.param('id');
+  if (!UUID_RE.test(id)) throw new HTTPException(404, { message: 'Fattura non trovata' });
 
-  const [invoice] = await sql`
-    SELECT id, customer_id, invoice_number, status, subtotal, tax_rate, tax_amount, total,
-           amount_paid, amount_due, currency, issue_date, due_date, paid_at,
-           payment_status, line_items, notes,
-           stripe_hosted_invoice_url, stripe_invoice_pdf
-    FROM invoices
-    WHERE id = ${id} AND customer_id = ${customerId} AND status <> 'draft' AND deleted_at IS NULL
-    LIMIT 1
-  ` as Array<Record<string, unknown>>;
-
+  const [einvoice] = await customerEInvoices(customerId, id);
+  const invoice = einvoice ?? (await customerLegacyInvoices(customerId, id))[0];
   if (!invoice) throw new HTTPException(404, { message: 'Fattura non trovata' });
 
   return c.json({ invoice });

@@ -1,7 +1,6 @@
 import { NavLink } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { useI18n } from '@/hooks/use-i18n';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import { useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
 
 /**
@@ -10,14 +9,16 @@ import { useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
  * granulari sono tab dentro la pagina, allineate al pattern Bierut/Pentagram di
  * minimal hairlines.
  */
-const TABS: Array<{ labelKey: string; path: string; end?: boolean; requires?: 'trash' | 'health_page' }> = [
+const TABS: Array<{ labelKey: string; path: string; end?: boolean; requires?: 'trash' | 'health_page'; untilFinalized?: boolean }> = [
   { labelKey: 'nav.calendar', path: '/calendario', end: true },
   { labelKey: 'nav.calendar.calendars', path: '/calendario/calendari' },
   { labelKey: 'nav.calendar.bookings', path: '/calendario/prenotazioni' },
   { labelKey: 'nav.calendar.availability', path: '/calendario/disponibilita' },
   { labelKey: 'nav.calendar.eventTypes', path: '/calendario/event-types' },
-  // Strumento di migrazione a Radicale (F3): wizard a 6 passi.
-  { labelKey: 'nav.calendar.migration', path: '/calendario/migrazione' },
+  // Strumento di migrazione a Radicale (F3): wizard a 6 passi. Sparisce quando
+  // la migrazione è chiusa (mode 'finalized' nelle capacità v2): la pagina resta
+  // raggiungibile dall'indirizzo per consultare lo storico.
+  { labelKey: 'nav.calendar.migration', path: '/calendario/migrazione', untilFinalized: true },
   // Cestino degli eventi eliminati (F6): solo se l'API v2 dichiara la capacità `trash`.
   { labelKey: 'nav.calendar.trash', path: '/calendario/cestino', requires: 'trash' },
   // Salute della sincronizzazione con Radicale (F6): solo con la capacità `health_page`.
@@ -26,9 +27,10 @@ const TABS: Array<{ labelKey: string; path: string; end?: boolean; requires?: 't
 
 export function CalendarTabs() {
   const { t } = useI18n();
-  const localizedPath = useLocalizedPath();
   const { caps } = useCalendarV2Capabilities();
-  const tabs = TABS.filter((tab) => !tab.requires || caps?.[tab.requires] === true);
+  const tabs = TABS.filter((tab) =>
+    (!tab.requires || caps?.[tab.requires] === true) && !(tab.untilFinalized && caps?.mode === 'finalized'),
+  );
 
   return (
     <div className="border-b -mx-1 mb-4">
@@ -36,7 +38,7 @@ export function CalendarTabs() {
         {tabs.map((tab) => (
           <NavLink
             key={tab.path}
-            to={localizedPath(tab.path)}
+            to={tab.path}
             end={tab.end}
             className={({ isActive }) =>
               cn(

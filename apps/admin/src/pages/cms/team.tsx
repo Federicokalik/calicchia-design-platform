@@ -61,7 +61,7 @@ const EMPTY_DRAFT: DraftRow = {
 };
 
 export default function TeamCmsPage() {
-  useTopbar({ title: 'CMS — Team', subtitle: 'Membri del team mostrati nelle pagine /perche-scegliere-me e simili.' });
+  useTopbar({ title: 'CMS — Team', subtitle: 'Le persone del team mostrate nella pagina «Perché scegliere me» e simili.' });
 
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -240,7 +240,7 @@ export default function TeamCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessun membro"
-          description="Aggiungi il primo membro. Finché la tabella è vuota, il sito usa il team hardcoded di apps/sito-v3/src/data/team.ts."
+          description="Aggiungi la prima persona. Finché è vuota, il sito mostra i contenuti predefiniti."
         />
       ) : (
         <div className="space-y-6">

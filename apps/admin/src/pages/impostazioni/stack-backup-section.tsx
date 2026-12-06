@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/lib/format';
 
 /**
  * Backup coordinato dello stack (database più volume di Radicale) eseguito dal
@@ -65,11 +66,6 @@ const STATUS_CLASSES: Record<RunStatus, string> = {
   failed: 'border-red-300 text-red-700 dark:border-red-700 dark:text-red-300',
   skipped: 'text-muted-foreground',
 };
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-}
 
 function relative(iso: string | null): string {
   if (!iso) return '—';

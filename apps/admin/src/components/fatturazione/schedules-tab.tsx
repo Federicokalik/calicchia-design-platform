@@ -7,7 +7,6 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -21,60 +20,19 @@ import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { CreateScheduleDialog } from './create-schedule-dialog';
 import CreateLinkDialog from './create-link-dialog';
+import { formatDate, formatEuro } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 /* ------------------------------------------------------------------ */
 /*  Helpers                                                            */
 /* ------------------------------------------------------------------ */
 
-const STATUS_MAP: Record<string, { label: string; className: string }> = {
-  pending: {
-    label: 'In attesa',
-    className: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  },
-  due: {
-    label: 'In scadenza',
-    className: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  },
-  paid: {
-    label: 'Pagato',
-    className: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  },
-  overdue: {
-    label: 'Scaduto',
-    className: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  },
-  partial: {
-    label: 'Parziale',
-    className: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  },
-  cancelled: {
-    label: 'Annullato',
-    className: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-  },
-};
-
 const TYPE_LABELS: Record<string, string> = {
   deposit: 'Acconto',
-  milestone: 'Milestone',
+  milestone: 'A una fase',
   balance: 'Saldo',
   installment: 'Rata',
 };
-
-function formatEUR(amount: number | string): string {
-  return new Intl.NumberFormat('it-IT', {
-    style: 'currency',
-    currency: 'EUR',
-  }).format(Number(amount) || 0);
-}
-
-function formatDate(dateStr: string): string {
-  if (!dateStr) return '-';
-  return new Intl.DateTimeFormat('it-IT', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  }).format(new Date(dateStr));
-}
 
 function isOverdue(dateStr: string, status: string): boolean {
   if (status === 'paid' || status === 'cancelled') return false;
@@ -167,13 +125,13 @@ export default function SchedulesTab() {
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <KpiCard
           label="Totale"
-          value={formatEUR(stats.total_amount)}
+          value={formatEuro(stats.total_amount)}
           icon={Euro}
           className="text-foreground"
         />
         <KpiCard
           label="Da incassare"
-          value={formatEUR(stats.pending_amount)}
+          value={formatEuro(stats.pending_amount)}
           icon={Clock}
           className="text-amber-600 dark:text-amber-400"
         />
@@ -238,7 +196,6 @@ export default function SchedulesTab() {
         <div className="rounded-lg border bg-card divide-y divide-border">
           {filtered.map((schedule) => {
             const overdue = isOverdue(schedule.due_date, schedule.status);
-            const statusInfo = STATUS_MAP[schedule.status] ?? STATUS_MAP.pending;
             const customerName =
               schedule.customer?.company_name ||
               schedule.customer?.contact_name ||
@@ -268,7 +225,7 @@ export default function SchedulesTab() {
 
                 {/* Amount */}
                 <div className="text-sm font-semibold tabular-nums whitespace-nowrap">
-                  {formatEUR(schedule.amount)}
+                  {formatEuro(schedule.amount)}
                 </div>
 
                 {/* Due date */}
@@ -276,7 +233,7 @@ export default function SchedulesTab() {
                   className={cn(
                     'text-xs whitespace-nowrap',
                     overdue
-                      ? 'text-red-600 dark:text-red-400 font-medium'
+                      ? 'text-status-danger-foreground font-medium'
                       : 'text-muted-foreground',
                   )}
                 >
@@ -284,12 +241,7 @@ export default function SchedulesTab() {
                 </div>
 
                 {/* Status badge */}
-                <Badge
-                  variant="secondary"
-                  className={cn('text-[11px] capitalize', statusInfo.className)}
-                >
-                  {statusInfo.label}
-                </Badge>
+                <StatusBadge domain="installment" status={schedule.status} className="text-[11px]" />
 
                 {/* Actions */}
                 <DropdownMenu>

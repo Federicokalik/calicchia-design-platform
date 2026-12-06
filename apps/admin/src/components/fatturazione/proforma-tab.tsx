@@ -8,7 +8,6 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Badge } from '@/components/ui/badge';
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
@@ -22,6 +21,9 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { useConfirm } from '@/hooks/use-confirm';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatCents, formatDate, formatNumber } from '@/lib/format';
+import { statusOptions } from '@/lib/status';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 type ProformaStatus = 'draft' | 'issued' | 'sent' | 'converted' | 'cancelled';
 
@@ -43,31 +45,6 @@ interface ProformaRow {
   /** Fase 4: bozza di fattura elettronica creata al pagamento. */
   converted_einvoice_id?: string | null;
   pdf_url: string | null;
-}
-
-const STATUS_LABEL: Record<ProformaStatus, string> = {
-  draft: 'Bozza',
-  issued: 'Emessa',
-  sent: 'Inviata',
-  converted: 'Pagata',
-  cancelled: 'Annullata',
-};
-
-const STATUS_COLOR: Record<ProformaStatus, string> = {
-  draft: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400',
-  issued: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  sent: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  converted: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  cancelled: 'bg-zinc-100 text-zinc-500 line-through',
-};
-
-function euro(cents: number): string {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(cents / 100);
-}
-
-function formatDate(value: string | null): string {
-  if (!value) return '—';
-  return new Date(`${value.slice(0, 10)}T00:00:00`).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
 function todayIso(): string {
@@ -190,13 +167,13 @@ export default function ProformaTab() {
             <SelectTrigger className="w-[180px] h-9"><SelectValue /></SelectTrigger>
             <SelectContent>
               <SelectItem value="all">Tutte</SelectItem>
-              {(Object.keys(STATUS_LABEL) as ProformaStatus[]).map((s) => (
-                <SelectItem key={s} value={s}>{STATUS_LABEL[s]}</SelectItem>
+              {statusOptions('proforma').map((s) => (
+                <SelectItem key={s.value} value={s.value}>{s.label}</SelectItem>
               ))}
             </SelectContent>
           </Select>
           <span className="text-xs text-muted-foreground">
-            {totals.count} proforma · da incassare {euro(totals.open)}
+            {formatNumber(totals.count)} proforma · da incassare {formatCents(totals.open)}
           </span>
         </div>
         <Button size="sm" onClick={() => setCreating(true)}>
@@ -234,8 +211,8 @@ export default function ProformaTab() {
                 {row.stamp_duty_cents > 0 && (
                   <span title="Include la rivalsa del bollo" className="text-muted-foreground"><Stamp className="h-3.5 w-3.5" /></span>
                 )}
-                <Badge variant="outline" className={cn('text-[10px] shrink-0', STATUS_COLOR[row.status])}>{STATUS_LABEL[row.status]}</Badge>
-                <span className="text-sm font-semibold tabular-nums shrink-0 min-w-[80px] text-right">{euro(row.total_cents)}</span>
+                <StatusBadge domain="proforma" status={row.status} className={cn('text-[10px]', row.status === 'cancelled' && 'line-through')} />
+                <span className="text-sm font-semibold tabular-nums shrink-0 min-w-[80px] text-right">{formatCents(row.total_cents)}</span>
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
                     <Button variant="ghost" size="icon" className="h-7 w-7" aria-label={`Azioni per ${row.number ?? 'bozza'}`}>
@@ -401,8 +378,8 @@ export default function ProformaTab() {
               </Button>
             </div>
             <p className="text-sm text-right">
-              Imponibile <strong>{euro(newTotalCents)}</strong>
-              {newTotalCents > 7747 ? <span className="text-muted-foreground"> + bollo 2,00 € = {euro(newTotalCents + 200)}</span> : null}
+              Imponibile <strong>{formatCents(newTotalCents)}</strong>
+              {newTotalCents > 7747 ? <span className="text-muted-foreground"> + bollo 2,00 € = {formatCents(newTotalCents + 200)}</span> : null}
             </p>
           </div>
           <DialogFooter>

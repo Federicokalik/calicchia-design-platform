@@ -5,9 +5,30 @@ import { renderAuditEmail2 } from '../templates/audit-email-2';
 import { renderAuditEmail3 } from '../templates/audit-email-3';
 import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
+import { leadSequenceConsent, leadSequenceUnsubscribeUrl } from '../lib/marketing/consent';
+
+/**
+ * Sequenza "audit-onboarding" per chi chiede un audit dal sito (lead_source
+ * 'audit-<servizio>'): 3 email, la 2 dopo 48 h, la 3 dopo altre 72 h; stop se
+ * il lead prenota o risponde.
+ *
+ * Consenso (regola stretta, migrazione 186). L'audit è un servizio chiesto
+ * dal lead: lo step 1 (conferma della richiesta e domande per prepararlo) e
+ * lo step 2 (quello che è emerso guardando il sito) consegnano il servizio e
+ * non richiedono il consenso al marketing; lo step 2 però non parte se nel
+ * frattempo il lead si è disiscritto o opposto. Lo step 3 ("caso veloce",
+ * prima di lasciar perdere) è promozionale: parte solo con una base valida
+ * (double opt-in con prova o cliente che ha comprato). Senza, la sequenza si
+ * chiude; nessuna richiesta di conferma parte in automatico. Ogni email porta
+ * il link di disiscrizione unico (/api/mkt-track/sequenza) e gli header
+ * List-Unsubscribe.
+ */
 
 const log = logger.child({ scope: 'lead-audit-sequence' });
 const JOB = 'lead-audit-sequence';
+
+/** Step che consegnano il servizio chiesto (niente consenso al marketing, ma rispettano l'opposizione dopo il primo). */
+const SERVICE_STEPS = new Set([1, 2]);
 
 const SEQUENCE_TYPE = 'audit-onboarding';
 const DEFAULT_EVENT_TYPE_SLUG = process.env.CONTACT_FORM_EVENT_TYPE || 'consulenza-gratuita-30min';
@@ -39,6 +60,7 @@ interface AuditSequenceRow {
   lead_source: string | null;
   cal_booking_uid: string | null;
   contact_created_at: string;
+  lead_id: string | null;
 }
 
 export function isAuditLeadSource(source: string | null | undefined): source is string {
@@ -120,13 +142,14 @@ export async function hasClientRespondedOrBooked(
   return Boolean(reply?.exists);
 }
 
-function renderStep(row: AuditSequenceRow): { subject: string; html: string } {
+function renderStep(row: AuditSequenceRow, unsubscribeUrl: string): { subject: string; html: string } {
   if (row.step === 1) {
     return renderAuditEmail1({
       name: row.name,
       service: getServiceLabel(row),
       bookingUrl: BOOKING_URL,
       siteUrl: SITE_URL,
+      unsubscribeUrl,
     });
   }
 
@@ -135,6 +158,7 @@ function renderStep(row: AuditSequenceRow): { subject: string; html: string } {
       name: row.name,
       siteUrl: extractWebsiteUrl(row.message),
       bookingUrl: BOOKING_URL,
+      unsubscribeUrl,
     });
   }
 
@@ -143,6 +167,7 @@ function renderStep(row: AuditSequenceRow): { subject: string; html: string } {
     industrySimilar: getIndustrySimilar(row),
     microCase: getMicroCase(row),
     bookingUrl: BOOKING_URL,
+    unsubscribeUrl,
   });
 }
 
@@ -174,11 +199,28 @@ async function processSequenceRow(row: AuditSequenceRow): Promise<void> {
     return;
   }
 
-  const rendered = renderStep(row);
+  // Dopo il primo step: niente a chi si è opposto; lo step promozionale solo
+  // con una base valida. Chiudere lo step in attesa chiude la sequenza.
+  if (row.step > 1) {
+    const consent = await leadSequenceConsent(row);
+    const allowed = SERVICE_STEPS.has(row.step) ? !consent.opposed : consent.consent;
+    if (!allowed) {
+      log.info({ contactId: row.contact_id, step: row.step, opposed: consent.opposed }, 'sequenza chiusa: opposizione o consenso mancante');
+      await closePendingRow(row.id);
+      return;
+    }
+  }
+
+  const unsubscribeUrl = leadSequenceUnsubscribeUrl(row.contact_id);
+  const rendered = renderStep(row, unsubscribeUrl);
   const result = await sendEmail({
     to: row.email,
     subject: rendered.subject,
     html: rendered.html,
+    headers: {
+      'List-Unsubscribe': `<${unsubscribeUrl}>`,
+      'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click',
+    },
   });
 
   if (!result.success) {
@@ -216,7 +258,8 @@ export async function runLeadAuditSequence(): Promise<void> {
       c.source_service,
       c.lead_source,
       c.cal_booking_uid,
-      c.created_at AS contact_created_at
+      c.created_at AS contact_created_at,
+      c.lead_id
     FROM email_sequences es
     JOIN contacts c ON c.id = es.contact_id
     WHERE es.sequence_type = ${SEQUENCE_TYPE}

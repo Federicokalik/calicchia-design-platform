@@ -1,6 +1,8 @@
 // Mirrors the marketing_campaigns / campaign_assets / campaign_reports schema
 // (database/migrations/033 + 132). UI language is Italian; identifiers English.
 
+import { STATUS, statusLabels } from '@/lib/status';
+
 export type CampaignType =
   | 'brand_identity' | 'social_media' | 'email_marketing' | 'seo_sem'
   | 'content_marketing' | 'video' | 'print' | 'event' | 'other';
@@ -111,17 +113,7 @@ export const CAMPAIGN_CHANNEL_LABELS: Record<CampaignChannel, string> = {
   other: 'Altro',
 };
 
-export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = {
-  brief: 'Brief',
-  planning: 'Pianificazione',
-  creative: 'Creatività',
-  review: 'Revisione',
-  approved: 'Approvata',
-  active: 'Attiva',
-  paused: 'In pausa',
-  completed: 'Completata',
-  cancelled: 'Annullata',
-};
+export const CAMPAIGN_STATUS_LABELS: Record<CampaignStatus, string> = statusLabels(STATUS.campaign);
 
 // Ordered list of statuses for the kanban columns.
 export const CAMPAIGN_STATUS_ORDER: CampaignStatus[] = [
@@ -138,18 +130,6 @@ export const ASSET_TYPE_LABELS: Record<AssetType, string> = {
   other: 'Altro',
 };
 
-export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
-  draft: 'Bozza',
-  in_progress: 'In lavorazione',
-  review: 'In revisione',
-  approved: 'Approvato',
-  rejected: 'Rifiutato',
-  published: 'Pubblicato',
-};
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = statusLabels(STATUS.campaignAsset);
 
-export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = {
-  pending: 'In attesa',
-  approved: 'Approvato',
-  rejected: 'Rifiutato',
-  revision_requested: 'Revisione richiesta',
-};
+export const APPROVAL_STATUS_LABELS: Record<ApprovalStatus, string> = statusLabels(STATUS.approval);

@@ -27,6 +27,7 @@ import { TimeseriesChart } from '@/components/analytics/timeseries-chart';
 import { BreakdownTable } from '@/components/analytics/breakdown-table';
 import { RealtimePanel } from '@/components/analytics/realtime-panel';
 import { FunnelView } from '@/components/analytics/funnel-view';
+import { formatDateTime, formatNumber } from '@/lib/format';
 
 type OverviewKpis = {
   pageviews: number;
@@ -106,7 +107,7 @@ export default function AnalyticsPage() {
     <div className="space-y-6">
       <Tabs defaultValue="overview" className="space-y-5">
         <TabsList className="flex-wrap h-auto">
-          <TabsTrigger value="overview" className="gap-1.5"><Activity className="h-3.5 w-3.5" />Overview</TabsTrigger>
+          <TabsTrigger value="overview" className="gap-1.5"><Activity className="h-3.5 w-3.5" />Panoramica</TabsTrigger>
           <TabsTrigger value="pages" className="gap-1.5"><FileBarChart className="h-3.5 w-3.5" />Pagine</TabsTrigger>
           <TabsTrigger value="sources" className="gap-1.5"><Layers className="h-3.5 w-3.5" />Sorgenti</TabsTrigger>
           <TabsTrigger value="tech" className="gap-1.5"><Smartphone className="h-3.5 w-3.5" />Tecnologia</TabsTrigger>
@@ -124,12 +125,12 @@ export default function AnalyticsPage() {
           {ovLoading ? <LoadingState /> : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-6 gap-3">
-                <StatCard title="Visualizzazioni" value={(cur?.pageviews ?? 0).toLocaleString('it-IT')} icon={Eye} deltaPercent={delta?.pageviews} />
-                <StatCard title="Visitatori" value={(cur?.visitors ?? 0).toLocaleString('it-IT')} icon={Users} deltaPercent={delta?.visitors} />
-                <StatCard title="Sessioni" value={(cur?.sessions ?? 0).toLocaleString('it-IT')} icon={Activity} deltaPercent={delta?.sessions} />
+                <StatCard title="Visualizzazioni" value={formatNumber(cur?.pageviews ?? 0)} icon={Eye} deltaPercent={delta?.pageviews} />
+                <StatCard title="Visitatori" value={formatNumber(cur?.visitors ?? 0)} icon={Users} deltaPercent={delta?.visitors} />
+                <StatCard title="Sessioni" value={formatNumber(cur?.sessions ?? 0)} icon={Activity} deltaPercent={delta?.sessions} />
                 <StatCard title="Bounce rate" value={`${cur?.bounce_rate ?? 0}%`} icon={MousePointer2} deltaPercent={delta?.bounce_rate} inverse />
                 <StatCard title="Durata media" value={formatDuration(cur?.avg_duration_ms ?? 0)} icon={Clock} deltaPercent={delta?.avg_duration_ms} />
-                <StatCard title="Caricamenti" value={(cur?.page_loads ?? 0).toLocaleString('it-IT')} icon={Globe} deltaPercent={delta?.page_loads} description="Anonimi, anche senza consenso" />
+                <StatCard title="Caricamenti" value={formatNumber(cur?.page_loads ?? 0)} icon={Globe} deltaPercent={delta?.page_loads} description="Anonimi, anche senza consenso" />
               </div>
 
               <Card>
@@ -283,9 +284,9 @@ function EventsTab({ period }: { period: PeriodValue }) {
               <div key={e.name} className="flex items-center gap-3 py-2 text-xs">
                 <span className="flex-1 truncate font-medium">{e.name}</span>
                 <Badge variant="outline" className="text-[10px] h-5">{e.unique_visitors} visitatori unici</Badge>
-                <span className="tabular-nums font-semibold w-16 text-right">{e.count.toLocaleString('it-IT')}</span>
+                <span className="tabular-nums font-semibold w-16 text-right">{formatNumber(e.count)}</span>
                 <span className="text-muted-foreground w-32 text-right">
-                  {new Date(e.last_seen).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
+                  {formatDateTime(e.last_seen)}
                 </span>
               </div>
             ))}
@@ -334,10 +335,10 @@ function AiAgentsTab({ period }: { period: PeriodValue }) {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard title="Richieste markdown" value={(data?.total ?? 0).toLocaleString('it-IT')} icon={Bot} />
-        <StatCard title="Token serviti" value={(data?.totalTokens ?? 0).toLocaleString('it-IT')} icon={Hash} />
-        <StatCard title="Via negotiation" value={(data?.viaNegotiation ?? 0).toLocaleString('it-IT')} icon={FileCheck} />
-        <StatCard title="Senza markdown" value={(data?.notFound ?? 0).toLocaleString('it-IT')} icon={FileWarning} />
+        <StatCard title="Richieste markdown" value={formatNumber(data?.total ?? 0)} icon={Bot} />
+        <StatCard title="Token serviti" value={formatNumber(data?.totalTokens ?? 0)} icon={Hash} />
+        <StatCard title="Via negotiation" value={formatNumber(data?.viaNegotiation ?? 0)} icon={FileCheck} />
+        <StatCard title="Senza markdown" value={formatNumber(data?.notFound ?? 0)} icon={FileWarning} />
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -582,7 +583,7 @@ function GoalsTab({ period }: { period: PeriodValue }) {
                 </Button>
               </CardHeader>
               <CardContent>
-                <div className="text-3xl font-bold">{g.conversions.toLocaleString('it-IT')}</div>
+                <div className="text-3xl font-bold">{formatNumber(g.conversions)}</div>
                 <p className="text-[10px] text-muted-foreground mt-1">conversioni nel periodo</p>
                 {g.type === 'funnel' && (
                   <FunnelPreview goalId={g.id} period={period} />
@@ -636,8 +637,8 @@ function PaletteSearchesTab() {
   return (
     <div className="space-y-5">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <StatCard title="Ricerche diverse" value={(data?.total ?? 0).toLocaleString('it-IT')} icon={Palette} />
-        <StatCard title="Ricerche totali" value={(data?.totalHits ?? 0).toLocaleString('it-IT')} icon={Hash} />
+        <StatCard title="Ricerche diverse" value={formatNumber(data?.total ?? 0)} icon={Palette} />
+        <StatCard title="Ricerche totali" value={formatNumber(data?.totalHits ?? 0)} icon={Hash} />
       </div>
 
       <Card>
@@ -680,10 +681,10 @@ function PaletteSearchesTab() {
                         <Badge variant="outline" className="ml-2 text-[10px] h-4 px-1 uppercase">{r.locale}</Badge>
                       </td>
                       <td className="py-2 pr-3 text-muted-foreground">{r.query_en ?? '—'}</td>
-                      <td className="py-2 pr-3 text-right tabular-nums font-semibold">{r.hits.toLocaleString('it-IT')}</td>
+                      <td className="py-2 pr-3 text-right tabular-nums font-semibold">{formatNumber(r.hits)}</td>
                       <td className={`py-2 pr-3 text-right tabular-nums ${r.results === 0 ? 'text-destructive' : ''}`}>{r.results}</td>
                       <td className="py-2 text-right text-muted-foreground whitespace-nowrap">
-                        {new Date(r.last_seen).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
+                        {formatDateTime(r.last_seen)}
                       </td>
                     </tr>
                   ))}

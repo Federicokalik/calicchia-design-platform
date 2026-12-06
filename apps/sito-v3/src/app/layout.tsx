@@ -132,6 +132,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   // ProfessionalService schema (sitelinks Google per la sezione Servizi).
   // Best-effort: se l'API non risponde, lo schema usa il fallback hardcoded.
   const serviceCatalog = await getServiceCatalog(locale).catch(() => null);
+  // Contatti e indirizzo del JSON-LD dal profilo aziendale (site-config), con
+  // i valori del file come ripiego.
+  const site = await getSiteConfig();
 
   return (
     <html lang={locale} className={`${funnelDisplay.variable} ${funnelSans.variable}`}>
@@ -155,9 +158,10 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             (Article, FAQPage, Breadcrumb, CollectionPage, Service). */}
         <StructuredData
           json={[
-            personSchema(locale),
+            personSchema(locale, site),
             localBusinessSchema({
               locale,
+              site,
               services: serviceCatalog?.all.map((s) => ({ slug: s.slug, title: s.title, lead: s.lead })),
             }),
             websiteSchema(locale),

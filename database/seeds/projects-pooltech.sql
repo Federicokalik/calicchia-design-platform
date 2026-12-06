@@ -3,7 +3,7 @@
 -- Idempotent: ON CONFLICT (slug) DO UPDATE.
 -- Asset: apps/api/uploads/works/pooltech-2026/ -> /media/works/pooltech-2026/
 
-INSERT INTO public.projects (
+INSERT INTO public.case_studies (
   slug,
   title,
   excerpt,

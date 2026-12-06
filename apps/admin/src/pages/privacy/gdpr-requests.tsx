@@ -19,6 +19,9 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime, plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { statusOptions } from '@/lib/status';
 
 interface GdprRequest {
   id: string;
@@ -42,11 +45,12 @@ const TYPE_LABELS: Record<GdprRequest['request_type'], string> = {
   objection: 'Opposizione',
 };
 
-const STATUS_CONFIG: Record<GdprRequest['status'], { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline'; icon: typeof Clock }> = {
-  pending: { label: 'In attesa', variant: 'secondary', icon: Clock },
-  in_progress: { label: 'In lavorazione', variant: 'default', icon: Loader2 },
-  completed: { label: 'Completata', variant: 'outline', icon: CheckCircle2 },
-  rejected: { label: 'Rifiutata', variant: 'destructive', icon: XCircle },
+/** Icona per stato: etichetta e colore dalla mappa unica (lib/status.ts). */
+const STATUS_ICON: Record<GdprRequest['status'], typeof Clock> = {
+  pending: Clock,
+  in_progress: Loader2,
+  completed: CheckCircle2,
+  rejected: XCircle,
 };
 
 export default function GdprRequestsPage() {
@@ -125,7 +129,7 @@ export default function GdprRequestsPage() {
 
   useTopbar({
     title: 'Richieste GDPR',
-    subtitle: `${stats.total} richieste · ${stats.pending} in attesa · ${stats.in_progress} in lavorazione`,
+    subtitle: `${plural(stats.total, 'richiesta', 'richieste')} · ${stats.pending} in attesa · ${stats.in_progress} in lavorazione`,
   });
 
   if (isLoading) return <LoadingState />;
@@ -157,22 +161,19 @@ export default function GdprRequestsPage() {
       ) : (
         <div className="rounded-lg border bg-card divide-y">
           {requests.map((r) => {
-            const cfg = STATUS_CONFIG[r.status];
-            const Icon = cfg.icon;
+            const Icon = STATUS_ICON[r.status];
             return (
               <div key={r.id} className="p-4 hover:bg-muted/40 cursor-pointer" onClick={() => setSelected(r)}>
                 <div className="flex items-start justify-between gap-4">
                   <div className="flex-1 min-w-0 space-y-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <Badge variant="outline" className="text-xs">{TYPE_LABELS[r.request_type]}</Badge>
-                      <Badge variant={cfg.variant} className="gap-1 text-xs">
-                        <Icon className="h-3 w-3" /> {cfg.label}
-                      </Badge>
+                      <StatusBadge domain="gdpr" status={r.status} className="text-xs" icon={<Icon className="h-3 w-3" />} />
                       {r.name && <span className="text-sm font-medium">{r.name}</span>}
                     </div>
                     <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" /> {r.email}</span>
-                      <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {new Date(r.created_at).toLocaleString('it-IT')}</span>
+                      <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {formatDateTime(r.created_at)}</span>
                     </div>
                     {r.message && <p className="text-sm text-foreground/80 line-clamp-2 mt-1">{r.message}</p>}
                   </div>
@@ -196,7 +197,7 @@ export default function GdprRequestsPage() {
                 <div className="space-y-2 pt-2 text-sm">
                   <div><span className="text-muted-foreground">Email:</span> <span className="font-medium text-foreground">{selected.email}</span></div>
                   {selected.name && <div><span className="text-muted-foreground">Nome:</span> {selected.name}</div>}
-                  <div><span className="text-muted-foreground">Inviata:</span> {new Date(selected.created_at).toLocaleString('it-IT')}</div>
+                  <div><span className="text-muted-foreground">Inviata:</span> {formatDateTime(selected.created_at)}</div>
                   {selected.message && (
                     <div className="rounded-md border bg-muted/30 p-3 mt-3 whitespace-pre-wrap text-foreground/80">{selected.message}</div>
                   )}
@@ -213,10 +214,7 @@ export default function GdprRequestsPage() {
                 >
                   <SelectTrigger className="w-[180px]"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="pending">In attesa</SelectItem>
-                    <SelectItem value="in_progress">In lavorazione</SelectItem>
-                    <SelectItem value="completed">Completata</SelectItem>
-                    <SelectItem value="rejected">Rifiutata</SelectItem>
+                    {statusOptions('gdpr').map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -263,7 +261,7 @@ export default function GdprRequestsPage() {
                 <div className="space-y-3 pt-2 text-sm">
                   <p>
                     Stai per cancellare tutti i dati personali associati a <strong>{eraseConfirmFor.email}</strong>.
-                    Contatti, newsletter, conversazioni WhatsApp, sessioni portale e preferenze comunicazione verranno
+                    Contatti, audience marketing (iscrizione alla newsletter compresa), conversazioni WhatsApp, sessioni portale e preferenze comunicazione verranno
                     eliminati. Cliente/lead collegati a fatture verranno anonimizzati (i record fiscali sopravvivono per
                     obbligo di legge 10 anni).
                   </p>

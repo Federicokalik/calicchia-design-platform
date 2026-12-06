@@ -1,5 +1,6 @@
 import { File, FileArchive, FileImage, FileText, FileVideo, type LucideIcon } from 'lucide-react';
 import { apiFetch, apiFetchRaw } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
 
 export type ClientUploadStatus = 'uploading' | 'completed' | 'failed' | 'rejected';
 
@@ -65,9 +66,7 @@ export function formatBytes(value: number | string): string {
 }
 
 export function formatUploadDate(iso: string): string {
-  return new Date(iso).toLocaleString('it-IT', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  });
+  return formatDateTime(iso);
 }
 
 /** Short-lived presigned S4 URL (inline: 1h, attachment: 5 min — see API). */

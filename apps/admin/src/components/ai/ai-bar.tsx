@@ -45,7 +45,6 @@ const CONTEXT_BY_PREFIX: Array<readonly [string, string]> = [
   ['/tasse', 'tasse'],
   ['/firme', 'firme'],
   ['/analytics', 'analytics'],
-  ['/oggi', 'oggi'],
   ['/posta', 'posta'],
   ['/whatsapp', 'whatsapp'],
   ['/marketing', 'marketing'],
@@ -72,11 +71,16 @@ const SUGGESTIONS: Record<string, string[]> = {
   default: ['ai.suggestions.default.help', 'ai.suggestions.default.email'],
 };
 
-export function AiBar() {
+/**
+ * Assistente AI. Si carica su richiesta (AiLauncher): react-markdown e la chat
+ * restano fuori dal bundle di avvio. `initialExpanded` apre subito la chat
+ * quando lo si apre dal pulsante o con ⌘J.
+ */
+export default function AiBar({ initialExpanded = false }: { initialExpanded?: boolean }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const location = useLocation();
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(initialExpanded);
   // Open-state is shared (sidebar trigger + ⌘J + FAB all drive it). At rest the
   // panel is closed; on desktop nothing is shown (the sidebar holds the trigger),
   // on mobile a FAB remains. `collapsed` mirrors the legacy local flag.

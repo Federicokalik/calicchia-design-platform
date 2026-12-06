@@ -8,7 +8,10 @@
  *     the document the customer reads before signing.
  */
 
+import type { DocumentSupplier } from '@calicchia/shared';
 import { sql, jsonb } from '../../db';
+import { loadDocumentSupplier } from '../company-profile';
+import { loadSetting } from '../settings-store';
 import { generateQuotePdf } from '../quote-pdf';
 import { renderQuoteHtml, injectSignatureIntoCustomHtml } from '../quote-renderer';
 import { privateFileExists, readPrivateFile, signFileUrl } from '../private-files';
@@ -37,6 +40,25 @@ export function quotePdfName(pdfPath: unknown): string | null {
 export function quotePdfAvailable(pdfPath: unknown): boolean {
   const name = quotePdfName(pdfPath);
   return !!name && privateFileExists('quotes', name);
+}
+
+/**
+ * Fornitore del preventivo: lo snapshot congelato alla firma per i firmati
+ * (una copia rigenerata mostra i dati di quel giorno, non il profilo di oggi),
+ * il profilo aziendale per gli altri. Un firmato senza snapshot (firmato
+ * dall'immagine precedente durante il deploy della 187) riceve ora quello del
+ * profilo corrente: il trigger quotes_signed_guard lascia scrivere lo snapshot
+ * una volta sola.
+ */
+export async function quoteSupplier(row: Record<string, unknown>): Promise<Partial<DocumentSupplier>> {
+  const quote = row as { id: string; status: string; supplier_snapshot?: unknown };
+  const snapshot = quote.supplier_snapshot;
+  if (quote.status === 'signed' && snapshot && typeof snapshot === 'object') return snapshot as Partial<DocumentSupplier>;
+  const supplier = await loadDocumentSupplier();
+  if (quote.status === 'signed') {
+    await sql`UPDATE quotes SET supplier_snapshot = ${jsonb(supplier)} WHERE id = ${quote.id} AND supplier_snapshot IS NULL`;
+  }
+  return supplier;
 }
 
 /**
@@ -79,9 +101,8 @@ export async function renderAndStoreQuotePdf(quoteId: string, opts: { regenerate
     }
     html = injectSignatureIntoCustomHtml(html, quote);
   } else {
-    const settingsRows = await sql`SELECT value FROM site_settings WHERE key = 'quote.settings'`;
-    const settings = settingsRows[0]?.value || {};
-    html = renderQuoteHtml(quote as Parameters<typeof renderQuoteHtml>[0], settings);
+    const [settings, supplier] = await Promise.all([loadSetting('quote.settings'), quoteSupplier(quote)]);
+    html = renderQuoteHtml(quote as Parameters<typeof renderQuoteHtml>[0], { ...settings, supplier });
   }
 
   const signed = quote.status === 'signed';

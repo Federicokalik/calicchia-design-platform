@@ -86,7 +86,10 @@ export function renderProformaHtml(p: ProformaRenderInput): string {
     p.customer.sdi_code ? `SDI ${p.customer.sdi_code}` : '',
     p.customer.pec ? `PEC ${p.customer.pec}` : '',
   ].filter(Boolean);
+  // Snapshot di prima della 187: solo `name` (la ragione sociale dei PDF).
+  const supplierLegal = p.supplier.legal_name || p.supplier.name;
   const supplierLines = [
+    p.supplier.name && p.supplier.name !== supplierLegal ? p.supplier.name : '',
     p.supplier.address,
     p.supplier.vat_number ? `P.IVA ${p.supplier.vat_number}` : '',
     p.supplier.fiscal_code ? `C.F. ${p.supplier.fiscal_code}` : '',
@@ -171,7 +174,7 @@ tr.stamp td { color: var(--muted); font-size: 9pt; }
   <section class="parties">
     <div>
       <div class="k">Da</div>
-      <div class="v">${esc(p.supplier.name)}</div>
+      <div class="v">${esc(supplierLegal)}</div>
       ${supplierLines.map((l) => `<div class="small">${esc(l)}</div>`).join('')}
     </div>
     <div>
@@ -196,7 +199,7 @@ tr.stamp td { color: var(--muted); font-size: 9pt; }
   ${p.supplier.iban ? `
   <section class="pay">
     <div class="k">Bonifico</div><div><strong>${esc(p.supplier.iban)}</strong>${p.supplier.bic ? ` · BIC ${esc(p.supplier.bic)}` : ''}${p.supplier.bank ? ` · ${esc(p.supplier.bank)}` : ''}</div>
-    <div class="k">Intestato a</div><div>${esc(p.supplier.holder || p.supplier.name)}</div>
+    <div class="k">Intestato a</div><div>${esc(p.supplier.holder || supplierLegal)}</div>
     <div class="k">Causale</div><div>${esc(p.causale ?? `Saldo proforma ${p.number}`)}</div>
     ${p.due_date ? `<div class="k">Entro il</div><div>${esc(formatDateIt(p.due_date))}</div>` : ''}
   </section>` : ''}

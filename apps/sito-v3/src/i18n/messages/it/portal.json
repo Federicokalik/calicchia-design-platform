@@ -336,11 +336,14 @@
         "tax": "IVA",
         "total": "Totale",
         "paid": "Pagato",
-        "due": "Da pagare"
+        "due": "Da pagare",
+        "stampDuty": "Imposta di bollo"
       },
       "paymentPlan": "Piano pagamenti",
       "stripeInvoice": "Apri fattura Stripe",
-      "stripePdf": "Scarica PDF Stripe"
+      "stripePdf": "Scarica PDF Stripe",
+      "pdf": "Scarica PDF",
+      "courtesyNote": "Copia di cortesia. Il documento fiscale è il file XML trasmesso al Sistema di Interscambio: lo trovi anche nel tuo cassetto fiscale."
     },
     "empty": {
       "eyebrow": "Nessuna fattura",
@@ -472,6 +475,7 @@
     "deposit": "Acconto",
     "milestone": "Milestone",
     "balance": "Saldo",
-    "installment": "Rata"
+    "installment": "Rata",
+    "credit_note": "Nota di credito"
   }
 }

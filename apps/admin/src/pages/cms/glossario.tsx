@@ -157,7 +157,7 @@ function categoryLabel(id: Category | null): string | null {
 export default function GlossarioCmsPage() {
   useTopbar({
     title: 'CMS — Glossario',
-    subtitle: 'Termini del glossario web design (/risorse/glossario-web-design), IT ed EN con lo stesso slug.',
+    subtitle: 'I termini del glossario di web design sul sito, in italiano e in inglese con lo stesso indirizzo.',
   });
 
   const queryClient = useQueryClient();
@@ -431,7 +431,7 @@ export default function GlossarioCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessun termine"
-          description="Aggiungi il primo termine. Finché la tabella è vuota, il sito usa lo snapshot di apps/sito-v3/src/data/glossario-fallback.ts."
+          description="Aggiungi il primo termine. Finché è vuota, il sito mostra i contenuti predefiniti."
         />
       ) : (
         <div className="space-y-8">

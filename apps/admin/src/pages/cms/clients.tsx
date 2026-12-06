@@ -48,7 +48,7 @@ const EMPTY_DRAFT: DraftRow = {
 };
 
 export default function ClientsCmsPage() {
-  useTopbar({ title: 'CMS — Clients', subtitle: 'Logo TrustBento + back-link case-study (single-locale, i nomi non si traducono).' });
+  useTopbar({ title: 'CMS — Clienti', subtitle: 'Loghi dei clienti mostrati sul sito, con il link al loro caso studio (i nomi non si traducono).' });
 
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -176,7 +176,7 @@ export default function ClientsCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessun cliente"
-          description="Aggiungi il primo cliente. Finché la tabella è vuota, il sito usa la lista hardcoded di apps/sito-v3/src/data/clients.ts."
+          description="Aggiungi il primo cliente. Finché è vuota, il sito mostra i contenuti predefiniti."
         />
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">

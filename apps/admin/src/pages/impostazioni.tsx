@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Bell,
+import { Bell, Landmark,
   User, Link2, Key, KeyRound, History, Palette, FileSignature, Sparkles,
-  Trash2, CheckCircle2, XCircle, RefreshCw, Building2, CreditCard, MapPin,
+  Trash2, CheckCircle2, XCircle, RefreshCw, MapPin,
   Shield, Activity, ChevronDown, Scale, Database, Download, Upload, AlertTriangle,
   Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog, FileCode2,
 } from 'lucide-react';
@@ -19,6 +19,8 @@ import { StackBackupSection } from './impostazioni/stack-backup-section';
 import { SystemJobsSection } from './impostazioni/system-jobs-section';
 import { NotificationsSection } from './impostazioni/notifications-section';
 import { EInvoiceSection } from './impostazioni/einvoice-section';
+import { CompanyProfileSection } from './impostazioni/company-profile-section';
+import { BankAccountsSection } from './impostazioni/bank-accounts-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -28,9 +30,9 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch, apiFetchRaw } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import { useLocalizedPath } from '@/hooks/use-localized-navigation';
 import { calV2Keys, getSyncStateV2, useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
 import { cn } from '@/lib/utils';
+import { formatDate, formatDateTime, formatEuro, formatNumber, formatTime } from '@/lib/format';
 
 function Field({ label, value, onChange, type = 'text', placeholder = '', rows, description }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; rows?: number; description?: string;
@@ -52,7 +54,8 @@ const NAV_GROUPS = [
   {
     label: 'Business',
     items: [
-      { id: 'profilo', label: 'Profilo', icon: User },
+      { id: 'profilo', label: 'Profilo aziendale', icon: User },
+      { id: 'conti-bancari', label: 'Conti bancari', icon: Landmark },
       { id: 'studio-freelance', label: 'Operatività', icon: Briefcase },
       { id: 'sito-pubblico', label: 'Sito pubblico', icon: Palette },
     ],
@@ -166,21 +169,6 @@ export default function ImpostazioniPage() {
     return next;
   });
 
-  const [bp, setBp] = useState<Record<string, any>>({});
-  // Il form usa chiavi piatte; lo schema canonico (seed, MCP, API) usa
-  // fiscal_code, pec_email e address.{street,postal_code,city}. In lettura si
-  // ripiega sulle canoniche così i campi non appaiono vuoti.
-  const BP_ALIASES: Record<string, (p: Record<string, any>) => unknown> = {
-    tax_code: (p) => p.fiscal_code,
-    pec: (p) => p.pec_email,
-    address_street: (p) => p.address?.street,
-    address_zip: (p) => p.address?.postal_code,
-    address_city: (p) => p.address?.city,
-  };
-  const getBp = (key: string) =>
-    bp[key] !== undefined ? bp[key] : businessProfile[key] ?? BP_ALIASES[key]?.(businessProfile) ?? '';
-  const setBpField = (key: string, value: any) => setBp((prev) => ({ ...prev, [key]: value }));
-
   const [fs, setFs] = useState<Record<string, any>>({});
   const getFs = (key: string, fallback: any = '') =>
     fs[key] !== undefined ? fs[key] : freelancerStudio[key] ?? fallback;
@@ -207,10 +195,6 @@ export default function ImpostazioniPage() {
   const saveQs = () => saveMutation.mutate(
     { key: 'quote.settings', value: { ...quoteSettings, ...qs } },
     { onSuccess: () => setQs({}) },
-  );
-  const saveBp = () => saveMutation.mutate(
-    { key: 'business.profile', value: { ...businessProfile, ...bp } },
-    { onSuccess: () => setBp({}) },
   );
   const saveFs = () => saveMutation.mutate(
     { key: 'freelancer.studio', value: { ...freelancerStudio, ...fs } },
@@ -280,61 +264,20 @@ export default function ImpostazioniPage() {
       {/* Right content */}
       <div className="flex-1 max-w-3xl space-y-6">
 
-        {/* === PROFILO === */}
-        {activeTab === 'profilo' && (
-          <>
-            <div>
-              <h2 className="text-lg font-semibold">Profilo Business</h2>
-              <p className="text-sm text-muted-foreground">I tuoi dati aziendali e di contatto.</p>
-            </div>
+        {/* === PROFILO AZIENDALE (business.profile) === */}
+        {activeTab === 'profilo' && <CompanyProfileSection />}
 
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Building2 className="h-4 w-4 text-muted-foreground" /> Azienda</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Nome azienda" value={getBp('company_name')} onChange={(v) => setBpField('company_name', v)} placeholder="Calicchia Design" />
-                <Field label="Ragione sociale" value={getBp('legal_name')} onChange={(v) => setBpField('legal_name', v)} />
-                <Field label="P.IVA" value={getBp('vat_number')} onChange={(v) => setBpField('vat_number', v)} />
-                <Field label="Codice Fiscale" value={getBp('tax_code')} onChange={(v) => setBpField('tax_code', v)} />
-                <Field label="Email" value={getBp('email')} onChange={(v) => setBpField('email', v)} />
-                <Field label="Telefono" value={getBp('phone')} onChange={(v) => setBpField('phone', v)} />
-                <Field label="Sito web" value={getBp('website')} onChange={(v) => setBpField('website', v)} />
-                <Field label="PEC" value={getBp('pec')} onChange={(v) => setBpField('pec', v)} />
-              </div>
-            </div>
+        {/* === CONTI BANCARI (billing.bank_accounts) === */}
+        {activeTab === 'conti-bancari' && <BankAccountsSection />}
 
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><MapPin className="h-4 w-4 text-muted-foreground" /> Indirizzo</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Via" value={getBp('address_street')} onChange={(v) => setBpField('address_street', v)} />
-                <Field label="CAP" value={getBp('address_zip')} onChange={(v) => setBpField('address_zip', v)} />
-                <Field label="Città" value={getBp('address_city')} onChange={(v) => setBpField('address_city', v)} />
-                <Field label="Provincia" value={getBp('address_province')} onChange={(v) => setBpField('address_province', v)} />
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><CreditCard className="h-4 w-4 text-muted-foreground" /> Coordinate Bancarie</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Banca" value={getBp('bank_name')} onChange={(v) => setBpField('bank_name', v)} />
-                <Field label="IBAN" value={getBp('bank_iban')} onChange={(v) => setBpField('bank_iban', v)} />
-                <Field label="BIC/SWIFT" value={getBp('bank_bic')} onChange={(v) => setBpField('bank_bic', v)} />
-              </div>
-            </div>
-
-            <Button onClick={saveBp} disabled={saveMutation.isPending || Object.keys(bp).length === 0}>
-              {saveMutation.isPending ? 'Salvataggio...' : 'Salva profilo'}
-            </Button>
-          </>
-        )}
-
-        {/* === STUDIO FREELANCE === */}
+        {/* === OPERATIVITÀ (studio freelance) === */}
         {activeTab === 'studio-freelance' && (
           <>
             <div>
-              <h2 className="text-lg font-semibold">Studio freelance</h2>
+              <h2 className="text-lg font-semibold">Operatività</h2>
               <p className="text-sm text-muted-foreground">
-                Capacità mensile, tariffa di default e regime fiscale.
-                Determinano badge disponibilità del sito, calcoli profittabilità e tasse stimate.
+                Capacità mensile, tariffa oraria e regime fiscale.
+                Servono per la disponibilità mostrata sul sito, la redditività dei progetti e le tasse stimate.
               </p>
             </div>
 
@@ -394,7 +337,7 @@ export default function ImpostazioniPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <Field
-                  label="Tariffa oraria default (€)"
+                  label="Tariffa oraria predefinita (€)"
                   value={String((getFs('default_hourly_rate_cents', 5000) || 0) / 100)}
                   onChange={(v) => setFsField('default_hourly_rate_cents', Math.round((parseFloat(v) || 0) * 100))}
                   type="number"
@@ -504,7 +447,7 @@ export default function ImpostazioniPage() {
                 const baseUrl = (typeof window !== 'undefined'
                   ? `${window.location.protocol}//calicchia.design`
                   : 'https://calicchia.design');
-                const sourceToken = (businessProfile.company_name || 'embed').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'embed';
+                const sourceToken = (businessProfile.trade_name || 'embed').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'embed';
                 const iframeSrc = `${baseUrl}/it/embed/lead?source=${sourceToken}`;
                 const snippet = `<iframe
   src="${iframeSrc}"
@@ -557,7 +500,7 @@ export default function ImpostazioniPage() {
                     </div>
                     <p className="text-[10px] text-muted-foreground">
                       Token sorgente: <code className="bg-muted px-1 rounded">{sourceToken}</code>
-                      (deriva dal nome azienda — modifica in alto per cambiarlo).
+                      (deriva dal nome commerciale del Profilo aziendale).
                       Aggiungi parametri UTM allo URL per tracciare campagne: <code className="bg-muted px-1 rounded">&amp;utm_source=...</code>
                     </p>
                   </>
@@ -580,9 +523,8 @@ export default function ImpostazioniPage() {
                 (5 min cache).
               </p>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Email / telefono / indirizzo / P.IVA stanno in <strong>Profilo</strong>{' '}
-                (chiave <code className="bg-muted px-1 rounded">business.profile</code>) —
-                sono condivisi col PDF preventivi.
+                Nome commerciale, email, telefono, indirizzo e P.IVA stanno in <strong>Profilo aziendale</strong>:
+                sono gli stessi di PDF e fatture.
               </p>
             </div>
 
@@ -671,36 +613,23 @@ export default function ImpostazioniPage() {
           <>
             <div>
               <h2 className="text-lg font-semibold">Preventivi & PDF</h2>
-              <p className="text-sm text-muted-foreground">Brand, dati fornitore, regime fiscale e contratto per i PDF.</p>
+              <p className="text-sm text-muted-foreground">Diciture fiscali, bollo e contratto dei preventivi.</p>
             </div>
 
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Palette className="h-4 w-4 text-muted-foreground" /> Brand</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Colore primario" value={getQs('colore_primario', '#f57f44')} onChange={(v) => setQsField('colore_primario', v)} type="color" />
-                <Field label="Logo URL" value={getQs('logo_url', '')} onChange={(v) => setQsField('logo_url', v)} placeholder="/media/logo.svg" description="Wordmark su copertina e intestazioni; vuoto = ragione sociale in Funnel Display" />
+            <div className="rounded-xl border bg-muted/30 p-4 text-sm space-y-2">
+              <p>
+                Fornitore, logo, colore e IBAN dei PDF vengono dal <strong>Profilo aziendale</strong> e dai <strong>Conti bancari</strong>:
+                sono gli stessi di proforma, fatture e sito.
+              </p>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setActiveTab('profilo')}>Profilo aziendale</Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setActiveTab('conti-bancari')}>Conti bancari</Button>
               </div>
             </div>
 
             <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><FileSignature className="h-4 w-4 text-muted-foreground" /> Intestazione PDF</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Ragione sociale" value={getQs('ragione_sociale', '')} onChange={(v) => setQsField('ragione_sociale', v)} />
-                <Field label="P.IVA" value={getQs('piva', '')} onChange={(v) => setQsField('piva', v)} />
-                <Field label="Indirizzo" value={getQs('indirizzo', '')} onChange={(v) => setQsField('indirizzo', v)} />
-                <Field label="Rappresentante" value={getQs('legale_rappresentante', '')} onChange={(v) => setQsField('legale_rappresentante', v)} />
-                <Field label="Telefono" value={getQs('telefono', '')} onChange={(v) => setQsField('telefono', v)} />
-                <Field label="Email" value={getQs('email_fornitore', '')} onChange={(v) => setQsField('email_fornitore', v)} />
-                <Field label="Banca" value={getQs('banca', '')} onChange={(v) => setQsField('banca', v)} />
-                <Field label="IBAN" value={getQs('iban', '')} onChange={(v) => setQsField('iban', v)} />
-                <Field label="BIC / SWIFT" value={getQs('bic', '')} onChange={(v) => setQsField('bic', v)} />
-                <Field label="Sito web" value={getQs('sito_web', '')} onChange={(v) => setQsField('sito_web', v)} placeholder="calicchia.design" />
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Shield className="h-4 w-4 text-muted-foreground" /> Regime Fiscale</div>
-              <Field label="Nota IVA" value={getQs('nota_iva', '')} onChange={(v) => setQsField('nota_iva', v)} rows={3} description="Apparirà nel footer di ogni pagina del PDF" />
+              <div className="flex items-center gap-2 text-sm font-medium"><Shield className="h-4 w-4 text-muted-foreground" /> Diciture fiscali e bollo</div>
+              <Field label="Nota IVA" value={getQs('nota_iva', '')} onChange={(v) => setQsField('nota_iva', v)} rows={3} description="Nella pagina di accettazione del preventivo e sulle proforma" />
               <Field label="Nota marca da bollo" value={getQs('marca_bollo_nota', '')} onChange={(v) => setQsField('marca_bollo_nota', v)} rows={2} />
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Soglia bollo (€)" value={getQs('soglia_bollo', '77.47')} onChange={(v) => setQsField('soglia_bollo', parseFloat(v) || 0)} type="number" />
@@ -712,7 +641,6 @@ export default function ImpostazioniPage() {
               <div className="flex items-center gap-2 text-sm font-medium"><Scale className="h-4 w-4 text-muted-foreground" /> Contratto Standard</div>
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Foro competente" value={getQs('foro_competente', 'Tribunale di Frosinone')} onChange={(v) => setQsField('foro_competente', v)} />
-                <Field label="Durata standard (mesi)" value={getQs('durata_standard_mesi', '12')} onChange={(v) => setQsField('durata_standard_mesi', parseInt(v) || 12)} type="number" />
               </div>
 
               <div className="space-y-1 pt-2">
@@ -812,25 +740,24 @@ export default function ImpostazioniPage() {
 
             <div className="space-y-3">
               {[
-                { key: 'calcom', name: 'Cal.com', desc: 'Booking appuntamenti', category: 'Calendario' },
-                { key: 'whatsapp', name: 'WhatsApp (GOWA)', desc: 'Gateway WhatsApp self-hosted', category: 'Comunicazione' },
-                { key: 'resend', name: 'Resend', desc: 'Email transazionali', category: 'Comunicazione' },
-                { key: 'smtp', name: 'SMTP', desc: 'Email operative e notifiche', category: 'Comunicazione' },
-                { key: 'telegram', name: 'Telegram Bot', desc: 'Comandi + notifiche push', category: 'Comunicazione' },
-                { key: 'turnstile', name: 'Turnstile', desc: 'Anti-bot per i form del sito', category: 'Sicurezza' },
-                { key: 'infomaniak', name: 'Infomaniak AI', desc: 'LLM principale EU/Svizzera', category: 'AI & Generazione' },
-                { key: 'openai', name: 'OpenAI', desc: 'Fallback AI, tool calling e immagini', category: 'AI & Generazione' },
-                { key: 'anthropic', name: 'Anthropic', desc: 'Copy e email di qualita', category: 'AI & Generazione' },
-                { key: 'perplexity', name: 'Perplexity', desc: 'Ricerca web per blog', category: 'AI & Generazione' },
-                { key: 'zimage', name: 'Z-Image (KIE)', desc: 'Generazione cover blog AI', category: 'AI & Generazione' },
-                { key: 'dalle', name: 'DALL-E', desc: 'Generazione immagini (usa OpenAI)', category: 'AI & Generazione' },
-                { key: 'gemini', name: 'Google Gemini', desc: 'Fallback LLM aggiuntivo', category: 'AI & Generazione' },
-                { key: 'unsplash', name: 'Unsplash', desc: 'Foto stock per cover blog', category: 'AI & Generazione' },
-                { key: 's4', name: 'MEGA S4', desc: 'Storage Knowledge Base AI', category: 'AI & Dati' },
-                { key: 'stripe', name: 'Stripe', desc: 'Pagamenti online', category: 'Pagamenti' },
+                { key: 'whatsapp', name: 'WhatsApp', desc: 'Il numero WhatsApp dello studio', category: 'Comunicazione' },
+                { key: 'resend', name: 'Resend', desc: 'Email automatiche (conferme, inviti)', category: 'Comunicazione' },
+                { key: 'smtp', name: 'Server di posta', desc: 'Email operative e notifiche', category: 'Comunicazione' },
+                { key: 'telegram', name: 'Telegram', desc: 'Comandi e notifiche sul telefono', category: 'Comunicazione' },
+                { key: 'turnstile', name: 'Turnstile', desc: 'Protezione dei form del sito dallo spam', category: 'Sicurezza' },
+                { key: 'infomaniak', name: 'Infomaniak AI', desc: 'AI principale, in Svizzera', category: 'AI & Generazione' },
+                { key: 'openai', name: 'OpenAI', desc: 'AI di riserva, azioni dell\'assistente e immagini', category: 'AI & Generazione' },
+                { key: 'anthropic', name: 'Anthropic', desc: 'Testi ed email più curati', category: 'AI & Generazione' },
+                { key: 'perplexity', name: 'Perplexity', desc: 'Ricerca sul web per gli articoli', category: 'AI & Generazione' },
+                { key: 'zimage', name: 'Z-Image (KIE)', desc: 'Copertine degli articoli con l\'AI', category: 'AI & Generazione' },
+                { key: 'dalle', name: 'DALL-E', desc: 'Immagini con l\'AI (usa OpenAI)', category: 'AI & Generazione' },
+                { key: 'gemini', name: 'Google Gemini', desc: 'Altra AI di riserva e trascrizione dei vocali', category: 'AI & Generazione' },
+                { key: 'unsplash', name: 'Unsplash', desc: 'Foto per le copertine degli articoli', category: 'AI & Generazione' },
+                { key: 's4', name: 'MEGA S4', desc: 'Archivio della Knowledge Base', category: 'AI & Dati' },
+                { key: 'stripe', name: 'Stripe', desc: 'Pagamenti con carta', category: 'Pagamenti' },
                 { key: 'paypal', name: 'PayPal', desc: 'Pagamenti PayPal', category: 'Pagamenti' },
                 { key: 'revolut', name: 'Revolut', desc: 'Pagamenti Revolut', category: 'Pagamenti' },
-                { key: 'bugsink', name: 'Bugsink', desc: 'Error tracking', category: 'Monitoring' },
+                { key: 'bugsink', name: 'Bugsink', desc: 'Raccolta degli errori del gestionale', category: 'Controllo' },
               ].map((int, i, arr) => {
                 const status = intStatus[int.key];
                 const connected = status?.connected ?? false;
@@ -840,10 +767,11 @@ export default function ImpostazioniPage() {
                     {showCategory && (
                       <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground/50 mt-4 mb-2 first:mt-0">{int.category}</p>
                     )}
-                    <div className="rounded-xl border bg-card px-4 py-3.5 flex items-center gap-4">
+                    <div className="rounded-xl border bg-card px-4 py-3.5">
+                    <div className="flex items-center gap-4">
                       <div className={cn(
                         'flex h-9 w-9 shrink-0 items-center justify-center rounded-lg',
-                        connected ? 'bg-emerald-500/10 text-emerald-600' : 'bg-red-500/10 text-red-500'
+                        connected ? 'bg-status-success-soft text-status-success-foreground' : 'bg-status-danger-soft text-status-danger-foreground'
                       )}>
                         {connected ? <CheckCircle2 className="h-4 w-4" /> : <XCircle className="h-4 w-4" />}
                       </div>
@@ -853,12 +781,21 @@ export default function ImpostazioniPage() {
                           {connected ? (status?.detail || 'Connesso') : (status?.action || int.desc)}
                         </p>
                       </div>
-                      <Badge variant="outline" className={cn(
-                        'text-[10px] px-2 shrink-0',
-                        connected ? 'border-emerald-500/20 text-emerald-600 bg-emerald-500/5' : 'border-red-500/20 text-red-500 bg-red-500/5'
-                      )}>
+                      <Badge variant={connected ? 'success' : 'danger'} className="text-[10px] px-2 shrink-0">
                         {connected ? 'Attivo' : 'Inattivo'}
                       </Badge>
+                    </div>
+                    {!connected && status?.missing_env && status.missing_env.length > 0 && (
+                      <details className="mt-2 pl-[3.25rem] text-xs text-muted-foreground">
+                        <summary className="cursor-pointer select-none hover:text-foreground">Dettaglio tecnico</summary>
+                        <p className="mt-1.5">
+                          Variabili d'ambiente mancanti:{' '}
+                          {(status.missing_env as string[]).map((v, j) => (
+                            <span key={v}>{j > 0 && ', '}<code className="font-mono text-[11px] rounded bg-muted px-1 py-0.5">{v}</code></span>
+                          ))}
+                        </p>
+                      </details>
+                    )}
                     </div>
                   </div>
                 );
@@ -890,11 +827,11 @@ export default function ImpostazioniPage() {
                   <p className="text-[10px] text-muted-foreground mt-1">Token totali</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4 text-center">
-                  <p className="text-2xl font-bold text-primary">€{(totals.total_cost || 0).toFixed(4)}</p>
+                  <p className="text-2xl font-bold text-primary">{formatEuro(totals.total_cost || 0, { decimals: 4 })}</p>
                   <p className="text-[10px] text-muted-foreground mt-1">Costo totale</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4 text-center">
-                  <p className="text-2xl font-bold">€{totals.calls ? ((totals.total_cost || 0) / totals.calls).toFixed(4) : '0'}</p>
+                  <p className="text-2xl font-bold">{formatEuro(totals.calls ? (totals.total_cost || 0) / totals.calls : 0, { decimals: 4 })}</p>
                   <p className="text-[10px] text-muted-foreground mt-1">Costo medio/call</p>
                 </div>
               </div>
@@ -913,7 +850,7 @@ export default function ImpostazioniPage() {
                         <div className="flex items-center gap-4 text-xs text-muted-foreground">
                           <span>{p.calls} calls</span>
                           <span>{(p.tokens / 1000).toFixed(0)}k token</span>
-                          <span className="font-medium text-foreground">€{parseFloat(p.cost).toFixed(4)}</span>
+                          <span className="font-medium text-foreground">{formatEuro(p.cost, { decimals: 4 })}</span>
                         </div>
                       </div>
                     ))}
@@ -939,9 +876,9 @@ export default function ImpostazioniPage() {
                         </div>
                         <span className="text-muted-foreground">{call.input_tokens + call.output_tokens} tok</span>
                         <span className="text-muted-foreground">{call.duration_ms}ms</span>
-                        <span className="font-medium w-16 text-right">€{parseFloat(call.cost_eur || 0).toFixed(5)}</span>
+                        <span className="font-medium w-16 text-right">{formatEuro(call.cost_eur || 0, { decimals: 5 })}</span>
                         <span className="text-muted-foreground w-12 text-right">
-                          {new Date(call.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+                          {formatTime(call.created_at)}
                         </span>
                       </div>
                     ))}
@@ -974,7 +911,7 @@ export default function ImpostazioniPage() {
                       <p className="text-xs text-muted-foreground font-mono">{key.key_prefix || key.id?.slice(0, 8)}...</p>
                     </div>
                     <span className="text-[10px] text-muted-foreground">
-                      {key.created_at ? new Date(key.created_at).toLocaleDateString('it-IT') : ''}
+                      {key.created_at ? formatDate(key.created_at) : ''}
                     </span>
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={async () => {
                       if (await confirm({ title: 'Eliminare questa chiave?', variant: 'destructive' })) deleteKeyMutation.mutate(key.id);
@@ -1045,7 +982,7 @@ export default function ImpostazioniPage() {
                         )}
                       </p>
                       <p className="text-[10px] text-muted-foreground mt-0.5">
-                        {entry.created_at ? new Date(entry.created_at).toLocaleString('it-IT') : ''}
+                        {entry.created_at ? formatDateTime(entry.created_at) : ''}
                         {entry.user_email ? ` · ${entry.user_email}` : ''}
                       </p>
                     </div>
@@ -1085,10 +1022,6 @@ const CALENDAR_MODE_LABELS: Record<NonNullable<BackupCalendarInfo['mode']>, stri
   finalized: 'Radicale (definitivo)',
 };
 
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-}
-
 /**
  * Con il calendario su Radicale (mode diverso da postgres) e la capacità
  * `health_page`: età dell'ultimo backup coordinato (database più volume) e
@@ -1097,7 +1030,6 @@ function formatDateTime(iso: string): string {
  */
 function BackupCalendarHealth() {
   const { caps } = useCalendarV2Capabilities();
-  const localizedPath = useLocalizedPath();
   const enabled = caps?.health_page === true;
   const { data } = useQuery({
     queryKey: calV2Keys.syncState,
@@ -1143,11 +1075,11 @@ function BackupCalendarHealth() {
           </p>
         )}
         <p>
-          <Link to={localizedPath('/calendario/salute')} className="underline underline-offset-2 hover:text-foreground">Salute del calendario</Link>
+          <Link to="/calendario/salute" className="underline underline-offset-2 hover:text-foreground">Salute del calendario</Link>
           {caps?.trash && (
             <>
               {' · '}
-              <Link to={localizedPath('/calendario/cestino')} className="underline underline-offset-2 hover:text-foreground">Cestino</Link>
+              <Link to="/calendario/cestino" className="underline underline-offset-2 hover:text-foreground">Cestino</Link>
               {' e cronologia delle versioni di ogni evento, per recuperare quello che serve senza un ripristino da file'}
             </>
           )}
@@ -1297,7 +1229,7 @@ function BackupSection() {
               <p className="text-[10px] text-muted-foreground mt-1">Tabelle</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-4 text-center">
-              <p className="text-2xl font-bold">{(info?.totalRows ?? 0).toLocaleString('it-IT')}</p>
+              <p className="text-2xl font-bold">{formatNumber(info?.totalRows ?? 0)}</p>
               <p className="text-[10px] text-muted-foreground mt-1">Righe totali</p>
             </div>
           </div>

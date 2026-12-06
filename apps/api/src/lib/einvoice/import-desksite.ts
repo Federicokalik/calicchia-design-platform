@@ -20,7 +20,7 @@ import { createHash } from 'node:crypto';
 import { unzipSync } from 'fflate';
 import { XMLParser } from 'fast-xml-parser';
 import { sql, jsonb } from '../../db';
-import { loadSetting } from '../settings-store';
+import { CompanyProfileError, loadCompanyProfile, type CompanyProfile } from '../company-profile';
 import { savePrivateFile } from '../private-files';
 import { romeDate, type Tx } from '../money/ledger';
 import { fatturaXmlFrom } from './p7m';
@@ -152,10 +152,16 @@ const digits = (v: string | null | undefined) => (v ?? '').replace(/\D/g, '');
 const normVat = (v: string | null | undefined) => (v ?? '').toUpperCase().replace(/^IT/, '').replace(/[^0-9A-Z]/g, '');
 
 async function ownIds(): Promise<{ vat: string; cf: string }> {
-  const profile = await loadSetting('business.profile') as Record<string, unknown>;
-  const vat = normVat(String(profile.vat_number ?? ''));
-  const cf = String(profile.fiscal_code ?? profile.tax_code ?? '').toUpperCase().trim();
-  if (!vat && !cf) throw new EInvoiceError('Imposta prima P.IVA e codice fiscale in Impostazioni → Profilo: servono per distinguere fatture emesse e ricevute', 422);
+  let profile: CompanyProfile;
+  try {
+    profile = await loadCompanyProfile();
+  } catch (err) {
+    if (err instanceof CompanyProfileError) throw new EInvoiceError(err.message, 422);
+    throw err;
+  }
+  const vat = normVat(profile.vat_number);
+  const cf = profile.fiscal_code.toUpperCase().trim();
+  if (!vat && !cf) throw new EInvoiceError('Imposta prima P.IVA e codice fiscale in Impostazioni → Profilo aziendale: servono per distinguere fatture emesse e ricevute', 422);
   return { vat, cf };
 }
 

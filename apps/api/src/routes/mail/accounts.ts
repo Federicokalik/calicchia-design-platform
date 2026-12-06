@@ -4,6 +4,7 @@ import { currentUserId } from '../../lib/auth/current-user';
 import { encryptSecret } from '../../lib/mail/crypto';
 import { testImapConnection } from '../../lib/mail/imap-client';
 import { testSmtpConnection } from '../../lib/mail/smtp-client';
+import { notConfigured } from '../../lib/not-configured';
 
 export const mailAccounts = new Hono();
 
@@ -40,14 +41,14 @@ mailAccounts.post('/test', async (c) => {
     return c.json({ error: 'Parametri IMAP/SMTP/credenziali richiesti' }, 400);
   }
 
-  // Encrypt may throw if MAIL_ENC_KEY is missing — surface a clear error
+  // La cifratura fallisce senza MAIL_ENC_KEY: all'utente un messaggio semplice,
+  // il dettaglio tecnico nel log.
   let passwordBlob;
   try {
     passwordBlob = encryptSecret(password);
   } catch (err) {
     return c.json({
-      error: 'MAIL_ENC_KEY non configurata. Aggiungila al .env e riavvia apps/api.',
-      detail: (err as Error).message,
+      error: notConfigured('Non posso salvare la password della casella: la cifratura non è configurata', 'MAIL_ENC_KEY', err),
     }, 500);
   }
 

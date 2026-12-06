@@ -1,5 +1,6 @@
 import { esc } from './_compile';
 import { renderBrandedEmail } from './_layout';
+import { companyBrand } from '../lib/company-profile';
 
 export interface QuoteInviteInput {
   contactName?: string | null;
@@ -8,18 +9,22 @@ export interface QuoteInviteInput {
   totalLabel: string;
   validUntil?: string | null;
   quoteUrl: string;
+  /** Nome commerciale; default il profilo aziendale. */
+  brand?: string | null;
   lang?: 'it' | 'en';
 }
 
-export function renderQuoteInviteEmail(input: QuoteInviteInput) {
+export async function renderQuoteInviteEmail(input: QuoteInviteInput) {
   const lang = input.lang ?? 'it';
+  const brand = (input.brand ?? (await companyBrand()).name).trim();
+  const suffix = brand ? ` — ${brand}` : '';
   const name = input.contactName?.trim() || '';
   const greeting = lang === 'en' ? `Hi ${name}`.trim() + ',' : `Ciao ${name}`.trim() + ',';
 
   const copy =
     lang === 'en'
       ? {
-          subject: `Quote ${input.quoteNumber} — Calicchia Design`,
+          subject: `Quote ${input.quoteNumber}${suffix}`,
           preview: `Your quote is ready to review.`,
           headline: 'Your quote is ready',
           intro: `I've prepared a quote for your project. You can review it and sign it online.`,
@@ -31,7 +36,7 @@ export function renderQuoteInviteEmail(input: QuoteInviteInput) {
           footnote: 'If you have questions, just reply to this email.',
         }
       : {
-          subject: `Preventivo ${input.quoteNumber} — Calicchia Design`,
+          subject: `Preventivo ${input.quoteNumber}${suffix}`,
           preview: `Il tuo preventivo è pronto.`,
           headline: 'Il tuo preventivo è pronto',
           intro: `Ho preparato il preventivo per il tuo progetto. Puoi visualizzarlo e firmarlo online.`,
@@ -76,10 +81,12 @@ export function renderQuoteInviteEmail(input: QuoteInviteInput) {
     </mj-section>
   `;
 
-  return renderBrandedEmail({
+  const compiled = await renderBrandedEmail({
     preview: copy.preview,
     title: copy.subject,
     sectionsMjml: sections,
     lang,
-  }).then((compiled) => ({ subject: copy.subject, ...compiled }));
+    brand,
+  });
+  return { subject: copy.subject, ...compiled };
 }

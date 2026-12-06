@@ -8,6 +8,9 @@
 import { toast } from 'sonner';
 import { apiFetch, apiFetchRaw, type ApiError } from '@/lib/api';
 import type { BadgeVariant, PaymentMethod } from '@/lib/money';
+import { STATUS } from '@/lib/status';
+
+export { formatDateTime } from '@/lib/format';
 
 // ─── Tipi ───────────────────────────────
 
@@ -252,23 +255,8 @@ export const DEFAULT_EINVOICE_SETTINGS: EInvoiceSettings = {
 
 // ─── Etichette ───────────────────────────────
 
-export const STATUS_INFO: Record<EInvoiceStatus, { label: string; variant: BadgeVariant; hint: string }> = {
-  draft: { label: 'Bozza', variant: 'neutral', hint: 'Si modifica liberamente: il numero arriva quando la emetti.' },
-  issued: { label: 'Da inviare', variant: 'warning', hint: 'Emessa con numero definitivo, non ancora inviata allo SDI.' },
-  sent: { label: 'In viaggio', variant: 'info', hint: 'Inviata: lo SDI non ha ancora dato l\'esito.' },
-  delivered: { label: 'Consegnata', variant: 'success', hint: 'Lo SDI l\'ha consegnata al cliente.' },
-  not_delivered: {
-    label: 'Nel cassetto fiscale',
-    variant: 'warning',
-    hint: 'Lo SDI non è riuscito a recapitarla: è comunque emessa e il cliente la trova nel suo cassetto fiscale. Mandagli la copia di cortesia.',
-  },
-  rejected: {
-    label: 'Scartata dallo SDI',
-    variant: 'danger',
-    hint: 'Non è valida finché non la correggi e la rinvii: stesso numero e stessa data, entro 5 giorni dallo scarto.',
-  },
-  imported: { label: 'Importata', variant: 'neutral', hint: 'Dallo storico (Desksite): solo consultazione.' },
-};
+/** Stati della fattura elettronica: dalla mappa unica (lib/status.ts). */
+export const STATUS_INFO = STATUS.einvoice as Record<EInvoiceStatus, { label: string; variant: BadgeVariant; hint: string }>;
 
 /** Stati per il filtro dell'elenco, nell'ordine del ciclo di vita. */
 export const STATUS_FILTERS: Array<{ value: EInvoiceStatus; label: string }> = [
@@ -356,11 +344,7 @@ export const EXPENSE_CATEGORIES: Array<{ value: string; label: string }> = [
   { value: 'other', label: 'Altro' },
 ];
 
-export const RECEIVED_STATUS: Record<ReceivedStatus, { label: string; variant: BadgeVariant }> = {
-  to_review: { label: 'Da controllare', variant: 'warning' },
-  confirmed: { label: 'Registrata come spesa', variant: 'success' },
-  ignored: { label: 'Ignorata', variant: 'neutral' },
-};
+export const RECEIVED_STATUS: Record<ReceivedStatus, { label: string; variant: BadgeVariant }> = STATUS.einvoiceReceived;
 
 export const IMPORT_ACTIONS: Record<ImportAction, { label: string; variant: BadgeVariant; hint: string }> = {
   import: { label: 'Da importare', variant: 'success', hint: 'Fatture e note di credito emesse che entrano nel gestionale.' },
@@ -438,25 +422,21 @@ export function daysSince(iso: string | null | undefined): number | null {
   return Math.floor((Date.now() - t) / 86_400_000);
 }
 
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('it-IT', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome',
-  });
-}
-
 // ─── Dati mancanti per l'emissione ───────────────────────────────
 
+// Percorsi nel profilo aziendale (business.profile, schema annidato).
 const PROFILE_FIELDS: Record<string, string> = {
+  'owner.first_name': 'Nome del titolare',
+  'owner.last_name': 'Cognome del titolare',
+  company_name: 'Denominazione sociale',
   vat_number: 'Partita IVA',
   fiscal_code: 'Codice fiscale',
-  address_street: 'Via',
-  address_zip: 'CAP',
-  address_city: 'Città',
-  address_province: 'Provincia',
-  company_name: 'Nome o ragione sociale',
+  tax_regime: 'Regime fiscale',
+  'address.street': 'Via',
+  'address.postal_code': 'CAP',
+  'address.city': 'Comune',
+  'address.province': 'Provincia',
+  'address.country': 'Paese',
 };
 
 const CUSTOMER_FIELDS: Record<string, string> = {
@@ -475,9 +455,9 @@ export interface MissingData {
 }
 
 /**
- * I campi mancanti dell'API (`business.profile.vat_number`,
+ * I campi mancanti dell'API (`business.profile.owner.last_name`,
  * `customer.billing_address.city (…)`) in italiano, divisi fra il tuo
- * profilo (Impostazioni → Profilo) e i dati del cliente.
+ * profilo (Impostazioni → Profilo aziendale) e i dati del cliente.
  */
 export function describeMissing(missing: unknown): MissingData | null {
   if (!Array.isArray(missing) || missing.length === 0) return null;

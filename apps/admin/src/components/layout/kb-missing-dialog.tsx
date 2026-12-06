@@ -39,7 +39,7 @@ export function KbMissingDialog() {
   const navigate = useNavigate();
   // Solo nei preventivi (unica funzione che usa la KB): prima il dialog si
   // apriva da solo all'ingresso in dashboard, sopra il banner con lo stesso avviso.
-  const onSettings = !/^\/(preventivi|quotes)(\/|$)/.test(location.pathname);
+  const onSettings = !/^\/preventivi(\/|$)/.test(location.pathname);
 
   const { data } = useQuery<KbStatusResponse>({
     queryKey: ['kb-status'],

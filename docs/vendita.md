@@ -9,7 +9,9 @@
 | `quote_installments` | Le rate di ogni modalità, in percentuale (somma 100), con la regola di scadenza: `on_sign` (alla firma), `days_after_sign` (N giorni dopo la firma), `date` (data fissa), `milestone` (a una fase del lavoro, senza data finché la fase non arriva). |
 | `quotes.chosen_payment_option_id` | La modalità scelta dal cliente alla firma. |
 | `payment_schedules.quote_installment_id` | La rata del preventivo da cui nasce la rata del progetto (al più una, vincolo unico). |
-| `quotes_v2` (vista) | Compatibilità per i workflow salvati e per l'immagine precedente durante il deploy. **Si elimina in F8.** |
+| `quotes.supplier_snapshot` | Il fornitore (profilo aziendale e conto predefinito) congelato alla firma: la copia firmata rigenerata e l'email della firma usano questo, non il profilo di oggi. Si scrive una volta e poi non cambia (trigger, migrazione 187). |
+
+La vista di compatibilità `quotes_v2` è stata eliminata nella migrazione 188 (fase 8); la rotta `/api/quotes-v2` resta com'è.
 
 Importi (centesimi): base = importo fisso, oppure totale scontato + bollo, oppure totale + bollo (bollo 2 € sopra 77,47 €, dalle impostazioni del preventivo); ogni rata è la sua percentuale della base, l'ultima assorbe l'arrotondamento. È la stessa formula del PDF.
 
@@ -36,7 +38,7 @@ Importi (centesimi): base = importo fisso, oppure totale scontato + bollo, oppur
 ## Copia firmata
 
 - Dopo il commit si genera il **PDF firmato** in `signed_pdf_path` (il documento letto prima della firma resta in `pdf_path`); `signed_pdf_sha256` è l'hash del file. Ogni copia generata lascia il suo hash nel registro della firma (`signed_pdf_generated`).
-- Il PDF va al firmatario come allegato dell'email di conferma, con la modalità scelta, le rate (importi e scadenze) e l'IBAN. Senza PDF l'email non parte.
+- Il PDF va al firmatario come allegato dell'email di conferma, con la modalità scelta, le rate (importi e scadenze) e l'IBAN dello snapshot del fornitore (Impostazioni → Conti bancari al momento della firma). Senza PDF l'email non parte.
 - Ogni tentativo è nel registro (`signed_copy_sent` / `signed_copy_failed`). Il job **quote-signed-copy** (ogni 5 minuti) riprova le copie non consegnate degli ultimi 7 giorni, al massimo 3 volte.
 - Scheda del preventivo → riquadro *Firmato*: PDF firmato, SHA-256 del file, hash della firma, ultimo invio o ultimo errore, **Rigenera e reinvia** (`POST /api/quotes-v2/:id/signed-copy`). "Genera PDF" su un preventivo firmato restituisce la copia già consegnata, non ne crea una nuova.
 

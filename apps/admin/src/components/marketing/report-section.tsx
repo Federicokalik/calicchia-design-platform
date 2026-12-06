@@ -17,6 +17,7 @@ import { apiFetch } from '@/lib/api';
 import type { CampaignReport, CampaignChannel, ReportPeriod } from '@/types/marketing';
 import { metricsForChannel, deriveKpis, DERIVED_KPI_LABELS, type DerivedKpis } from '@/lib/marketing-metrics';
 import { format } from 'date-fns';
+import { formatDate, formatEuro, formatNumber, formatPercent } from '@/lib/format';
 
 const PERIOD_LABELS: Record<ReportPeriod, string> = {
   daily: 'Giornaliero',
@@ -28,10 +29,10 @@ const PERIOD_LABELS: Record<ReportPeriod, string> = {
 
 function formatKpi(key: keyof DerivedKpis, value: number | null): string {
   if (value === null) return '—';
-  if (key === 'ctr' || key === 'conversionRate') return `${value.toFixed(1)}%`;
-  if (key === 'cpl' || key === 'cpc') return `€${value.toFixed(2)}`;
-  if (key === 'roas') return `${value.toFixed(2)}×`;
-  return String(value);
+  if (key === 'ctr' || key === 'conversionRate') return formatPercent(value, 1);
+  if (key === 'cpl' || key === 'cpc') return formatEuro(value);
+  if (key === 'roas') return `${formatNumber(value, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}×`;
+  return formatNumber(value);
 }
 
 export function ReportSection({ campaignId, channel }: { campaignId: string; channel: CampaignChannel }) {
@@ -88,7 +89,7 @@ export function ReportSection({ campaignId, channel }: { campaignId: string; cha
               <div key={r.id} className="rounded-lg border bg-card p-4">
                 <div className="flex items-center justify-between mb-2">
                   <p className="text-sm font-medium">
-                    {new Date(r.report_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}
+                    {formatDate(r.report_date)}
                   </p>
                   <span className="text-xs text-muted-foreground">{PERIOD_LABELS[r.report_period]}</span>
                 </div>

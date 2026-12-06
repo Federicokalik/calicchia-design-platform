@@ -28,11 +28,13 @@ export function KbWarningBanner() {
   // La knowledge base serve solo al generatore di preventivi: l'avviso compare
   // lì e non più su ogni pagina (occupava spazio ovunque e si confondeva con
   // il tab "Knowledge" del Second Brain).
-  const onQuotes = /^\/(preventivi|quotes)(\/|$)/.test(location.pathname);
+  const onQuotes = /^\/preventivi(\/|$)/.test(location.pathname);
 
   const { data } = useQuery<KbHealth>({
     queryKey: ['kb-health'],
     queryFn: () => apiFetch('/api/health/kb'),
+    // Fuori dai preventivi l'avviso non compare: niente richiesta ogni minuto.
+    enabled: onQuotes,
     refetchInterval: 60_000,
     staleTime: 30_000,
   });

@@ -10,6 +10,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { apiFetch } from '@/lib/api';
+import { formatEuro } from '@/lib/format';
 
 interface Props {
   linkId: string;
@@ -18,10 +19,6 @@ interface Props {
   refundedAmount: number;
   currency: string;
   disabled?: boolean;
-}
-
-function fmtEur(amount: number, currency = 'EUR') {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount);
 }
 
 export function RefundButton({ linkId, provider, linkAmount, refundedAmount, currency, disabled }: Props) {
@@ -76,16 +73,16 @@ export function RefundButton({ linkId, provider, linkAmount, refundedAmount, cur
           <DialogHeader>
             <DialogTitle>Rimborsa pagamento</DialogTitle>
             <DialogDescription>
-              Pagato: <strong>{fmtEur(linkAmount, currency)}</strong> ·
-              Rimborsato: <strong>{fmtEur(refundedAmount, currency)}</strong> ·
-              Rimanente: <strong>{fmtEur(remaining, currency)}</strong>
+              Pagato: <strong>{formatEuro(linkAmount, { currency })}</strong> ·
+              Rimborsato: <strong>{formatEuro(refundedAmount, { currency })}</strong> ·
+              Rimanente: <strong>{formatEuro(remaining, { currency })}</strong>
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-3">
             <div>
               <Label htmlFor="refund-amount">
-                Importo da rimborsare (lascia vuoto per rimborso completo di {fmtEur(remaining, currency)})
+                Importo da rimborsare (lascia vuoto per rimborso completo di {formatEuro(remaining, { currency })})
               </Label>
               <Input
                 id="refund-amount"
@@ -95,7 +92,7 @@ export function RefundButton({ linkId, provider, linkAmount, refundedAmount, cur
                 max={remaining}
                 value={amount}
                 onChange={(e) => setAmount(e.target.value)}
-                placeholder={`Max ${fmtEur(remaining, currency)}`}
+                placeholder={`Max ${formatEuro(remaining, { currency })}`}
               />
             </div>
 
@@ -126,8 +123,8 @@ export function RefundButton({ linkId, provider, linkAmount, refundedAmount, cur
               {refundMutation.isPending
                 ? 'Rimborso in corso…'
                 : isFullRefund
-                  ? `Rimborsa ${fmtEur(remaining, currency)}`
-                  : `Rimborsa ${fmtEur(parseFloat(amount) || 0, currency)}`}
+                  ? `Rimborsa ${formatEuro(remaining, { currency })}`
+                  : `Rimborsa ${formatEuro(parseFloat(amount) || 0, { currency })}`}
             </Button>
           </DialogFooter>
         </DialogContent>

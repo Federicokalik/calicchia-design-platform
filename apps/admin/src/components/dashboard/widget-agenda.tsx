@@ -61,9 +61,11 @@ interface AgendaEvent {
 
 export function WidgetAgenda() {
   const { t, formatDate, formatDateTime } = useI18n();
-  const { caps } = useCalendarV2Capabilities();
-  // Con le occorrenze v2 gli eventi arrivano da /occurrences e /overlays, altrimenti da /events v1.
+  const { caps, isLoading: capsLoading } = useCalendarV2Capabilities();
+  // Gli eventi arrivano da /occurrences e /overlays della v2. Senza la capacità (mode postgres o
+  // cutover, capacità in errore) il widget mostra i soli task e lo dice, invece di un'agenda vuota.
   const useOccurrences = !!caps?.occurrences;
+  const eventsUnavailable = !capsLoading && !useOccurrences;
   const [win, setWin] = useState<AgendaWindow>('today');
   const [visible, setVisible] = useState(PAGE_SIZE);
 
@@ -80,56 +82,40 @@ export function WidgetAgenda() {
     setVisible(PAGE_SIZE);
   };
 
-  // Caldes Calendar — eventi multi-calendario della finestra (sostituisce Google Calendar + Cal.com)
-  const { data: events = [], isLoading: eventsLoading } = useQuery({
-    queryKey: ['agenda-events', useOccurrences ? 'v2' : 'v1', fromIso, toIso],
+  // Caldes Calendar — eventi multi-calendario della finestra (occorrenze e sovrapposizioni v2)
+  const { data: events = [], isLoading: eventsQueryLoading } = useQuery({
+    queryKey: ['agenda-events', 'v2', fromIso, toIso],
     queryFn: async (): Promise<AgendaEvent[]> => {
-      if (useOccurrences) {
-        const [occ, overlays] = await Promise.all([
-          listOccurrencesV2({ from: fromIso, to: toIso }),
-          listOverlaysV2({ from: fromIso, to: toIso }),
-        ]);
-        return [
-          ...occ.occurrences
-            .filter((o) => o.status !== 'cancelled')
-            .map((o) => ({
-              id: `${o.object_id}-${o.recurrence_key}-${o.start_utc}`,
-              start: o.start_utc,
-              end: o.end_utc,
-              allDay: o.all_day,
-              startDate: o.start_date,
-              title: o.summary ?? '',
-              location: o.location,
-              url: null,
-            })),
-          ...overlays.items.map((o) => ({
-            id: `overlay-${o.object_id}-${o.recurrence_key}-${o.start_utc}`,
+      const [occ, overlays] = await Promise.all([
+        listOccurrencesV2({ from: fromIso, to: toIso }),
+        listOverlaysV2({ from: fromIso, to: toIso }),
+      ]);
+      return [
+        ...occ.occurrences
+          .filter((o) => o.status !== 'cancelled')
+          .map((o) => ({
+            id: `${o.object_id}-${o.recurrence_key}-${o.start_utc}`,
             start: o.start_utc,
             end: o.end_utc,
             allDay: o.all_day,
             startDate: o.start_date,
             title: o.summary ?? '',
-            location: null,
+            location: o.location,
             url: null,
           })),
-        ];
-      }
-      try {
-        const data = await apiFetch(`/api/admin/calendar/events?from=${fromIso}&to=${toIso}`);
-        return ((data?.events || []) as Array<Record<string, any>>)
-          .filter((ev) => ev.status !== 'cancelled')
-          .map((ev) => ({
-            id: `event-${ev.id}-${ev.start_time}`,
-            start: ev.start_time,
-            end: ev.end_time,
-            allDay: !!ev.all_day,
-            startDate: null,
-            title: ev.summary,
-            location: ev.location ?? null,
-            url: ev.url ?? null,
-          }));
-      } catch { return []; }
+        ...overlays.items.map((o) => ({
+          id: `overlay-${o.object_id}-${o.recurrence_key}-${o.start_utc}`,
+          start: o.start_utc,
+          end: o.end_utc,
+          allDay: o.all_day,
+          startDate: o.start_date,
+          title: o.summary ?? '',
+          location: null,
+          url: null,
+        })),
+      ];
     },
+    enabled: useOccurrences,
     staleTime: 30_000,
   });
 
@@ -220,6 +206,7 @@ export function WidgetAgenda() {
   const emptyKey = win === 'today'
     ? 'dashboard.widgets.agenda.empty'
     : win === 'tomorrow' ? 'dashboard.widgets.agenda.emptyTomorrow' : 'dashboard.widgets.agenda.emptyWeek';
+  const eventsLoading = capsLoading || (useOccurrences && eventsQueryLoading);
   const loading = eventsLoading || tasksQuery.isLoading;
 
   return (
@@ -246,6 +233,12 @@ export function WidgetAgenda() {
           ))}
         </div>
       </div>
+
+      {eventsUnavailable && (
+        <p data-testid="cal-agenda-events-unavailable" className="px-4 pb-1 text-[11px] text-muted-foreground">
+          Eventi del calendario non disponibili in questo momento: l&apos;agenda mostra solo i task.
+        </p>
+      )}
 
       <div className="flex-1 overflow-y-auto scrollbar-thin px-4 pb-4">
         {!loading && total === 0 ? (

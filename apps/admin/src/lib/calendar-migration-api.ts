@@ -16,7 +16,6 @@
  */
 
 import { API_BASE, apiFetchRaw, refreshAdminSession, sessionState } from './api';
-import { getStoredAdminLocale, toIntlLocale } from './i18n-storage';
 
 const BASE = '/api/admin/calendar/migration';
 
@@ -934,9 +933,6 @@ function isAuthRedirectExempt(): boolean {
 async function migrationFetch(path: string, init: RequestInit = {}, retryAuth = true): Promise<Response> {
   const headers = new Headers(init.headers);
   if (!headers.has('Content-Type') && init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const locale = getStoredAdminLocale();
-  headers.set('Accept-Language', toIntlLocale(locale));
-  headers.set('X-Admin-Locale', locale);
   const res = await fetch(`${API_BASE}${BASE}${path}`, { ...init, headers, credentials: 'include' });
   if (res.ok) {
     sessionState.lastActivity = Date.now();
@@ -1097,13 +1093,7 @@ export const migrationApi = {
 
 // ─── Formattazione ───────────────────────────────
 
-const DATE_TIME = new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Europe/Rome' });
-
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? DATE_TIME.format(d) : '—';
-}
+export { formatDateTime } from '@/lib/format';
 
 /** "3 min fa", "2 h fa", "ieri"... */
 export function formatAgo(iso: string | null | undefined, now: number = Date.now()): string {

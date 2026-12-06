@@ -13,6 +13,7 @@
  */
 
 import { SITE } from './site';
+import type { SiteConfig } from './types';
 import type { Locale } from '@/lib/i18n';
 
 const PERSON_ID = `${SITE.url}/#federico`;
@@ -83,7 +84,11 @@ function normalizeAreaServed(area?: AreaServedInput) {
 /* ------------------------------------------------------------------ */
 /* Person — Federico Calicchia                                         */
 /* ------------------------------------------------------------------ */
-export function personSchema(locale: Locale = 'it') {
+/**
+ * `site`: la configurazione del sito con i dati del profilo aziendale
+ * (getSiteConfig() nel layout); di default i valori del file.
+ */
+export function personSchema(locale: Locale = 'it', site: SiteConfig = SITE) {
   return {
     '@context': 'https://schema.org',
     '@type': 'Person',
@@ -103,7 +108,7 @@ export function personSchema(locale: Locale = 'it') {
     knowsAbout: PERSON_KNOWS_ABOUT[locale],
     address: {
       '@type': 'PostalAddress',
-      streetAddress: 'Via Scifelli 74',
+      streetAddress: site.contact.street ?? SITE.contact.street,
       addressLocality: SITE.geo.city,
       addressRegion: SITE.geo.region,
       postalCode: SITE.geo.postalCode,
@@ -116,6 +121,8 @@ export function personSchema(locale: Locale = 'it') {
 /* LocalBusiness / ProfessionalService                                 */
 /* ------------------------------------------------------------------ */
 export interface LocalBusinessArgs {
+  /** Configurazione del sito (profilo aziendale); default i valori del file. */
+  site?: SiteConfig;
   comune?: string;
   areaServed?: string[];
   locale?: Locale;
@@ -131,6 +138,7 @@ export interface LocalBusinessArgs {
 
 export function localBusinessSchema(args: LocalBusinessArgs = {}) {
   const locale = args.locale ?? 'it';
+  const site = args.site ?? SITE;
   const areaServed =
     args.areaServed && args.areaServed.length > 0
       ? args.areaServed
@@ -176,11 +184,11 @@ export function localBusinessSchema(args: LocalBusinessArgs = {}) {
     description: SITE.description,
     founder: { '@id': PERSON_ID },
     provider: { '@id': PERSON_ID },
-    telephone: SITE.contact.phone,
-    email: SITE.contact.email,
+    telephone: site.contact.phone,
+    email: site.contact.email,
     address: {
       '@type': 'PostalAddress',
-      streetAddress: 'Via Scifelli 74',
+      streetAddress: site.contact.street ?? SITE.contact.street,
       addressLocality: SITE.geo.city,
       addressRegion: SITE.geo.region,
       postalCode: SITE.geo.postalCode,

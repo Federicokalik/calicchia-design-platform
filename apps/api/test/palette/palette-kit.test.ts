@@ -15,7 +15,6 @@ import { api } from '../helpers/http';
 import {
   cleanupPaletteKit,
   paletteKitTesting,
-  PALETTE_KIT_LIST_NAME,
   runPaletteKitSender,
 } from '../../src/lib/palette-kit';
 import { renderBrandKitHtml } from '../../src/lib/palette-kit/document';
@@ -134,11 +133,14 @@ test('richiesta → conferma → PDF allegato all’email di benvenuto', async (
   assert.equal(confirmed.status, 200, confirmed.text);
   assert.match(confirmed.text, /Iscrizione confermata/);
 
-  const [after] = await sql<Array<{ email_consent: string }>>`SELECT email_consent FROM mkt_contacts WHERE id = ${contact.id}`;
+  const [after] = await sql<Array<{ email_consent: string; consent_basis: string; optin_confirmed_ip: string | null; optin_user_agent: string | null }>>`
+    SELECT email_consent, consent_basis, optin_confirmed_ip, optin_user_agent FROM mkt_contacts WHERE id = ${contact.id}`;
   assert.equal(after.email_consent, 'confirmed');
+  assert.equal(after.consent_basis, 'double_optin', 'conferma con prova (186)');
+  assert.ok(after.optin_confirmed_ip, 'IP della conferma');
   const [member] = await sql`
     SELECT 1 FROM mkt_list_members m JOIN mkt_lists l ON l.id = m.list_id
-    WHERE m.contact_id = ${contact.id} AND l.name = ${PALETTE_KIT_LIST_NAME}`;
+    WHERE m.contact_id = ${contact.id} AND l.system_key = 'newsletter'`;
   assert.ok(member, 'iscritto alla lista della newsletter');
 
   // L'invio parte subito dopo la conferma.

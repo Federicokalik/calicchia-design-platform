@@ -15,6 +15,7 @@ import { MonoLabel } from '@/components/ui/MonoLabel';
 import { Button } from '@/components/ui/Button';
 import { useCaptcha } from '@/hooks/useCaptcha';
 import { useRuntimeConfig } from '@/lib/runtime-config';
+import { useSiteConfig } from '@/lib/use-site-config';
 
 // Italian copy keyed by the API enum values (request_type).
 const REQUEST_TYPE_LABELS: Record<PrivacyRequestType, string> = {
@@ -36,6 +37,8 @@ const API_BASE =
   process.env.NEXT_PUBLIC_API_URL ?? process.env.PORTAL_API_URL ?? 'http://localhost:3001';
 
 export function PrivacyRequestForm() {
+  // Email del titolare: quella dei contatti del sito (profilo aziendale).
+  const titolareEmail = useSiteConfig().contact.email;
   const [state, setState] = useState<FormState>({ kind: 'idle' });
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof PrivacyRequestInput, string>>>({});
   const { config } = useRuntimeConfig();
@@ -109,7 +112,7 @@ export function PrivacyRequestForm() {
         message:
           error instanceof Error
             ? `Invio fallito: ${error.message}`
-            : 'Invio fallito. Riprova tra qualche minuto o scrivimi a mail@calicchia.design.',
+            : `Invio fallito. Riprova tra qualche minuto o scrivimi a ${titolareEmail}.`,
       });
     }
   };
@@ -130,11 +133,11 @@ export function PrivacyRequestForm() {
           Ho ricevuto la tua richiesta. Risposta entro 30 giorni come previsto dal
           GDPR. Se urgente, scrivimi direttamente a{' '}
           <a
-            href="mailto:mail@calicchia.design"
+            href={`mailto:${titolareEmail}`}
             className="underline"
             style={{ color: 'var(--color-accent-deep)' }}
           >
-            mail@calicchia.design
+            {titolareEmail}
           </a>
           .
         </p>

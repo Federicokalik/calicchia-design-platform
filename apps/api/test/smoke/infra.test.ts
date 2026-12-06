@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { parseTestDatabaseUrl, TEST_DATABASE, withEnv } from '../helpers/env';
-import { SEED_CALENDAR_SLUGS, sql, testPrefix } from '../helpers/db';
+import { SEED_CALENDAR_SLUGS, SEED_EVENT_TYPE_SLUGS, sql, testPrefix } from '../helpers/db';
 import {
   api,
   bookingManagePath,
@@ -26,6 +26,8 @@ import {
 import { OFFICE_HOURS, romeIso, useFixtures } from '../helpers/fixtures';
 import { createNormalizer } from '../helpers/normalize';
 import { freezeTime, restoreTime } from '../helpers/clock';
+import { buildFeedUrl, getCalendar } from '../../src/lib/calendar/calendars';
+import { listOccurrences } from '../../src/lib/calendar/events';
 
 const fx = useFixtures('smoke-infra', { resetBaseline: true });
 
@@ -107,7 +109,7 @@ test('app: health, JWT admin, ruoli, sessione scaduta e 404', async () => {
   assert.equal(health.status, 200);
   assert.equal(health.json.checks.database, 'ok');
 
-  const path = '/api/admin/calendar/calendars';
+  const path = '/api/admin/calendar/event-types';
   assert.equal((await api.get(path)).status, 401);
   const client = await api.get(path, { auth: { bearer: await signTestToken({ role: 'client' }) } });
   assert.equal(client.status, 403);
@@ -117,8 +119,8 @@ test('app: health, JWT admin, ruoli, sessione scaduta e 404', async () => {
   const admin = await api.get(path, { auth: 'admin' });
   assert.equal(admin.status, 200);
   assert.deepEqual(
-    admin.json.calendars.map((c: { slug: string }) => c.slug).sort(),
-    [...SEED_CALENDAR_SLUGS].sort(),
+    admin.json.event_types.map((t: { slug: string }) => t.slug).sort(),
+    [...SEED_EVENT_TYPE_SLUGS].sort(),
   );
   // ensureTestAdmin crea le righe users/profiles richieste dalle foreign key.
   const [profile] = await sql<Array<{ role: string }>>`SELECT role FROM profiles WHERE id = ${TEST_ADMIN.id}::uuid`;
@@ -153,13 +155,10 @@ test('fixture: calendario, evento singolo, all-day e serie con exdate e override
   assert.equal(master.rrule, 'FREQ=DAILY;COUNT=5');
   assert.equal(overrides.length, 2);
 
-  const res = await api.get('/api/admin/calendar/events', {
-    auth: 'admin',
-    query: { calendar_id: cal.id, from: '2027-01-04T00:00:00Z', to: '2027-01-11T00:00:00Z' },
-  });
-  assert.equal(res.status, 200);
-  const seen = res.json.events.map((e: { summary: string; start_time: string; all_day: boolean; is_override: boolean }) =>
-    [e.summary.replace(`${fx.prefix} `, ''), e.start_time, e.all_day, e.is_override]);
+  // Occorrenze espanse dalla facade (PgLegacyStore), come le legge il backend in mode postgres.
+  const occurrences = await listOccurrences({ calendarId: cal.id, fromIso: '2027-01-04T00:00:00Z', toIso: '2027-01-11T00:00:00Z' });
+  const seen = occurrences.map((e) =>
+    [e.summary.replace(`${fx.prefix} `, ''), new Date(e.start_time).toISOString(), e.all_day, e.is_override]);
   assert.deepEqual(seen, [
     ['Standup', '2027-01-04T07:00:00.000Z', false, false],
     ['Standup', '2027-01-05T09:00:00.000Z', false, true],
@@ -168,12 +167,14 @@ test('fixture: calendario, evento singolo, all-day e serie con exdate e override
     ['Standup', '2027-01-08T07:00:00.000Z', false, false],
   ]);
 
-  // Normalizzazione di una risposta reale: id, token e timestamp sostituiti,
-  // campi semantici e ordine delle chiavi intatti.
+  // Normalizzazione di un DTO reale del calendario serializzato in JSON: id,
+  // token e timestamp sostituiti, campi semantici e ordine delle chiavi intatti.
   const n = createNormalizer().alias(cal.id, 'cal:lavoro');
-  const detail = await api.get(`/api/admin/calendar/calendars/${cal.slug}`, { auth: 'admin' });
-  const normalized = n.normalize(detail.json) as { calendar: Record<string, unknown> };
-  assert.deepEqual(Object.keys(normalized.calendar), Object.keys(detail.json.calendar));
+  const stored = await getCalendar(cal.slug);
+  assert.ok(stored);
+  const detail = JSON.parse(JSON.stringify({ calendar: { ...stored, ics_feed_url: buildFeedUrl(stored) } }));
+  const normalized = n.normalize(detail) as { calendar: Record<string, unknown> };
+  assert.deepEqual(Object.keys(normalized.calendar), Object.keys(detail.calendar));
   assert.equal(normalized.calendar.id, '<cal:lavoro>');
   assert.equal(normalized.calendar.slug, cal.slug);
   assert.equal(normalized.calendar.created_at, '<timestamp>');

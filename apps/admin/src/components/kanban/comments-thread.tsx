@@ -3,6 +3,7 @@ import { Send, Lock, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import type { ProjectComment } from '@/types/projects';
 import { MessageText } from '@/components/shared/message-text';
+import { formatDateTime } from '@/lib/format';
 
 interface CommentsThreadProps {
   comments: ProjectComment[];
@@ -48,7 +49,7 @@ export function CommentsThread({ comments, currentUserId, onAdd, onDelete }: Com
                 </div>
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] text-muted-foreground">
-                    {new Date(comment.created_at).toLocaleString('it-IT', {
+                    {formatDateTime(comment.created_at, {
                       day: 'numeric',
                       month: 'short',
                       hour: '2-digit',

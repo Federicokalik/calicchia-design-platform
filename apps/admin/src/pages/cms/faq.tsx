@@ -63,7 +63,7 @@ const EMPTY_DRAFT: DraftRow = {
 };
 
 export default function FaqCmsPage() {
-  useTopbar({ title: 'CMS — FAQ', subtitle: 'Domande frequenti per /faq e per /perche-scegliere-me.' });
+  useTopbar({ title: 'CMS — FAQ', subtitle: 'Domande frequenti delle pagine «FAQ» e «Perché scegliere me».' });
 
   const queryClient = useQueryClient();
   const confirm = useConfirm();
@@ -256,7 +256,7 @@ export default function FaqCmsPage() {
       {rows.length === 0 ? (
         <EmptyState
           title="Nessuna FAQ"
-          description="Aggiungi la prima FAQ qui sopra. Finché la sezione è vuota, il sito usa le FAQ hardcoded di apps/sito-v3/src/data/faqs.ts o perchi-faqs.ts."
+          description="Aggiungi la prima FAQ qui sopra. Finché la sezione è vuota, il sito mostra le domande predefinite."
         />
       ) : (
         <div className="space-y-8">

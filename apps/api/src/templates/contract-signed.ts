@@ -1,5 +1,6 @@
 import { esc } from './_compile';
 import { renderBrandedEmail } from './_layout';
+import { companyBrand } from '../lib/company-profile';
 
 export interface ContractSignedPaymentLine {
   label: string;
@@ -14,22 +15,26 @@ export interface ContractSignedInput {
   signedAt: string;
   /** Modalità scelta alla firma e le sue rate (importi e scadenze già formattati). */
   payment?: { option: string; method?: string | null; lines: ContractSignedPaymentLine[] } | null;
-  /** Coordinate per il bonifico (impostazioni del preventivo). */
+  /** Coordinate per il bonifico (snapshot del fornitore alla firma). */
   bank?: { holder?: string | null; iban: string; bic?: string | null } | null;
+  /** Nome commerciale del fornitore (snapshot); default il profilo aziendale. */
+  brand?: string | null;
   lang?: 'it' | 'en';
 }
 
 const ROW = 'padding:8px 0;color:#5C5C58;font-size:12px;text-transform:uppercase;letter-spacing:2px;';
 
-export function renderContractSignedEmail(input: ContractSignedInput) {
+export async function renderContractSignedEmail(input: ContractSignedInput) {
   const lang = input.lang ?? 'it';
+  const brand = (input.brand ?? (await companyBrand()).name).trim();
+  const suffix = brand ? ` — ${brand}` : '';
   const name = input.contactName?.trim() || '';
   const greeting = lang === 'en' ? `Hi ${name}`.trim() + ',' : `Ciao ${name}`.trim() + ',';
 
   const copy =
     lang === 'en'
       ? {
-          subject: `Quote "${input.quoteTitle}" signed — Calicchia Design`,
+          subject: `Quote "${input.quoteTitle}" signed${suffix}`,
           preview: 'Confirmation: we received your signed quote. The signed copy is attached.',
           headline: 'Quote signed',
           intro: `We confirm receipt of your signed quote "${input.quoteTitle}". The signed copy is attached to this email.`,
@@ -43,7 +48,7 @@ export function renderContractSignedEmail(input: ContractSignedInput) {
           nextSteps: 'You will receive next-step communications from us in the coming days.',
         }
       : {
-          subject: `Preventivo "${input.quoteTitle}" firmato — Calicchia Design`,
+          subject: `Preventivo "${input.quoteTitle}" firmato${suffix}`,
           preview: 'Conferma: abbiamo ricevuto il preventivo firmato. In allegato la copia firmata.',
           headline: 'Preventivo firmato',
           intro: `Confermiamo la ricezione del preventivo "${input.quoteTitle}" firmato. In allegato trovi la copia firmata.`,
@@ -104,10 +109,12 @@ export function renderContractSignedEmail(input: ContractSignedInput) {
     </mj-section>
   `;
 
-  return renderBrandedEmail({
+  const compiled = await renderBrandedEmail({
     preview: copy.preview,
     title: copy.subject,
     sectionsMjml: sections,
     lang,
-  }).then((compiled) => ({ subject: copy.subject, ...compiled }));
+    brand,
+  });
+  return { subject: copy.subject, ...compiled };
 }

@@ -2,10 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import {
   Users, Send, Eye, MousePointerClick, Mail, MessageCircle, TrendingUp,
 } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
 import { useTopbar } from '@/hooks/use-topbar';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface Analytics {
   contacts: { total: number; warm: number; cold: number; confirmed: number; unsubscribed: number; wa_opted_in: number };
@@ -86,7 +86,7 @@ export default function MarketingAnalyticsPage() {
                   <div className="flex items-center gap-2 min-w-0">
                     {c.channel === 'email' ? <Mail className="h-3.5 w-3.5 text-muted-foreground" /> : <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />}
                     <span className="text-sm font-medium truncate">{c.name}</span>
-                    <Badge variant="outline" className="text-[10px]">{c.status}</Badge>
+                    <StatusBadge domain="emailCampaign" status={c.status} className="text-[10px]" />
                   </div>
                   <div className="flex items-center gap-4 text-xs text-muted-foreground shrink-0">
                     <span>{c.total_sent}/{c.total_recipients} inviate</span>

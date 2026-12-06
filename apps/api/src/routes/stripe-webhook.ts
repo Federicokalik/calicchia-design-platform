@@ -7,9 +7,35 @@ import { maskPII } from '../lib/webhook-sanitize';
 import { captureException } from '../lib/bugsink';
 import { logger } from '../lib/logger';
 import { syncCustomerFromStripe } from '../lib/stripe-customer-sync';
-import { defaultTaxRate } from '../lib/tax/default-rate';
 
 const log = logger.child({ scope: 'stripe-webhook' });
+
+/**
+ * Abbonamento di una fattura Stripe: dalla mappatura scritta dagli eventi
+ * invoice.* (fase 8), poi dallo storico invoices, infine chiedendolo a Stripe
+ * (il payment_intent può arrivare prima dell'evento della fattura).
+ */
+async function subscriptionForStripeInvoice(stripeInvoiceId: string): Promise<{ subscription_id: string | null } | null> {
+  const [mapped] = await sql`
+    SELECT subscription_id FROM stripe_invoice_subscriptions WHERE stripe_invoice_id = ${stripeInvoiceId}
+    UNION ALL
+    SELECT subscription_id FROM invoices WHERE stripe_invoice_id = ${stripeInvoiceId}
+    LIMIT 1
+  ` as Array<{ subscription_id: string | null }>;
+  if (mapped) return mapped;
+  if (!isStripeConfigured()) return null;
+  try {
+    const remote = await stripe.invoices.retrieve(stripeInvoiceId);
+    const subRef = (remote as unknown as { subscription?: string | { id: string } | null }).subscription;
+    if (!subRef) return { subscription_id: null };
+    const subId = typeof subRef === 'string' ? subRef : subRef.id;
+    const [sub] = await sql`SELECT id FROM subscriptions WHERE stripe_subscription_id = ${subId}` as Array<{ id: string }>;
+    return { subscription_id: sub?.id ?? null };
+  } catch (err) {
+    log.warn({ err, stripeInvoiceId }, 'fattura Stripe non recuperata: incasso senza abbonamento');
+    return null;
+  }
+}
 
 export const stripeWebhook = new Hono();
 
@@ -198,44 +224,25 @@ stripeWebhook.post('/', async (c) => {
           });
         }
 
-        const [customer] = await sql`SELECT id FROM customers WHERE stripe_customer_id = ${stripeCustomerId}`;
-        if (customer) {
-          let subscriptionId = null;
-          if (invoice.subscription) {
-            const subId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription.id;
-            const [sub] = await sql`SELECT id FROM subscriptions WHERE stripe_subscription_id = ${subId}`;
-            subscriptionId = sub?.id;
+        // Fase 8: la tabella invoices è uno storico in sola lettura. Della
+        // fattura Stripe serve solo sapere a quale abbonamento appartiene, per
+        // collegare l'incasso del payment_intent (registro, fase 3); il
+        // documento fiscale è la fattura elettronica.
+        if (stripeCustomerId) {
+          const [customer] = await sql`SELECT id FROM customers WHERE stripe_customer_id = ${stripeCustomerId}` as Array<{ id: string }>;
+          let subscriptionId: string | null = null;
+          const subRef = (invoice as unknown as { subscription?: string | { id: string } | null }).subscription;
+          if (subRef) {
+            const subId = typeof subRef === 'string' ? subRef : subRef.id;
+            const [sub] = await sql`SELECT id FROM subscriptions WHERE stripe_subscription_id = ${subId}` as Array<{ id: string }>;
+            subscriptionId = sub?.id ?? null;
           }
-
-          const status = invoice.status === 'paid' ? 'paid' : invoice.status === 'open' ? 'open' : invoice.status === 'void' ? 'void' : 'draft';
-
           await sql`
-            INSERT INTO invoices ${sql({
-              stripe_invoice_id: invoice.id,
-              customer_id: customer.id,
-              subscription_id: subscriptionId,
-              invoice_number: invoice.number || `INV-${Date.now()}`,
-              status,
-              subtotal: (invoice.subtotal || 0) / 100,
-              // Aliquota effettiva di Stripe se c'è imposta, altrimenti quella del regime.
-              tax_rate: invoice.tax && invoice.subtotal
-                ? Math.round((invoice.tax / invoice.subtotal) * 10000) / 100
-                : await defaultTaxRate(),
-              total: (invoice.total || 0) / 100,
-              amount_paid: (invoice.amount_paid || 0) / 100,
-              amount_due: (invoice.amount_due || 0) / 100,
-              currency: invoice.currency?.toUpperCase() || 'EUR',
-              issue_date: invoice.created ? new Date(invoice.created * 1000).toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
-              due_date: invoice.due_date ? new Date(invoice.due_date * 1000).toISOString().split('T')[0] : null,
-              paid_at: invoice.status === 'paid' && invoice.status_transitions?.paid_at ? new Date(invoice.status_transitions.paid_at * 1000).toISOString() : null,
-              stripe_hosted_invoice_url: invoice.hosted_invoice_url,
-              stripe_invoice_pdf: invoice.invoice_pdf,
-            })}
+            INSERT INTO stripe_invoice_subscriptions (stripe_invoice_id, subscription_id, customer_id)
+            VALUES (${invoice.id}, ${subscriptionId}, ${customer?.id ?? null})
             ON CONFLICT (stripe_invoice_id) DO UPDATE SET
-              status = EXCLUDED.status,
-              amount_paid = EXCLUDED.amount_paid,
-              amount_due = EXCLUDED.amount_due,
-              paid_at = EXCLUDED.paid_at
+              subscription_id = COALESCE(EXCLUDED.subscription_id, stripe_invoice_subscriptions.subscription_id),
+              customer_id = COALESCE(EXCLUDED.customer_id, stripe_invoice_subscriptions.customer_id)
           `;
         }
         break;
@@ -267,9 +274,7 @@ stripeWebhook.post('/', async (c) => {
           }
           const stripeInvoiceId = (paymentIntent as unknown as { invoice?: string | { id: string } | null }).invoice;
           const invoiceRef = typeof stripeInvoiceId === 'string' ? stripeInvoiceId : stripeInvoiceId?.id ?? null;
-          const [inv] = invoiceRef
-            ? await sql`SELECT subscription_id FROM invoices WHERE stripe_invoice_id = ${invoiceRef} LIMIT 1` as Array<{ subscription_id: string | null }>
-            : [];
+          const inv = invoiceRef ? await subscriptionForStripeInvoice(invoiceRef) : null;
           const { recordPayment } = await import('../lib/money/ledger');
           const res = await recordPayment({
             amountCents: paymentIntent.amount_received || paymentIntent.amount,

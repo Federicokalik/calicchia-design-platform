@@ -29,12 +29,13 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { EmptyState } from '@/components/shared/empty-state';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
-import { formatPhoneE164, initialsOf, avatarColorFor } from '@/lib/format';
+import { avatarColorFor, formatDateTime, formatPhoneE164, initialsOf } from '@/lib/format';
 import { useWhatsAppStream } from '@/hooks/use-whatsapp-stream';
 import { useBrowserNotifications } from '@/hooks/use-browser-notifications';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { CustomerPanel } from './customer-panel';
 import { MessageText } from '@/components/shared/message-text';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 // ---------- types ----------
 
@@ -794,12 +795,12 @@ export default function WhatsAppInboxPage() {
                 size="icon" variant="ghost" className="h-8 w-8"
                 onClick={() => syncMutation.mutate()}
                 disabled={syncMutation.isPending}
-                title="Importa chat + messaggi esistenti da GOWA (backfill)"
+                title="Importa le chat e i messaggi già presenti sul telefono"
               >
                 {syncMutation.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <DownloadCloud className="h-3.5 w-3.5" />}
               </Button>
               <Link to="/whatsapp/events">
-                <Button size="icon" variant="ghost" className="h-8 w-8" title="Eventi side-channel (gruppi, newsletter, chiamate)">
+                <Button size="icon" variant="ghost" className="h-8 w-8" title="Altre notifiche (gruppi, canali, chiamate)">
                   <Activity className="h-3.5 w-3.5" />
                 </Button>
               </Link>
@@ -825,9 +826,9 @@ export default function WhatsAppInboxPage() {
           </div>
 
           {status && !status.connected && (
-            <div className="flex items-center gap-1.5 text-[11px] text-amber-600 px-1">
+            <div className="flex items-center gap-1.5 text-[11px] text-status-warning-foreground px-1">
               <AlertCircle className="h-3 w-3" />
-              {status.configured ? 'Non connesso' : (status.reason || 'GOWA non configurato')}
+              {status.configured ? 'Non connesso' : (status.reason || 'WhatsApp non configurato sul server')}
             </div>
           )}
 
@@ -1459,17 +1460,12 @@ function ThreadHeader({
           <span className={cn('inline-block h-1.5 w-1.5 rounded-full shrink-0', connected ? 'bg-emerald-500' : 'bg-rose-500')} aria-label={connected ? 'connesso' : 'non connesso'} />
           {conv.pinned && <Pin className="h-3 w-3 text-amber-500 shrink-0" aria-label="bloccata in cima" />}
           {muted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" aria-label="silenziata" />}
-          {conv.status === 'waiting' && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-amber-50 text-amber-700 border-amber-200">In attesa</Badge>
-          )}
-          {conv.status === 'resolved' && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">Risolta</Badge>
-          )}
+          {conv.status !== 'open' && <StatusBadge domain="conversation" status={conv.status} className="h-4 px-1 text-[10px]" />}
           {conv.pref_operational === false && (
             <Badge variant="outline" className="h-4 px-1 text-[10px] bg-rose-50 text-rose-700 border-rose-200" title="Il contatto ha disattivato i messaggi non transazionali (STOP).">Opt-out</Badge>
           )}
           {conv.pref_operational !== false && conv.pref_marketing === false && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-amber-50 text-amber-700 border-amber-200" title="Niente messaggi marketing — solo operativi/transazionali.">No marketing</Badge>
+            <Badge variant="warning" className="h-4 px-1 text-[10px]" title="Niente messaggi promozionali: solo quelli di servizio.">Niente promozioni</Badge>
           )}
         </p>
         <p className="text-xs truncate" style={{ color: subtitle ? 'rgb(16 185 129)' : undefined }}>
@@ -1661,7 +1657,7 @@ function ThreadSearchBar({ value, onChange, onClose, results, loading, onJump }:
                 <div className="flex items-center gap-1.5 mb-0.5">
                   <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', r.direction === 'outbound' ? 'bg-emerald-500' : 'bg-blue-500')} />
                   <span className="text-muted-foreground">
-                    {new Date(r.created_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    {formatDateTime(r.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
                 <p className="line-clamp-2">{r.body}</p>
@@ -2227,15 +2223,9 @@ function ScheduleListDialog({
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs">
                     <Clock className="h-3 w-3 inline mr-1 opacity-60" />
-                    <span className="font-mono">{new Date(r.send_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="font-mono">{formatDateTime(r.send_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
-                  {sent ? (
-                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">inviato</Badge>
-                  ) : failed ? (
-                    <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200">errore</Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">in attesa</Badge>
-                  )}
+                  <StatusBadge domain="scheduledMessage" status={sent ? 'sent' : failed ? 'failed' : 'pending'} className="text-[10px]" />
                 </div>
                 <p className="text-sm mt-1 line-clamp-3">{r.body}</p>
                 {failed && <p className="text-[11px] text-rose-600 mt-1">{r.error}</p>}

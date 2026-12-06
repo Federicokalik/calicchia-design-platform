@@ -55,7 +55,7 @@ export default function EventTypesPage() {
   });
 
   useTopbar({
-    title: 'Event Types',
+    title: 'Tipi di evento',
     subtitle: 'Tipologie di prenotazione',
     actions: (
       <Button size="sm" onClick={() => setShowNew(true)}>

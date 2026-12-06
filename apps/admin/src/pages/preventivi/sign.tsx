@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { API_BASE } from '@/lib/api';
 import { dueHint, formatPercent, formatPlanDate, type DueRule } from '@/lib/payment-plan';
+import { formatCents, formatDate, formatEuro } from '@/lib/format';
 
 interface VessatoriaClause {
   numero: number;
@@ -57,22 +58,6 @@ interface SignResult {
     due_date: string | null;
     schedule_id: string | null;
   }>;
-}
-
-/**
- * "1490" → "1.490,00". Hand-rolled: Intl it-IT omits the thousands separator
- * below 10.000 (CLDR min grouping digits = 2), so "€1490,00" next to
- * "€12.500,00" would look inconsistent.
- */
-function formatEuro(value: unknown, decimals = 2): string {
-  const n = parseFloat(String(value ?? 0)) || 0;
-  const [int, dec] = Math.abs(n).toFixed(decimals).split('.');
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  return `${n < 0 ? '-' : ''}€${grouped}${dec ? `,${dec}` : ''}`;
-}
-
-function formatEuroCents(cents: number): string {
-  return formatEuro((Number(cents) || 0) / 100);
 }
 
 function capitalize(text: string): string {
@@ -309,7 +294,7 @@ export default function QuoteSignPage() {
               <p className="font-mono text-[0.75rem] uppercase tracking-[0.05em] text-muted-foreground">Pagamento scelto</p>
               <div className="mt-1 flex items-baseline justify-between gap-3">
                 <span className="font-semibold">{doneOption.label}</span>
-                <span className="font-semibold text-foreground tabular-nums">{formatEuroCents(signResult?.total_cents ?? doneOption.total_cents)}</span>
+                <span className="font-semibold text-foreground tabular-nums">{formatCents(signResult?.total_cents ?? doneOption.total_cents)}</span>
               </div>
               {doneOption.method && <p className="text-xs text-muted-foreground mt-0.5">Via {doneOption.method}</p>}
               <ul className="mt-3 divide-y text-sm">
@@ -324,7 +309,7 @@ export default function QuoteSignPage() {
                             <span className="block text-foreground">{r.label} · {formatPercent(r.percent)}%</span>
                             <span className="block text-xs text-muted-foreground">{due}</span>
                           </span>
-                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatCents(r.amount_cents)}</span>
                         </li>
                       );
                     })
@@ -336,7 +321,7 @@ export default function QuoteSignPage() {
                             <span className="block text-foreground">{r.label}</span>
                             {hint && <span className="block text-xs text-muted-foreground">{capitalize(hint)}</span>}
                           </span>
-                          <span className="shrink-0 font-medium tabular-nums">{formatEuroCents(r.amount_cents)}</span>
+                          <span className="shrink-0 font-medium tabular-nums">{formatCents(r.amount_cents)}</span>
                         </li>
                       );
                     })}
@@ -491,7 +476,7 @@ export default function QuoteSignPage() {
                               <span className="ml-2 inline-block rounded-sm bg-status-success-soft px-1.5 py-0.5 align-middle text-[11px] font-medium text-status-success-foreground">Scelta</span>
                             )}
                           </span>
-                          <span className="font-semibold text-foreground tabular-nums">{formatEuroCents(o.total_cents)}</span>
+                          <span className="font-semibold text-foreground tabular-nums">{formatCents(o.total_cents)}</span>
                         </div>
                         {(o.method || o.note) && (
                           <p className="text-xs text-muted-foreground mt-0.5">
@@ -509,7 +494,7 @@ export default function QuoteSignPage() {
                                     {!single && <span className="text-muted-foreground/70"> · {formatPercent(r.percent)}%</span>}
                                     {hint && <span className="block text-xs text-muted-foreground">{capitalize(hint)}</span>}
                                   </span>
-                                  <span className="shrink-0 tabular-nums text-foreground">{formatEuroCents(r.amount_cents)}</span>
+                                  <span className="shrink-0 tabular-nums text-foreground">{formatCents(r.amount_cents)}</span>
                                 </li>
                               );
                             })}
@@ -560,7 +545,7 @@ export default function QuoteSignPage() {
                     </span>
                     <span className="shrink-0 text-right">
                       {p.importo != null && (
-                        <span className="font-semibold text-foreground">{formatEuro(p.importo, Number.isInteger(p.importo) ? 0 : 2)}</span>
+                        <span className="font-semibold text-foreground">{formatEuro(p.importo, { decimals: Number.isInteger(p.importo) ? 0 : 2 })}</span>
                       )}
                       {p.sconto_percentuale != null && (
                         <span className="ml-2 text-xs text-status-success font-medium">-{p.sconto_percentuale}%</span>
@@ -577,7 +562,7 @@ export default function QuoteSignPage() {
           )}
 
           {quote.valid_until && (
-            <p className="mt-3 text-xs text-muted-foreground/70">Valido fino al {new Date(quote.valid_until).toLocaleDateString('it-IT')}</p>
+            <p className="mt-3 text-xs text-muted-foreground/70">Valido fino al {formatDate(quote.valid_until)}</p>
           )}
         </div>
 
@@ -610,7 +595,7 @@ export default function QuoteSignPage() {
           <div className="bg-status-success-soft border border-status-success/30 rounded-sm p-6 text-center">
             <CheckCircle2 className="h-10 w-10 text-status-success mx-auto mb-2" />
             <p className="font-semibold text-status-success-foreground">Questo preventivo è già stato firmato</p>
-            <p className="text-sm text-status-success mt-1">Firmato da {quote.signer_name || 'il cliente'} il {new Date(quote.signed_at).toLocaleDateString('it-IT')}</p>
+            <p className="text-sm text-status-success mt-1">Firmato da {quote.signer_name || 'il cliente'} il {formatDate(quote.signed_at)}</p>
           </div>
         ) : (
           <>
@@ -703,7 +688,7 @@ export default function QuoteSignPage() {
                       <div className="flex flex-wrap items-baseline justify-between gap-2">
                         <span>
                           <span className="text-muted-foreground">Pagamento: </span>
-                          <b>{chosenOption.label}</b> · <span className="tabular-nums">{formatEuroCents(chosenOption.total_cents)}</span>
+                          <b>{chosenOption.label}</b> · <span className="tabular-nums">{formatCents(chosenOption.total_cents)}</span>
                         </span>
                         {needsChoice && (
                           <button type="button" onClick={scrollToOptions} className="text-xs font-medium text-foreground hover:text-foreground">

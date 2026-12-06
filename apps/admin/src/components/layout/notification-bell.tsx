@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Bell, CheckCheck } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Button } from '@/components/ui/button';
-import { useLocalizedNavigate } from '@/hooks/use-localized-navigation';
+import { useNavigate } from 'react-router-dom';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import {
@@ -26,7 +26,7 @@ import {
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
-  const navigate = useLocalizedNavigate();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const { data: unread } = useQuery<{ count: number }>({

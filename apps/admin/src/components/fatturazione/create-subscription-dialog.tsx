@@ -10,6 +10,7 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
 } from '@/components/ui/dialog';
 import { apiFetch } from '@/lib/api';
+import { formatEuro } from '@/lib/format';
 
 interface Service {
   id: string;
@@ -134,7 +135,7 @@ export function CreateSubscriptionDialog({ open, onOpenChange, prefilledCustomer
                 ) : (
                   services.map((s) => (
                     <SelectItem key={s.id} value={s.id}>
-                      {s.name} · {new Intl.NumberFormat('it-IT', { style: 'currency', currency: s.currency }).format(s.price)}/{s.billing_interval === 'month' ? 'mese' : 'anno'}
+                      {s.name} · {formatEuro(s.price, { currency: s.currency })}/{s.billing_interval === 'month' ? 'mese' : 'anno'}
                     </SelectItem>
                   ))
                 )}

@@ -17,6 +17,7 @@ import { LoadingState } from '@/components/shared/loading-state';
 import { useTopbar } from '@/hooks/use-topbar';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatTime } from '@/lib/format';
 
 interface TimeEntry {
   id: string;
@@ -251,15 +252,9 @@ export default function TimeTrackingPage() {
                 <div className="rounded-lg border bg-card divide-y">
                   {entries.map((e) => {
                     const running = e.end_time === null;
-                    const startTime = new Date(e.start_time).toLocaleTimeString('it-IT', {
-                      hour: '2-digit',
-                      minute: '2-digit',
-                    });
+                    const startTime = formatTime(e.start_time);
                     const endTime = e.end_time
-                      ? new Date(e.end_time).toLocaleTimeString('it-IT', {
-                          hour: '2-digit',
-                          minute: '2-digit',
-                        })
+                      ? formatTime(e.end_time)
                       : '—';
                     return (
                       <div key={e.id} className="px-4 py-3 flex items-center gap-3">

@@ -19,28 +19,11 @@ import {
   getPreviewKind,
   uploadFileIcon,
   type ClientUpload,
-  type ClientUploadStatus,
   type ClientUploadsScope,
 } from '@/lib/client-uploads';
 import { cn } from '@/lib/utils';
+import { StatusBadge } from '@/components/shared/status-badge';
 
-const STATUS_LABEL: Record<Exclude<ClientUploadStatus, 'completed'>, { label: string; className: string; hint: string }> = {
-  uploading: {
-    label: 'Incompleto',
-    className: 'border-amber-500/40 text-amber-600',
-    hint: 'Caricamento iniziato ma mai concluso (connessione persa o pagina chiusa).',
-  },
-  failed: {
-    label: 'Interrotto',
-    className: 'border-muted-foreground/40 text-muted-foreground',
-    hint: 'Caricamento annullato o fallito lato storage.',
-  },
-  rejected: {
-    label: 'Rifiutato',
-    className: 'border-destructive/40 text-destructive',
-    hint: 'Il contenuto non corrispondeva al tipo dichiarato: il file è stato scartato.',
-  },
-};
 
 /**
  * File che il cliente ha caricato dal portale, per cliente o per progetto,
@@ -122,7 +105,6 @@ export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope
           {files.map((file) => {
             const Icon = uploadFileIcon(file.content_type);
             const completed = file.status === 'completed';
-            const statusCfg = file.status === 'completed' ? null : STATUS_LABEL[file.status];
             const canPreview = getPreviewKind(file) !== null;
             const downloading = downloadingId === file.id;
 
@@ -153,11 +135,7 @@ export function ClientUploadsPanel({ customerId, projectId }: ClientUploadsScope
                   </p>
                 </div>
 
-                {statusCfg && (
-                  <Badge variant="outline" className={cn('text-[10px] shrink-0', statusCfg.className)} title={statusCfg.hint}>
-                    {statusCfg.label}
-                  </Badge>
-                )}
+                {file.status !== 'completed' && <StatusBadge domain="clientUpload" status={file.status} className="text-[10px]" />}
 
                 <div className="flex items-center gap-1 shrink-0">
                   {canPreview && (

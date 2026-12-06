@@ -13,8 +13,19 @@ import { z } from 'zod';
 export const EMAIL_CONSENT = ['unconfirmed', 'confirmed', 'unsubscribed', 'bounced', 'complained'] as const;
 export type EmailConsent = (typeof EMAIL_CONSENT)[number];
 
-export const EMAIL_LEGAL_BASIS = ['consent', 'legitimate_interest_b2b', 'soft_optin'] as const;
-export type EmailLegalBasis = (typeof EMAIL_LEGAL_BASIS)[number];
+// Base giuridica dell'email marketing (migrazione 186): calcolata dal
+// database (trigger su mkt_contacts), mai scelta a mano. Inviabili solo
+// double_optin (conferma con data e IP) e customer_soft_optin (cliente con
+// almeno un incasso o un preventivo firmato, art. 130 c. 4 Codice privacy).
+export const CONSENT_BASIS = ['double_optin', 'customer_soft_optin', 'none'] as const;
+export type ConsentBasis = (typeof CONSENT_BASIS)[number];
+
+// Perché un contatto non riceve email marketing (mkt_email_block_reason).
+export const EMAIL_BLOCK_REASONS = [
+  'no_email', 'archived', 'bounced', 'complained', 'revoked', 'suppressed', 'opposed',
+  'confirmed_without_proof', 'awaiting_confirmation', 'no_consent',
+] as const;
+export type EmailBlockReason = (typeof EMAIL_BLOCK_REASONS)[number];
 
 export const WA_CONSENT = ['none', 'opted_in', 'opted_out'] as const;
 export type WaConsent = (typeof WA_CONSENT)[number];
@@ -52,16 +63,23 @@ export interface MktContact {
   city: string | null;
   country: string | null;
   email_consent: EmailConsent;
-  email_legal_basis: EmailLegalBasis;
+  consent_basis: ConsentBasis;
+  /** Calcolato dall'API: null = inviabile. */
+  email_block_reason?: EmailBlockReason | null;
+  optin_confirmed_at: string | null;
+  optin_confirmed_ip: string | null;
+  optin_user_agent: string | null;
+  consent_revoked_at: string | null;
+  consent_revoked_via: string | null;
   wa_consent: WaConsent;
   audience_type: AudienceType;
   consent_source: string | null;
   tags: string[];
   metadata: Record<string, unknown>;
   status: 'active' | 'archived';
-  subscriber_id: string | null;
   lead_id: string | null;
   customer_id: string | null;
+  person_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -81,7 +99,6 @@ const mktContactBase = z.object({
   industry: z.string().trim().max(120).optional(),
   city: z.string().trim().max(120).optional(),
   country: z.string().trim().max(120).optional(),
-  email_legal_basis: z.enum(EMAIL_LEGAL_BASIS).default('consent'),
   audience_type: z.enum(AUDIENCE_TYPE).default('warm'),
   consent_source: z.string().trim().max(160).optional(),
   tags: z.array(z.string().trim().max(60)).max(50).optional(),
@@ -93,11 +110,13 @@ export const mktContactCreateSchema = mktContactBase.refine(
 );
 export type MktContactCreate = z.infer<typeof mktContactCreateSchema>;
 
+// Il consenso email non si scrive a mano: l'unica modifica ammessa è la revoca
+// (disiscrizione dall'admin). Prove e base giuridica non sono nel body.
 export const mktContactUpdateSchema = mktContactBase.partial().extend({
-  email_consent: z.enum(EMAIL_CONSENT).optional(),
+  email_consent: z.enum(['unsubscribed']).optional(),
   wa_consent: z.enum(WA_CONSENT).optional(),
   status: z.enum(['active', 'archived']).optional(),
-});
+}).strict();
 
 // ── Import (Apify CSV standard) ───────────────────────
 // Canonical row our importer maps incoming CSV columns onto. Extra columns are
@@ -113,6 +132,11 @@ export const importRowSchema = z.object({
   industry: z.string().trim().max(120).optional(),
   city: z.string().trim().max(120).optional(),
   country: z.string().trim().max(120).optional(),
+  // Prova del double opt-in raccolto altrove: senza data e IP della conferma
+  // il contatto importato non è inviabile.
+  optin_confirmed_at: z.string().trim().max(64).optional(),
+  optin_confirmed_ip: z.string().trim().max(64).optional(),
+  optin_user_agent: z.string().trim().max(512).optional(),
 });
 export type ImportRow = z.infer<typeof importRowSchema>;
 
@@ -128,6 +152,9 @@ export const IMPORT_FIELD_ALIASES: Record<string, keyof ImportRow> = {
   industry: 'industry', settore: 'industry', category: 'industry', categoria: 'industry', sector: 'industry',
   city: 'city', citta: 'city', città: 'city', town: 'city', comune: 'city',
   country: 'country', paese: 'country', nazione: 'country', state: 'country',
+  optin_confirmed_at: 'optin_confirmed_at', confirmed_at: 'optin_confirmed_at', 'data conferma': 'optin_confirmed_at', data_conferma: 'optin_confirmed_at',
+  optin_confirmed_ip: 'optin_confirmed_ip', confirmed_ip: 'optin_confirmed_ip', 'ip conferma': 'optin_confirmed_ip', ip_conferma: 'optin_confirmed_ip',
+  optin_user_agent: 'optin_user_agent', confirmed_user_agent: 'optin_user_agent', 'user agent conferma': 'optin_user_agent', user_agent_conferma: 'optin_user_agent',
 };
 
 export const importCommitSchema = z.object({
@@ -135,7 +162,6 @@ export const importCommitSchema = z.object({
   list_id: z.string().uuid().optional(),
   new_list_name: z.string().trim().min(1).max(160).optional(),
   audience_type: z.enum(AUDIENCE_TYPE).default('cold'),
-  email_legal_basis: z.enum(EMAIL_LEGAL_BASIS).default('legitimate_interest_b2b'),
   consent_source: z.string().trim().max(160).default('import'),
   tags: z.array(z.string().trim().max(60)).max(50).optional(),
   on_duplicate: z.enum(['merge', 'skip']).default('merge'),
@@ -146,6 +172,10 @@ export type ImportCommit = z.infer<typeof importCommitSchema>;
 export const segmentDefinitionSchema = z.object({
   audience_type: z.enum(AUDIENCE_TYPE).optional(),
   email_consent: z.array(z.enum(EMAIL_CONSENT)).optional(),
+  consent_basis: z.array(z.enum(CONSENT_BASIS)).optional(),
+  consent_source: z.array(z.string().trim().min(1).max(160)).optional(),
+  // Iscritti ad almeno una di queste liste (es. la lista di sistema Newsletter).
+  lists_any: z.array(z.string().uuid()).optional(),
   wa_consent: z.array(z.enum(WA_CONSENT)).optional(),
   tags_any: z.array(z.string()).optional(),
   tags_all: z.array(z.string()).optional(),
@@ -160,7 +190,6 @@ export type SegmentDefinition = z.infer<typeof segmentDefinitionSchema>;
 export const mktListCreateSchema = z.object({
   name: z.string().trim().min(1).max(160),
   description: z.string().trim().max(1000).optional(),
-  default_legal_basis: z.enum(EMAIL_LEGAL_BASIS).default('consent'),
 });
 
 export const mktSegmentCreateSchema = z.object({

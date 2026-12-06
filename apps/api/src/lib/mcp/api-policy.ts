@@ -21,7 +21,6 @@ export const HTTP_METHODS: readonly HttpMethod[] = ['GET', 'POST', 'PUT', 'PATCH
  */
 export const INLINE_ADMIN_PREFIXES: readonly string[] = [
   '/api/contacts',
-  '/api/newsletter',
   '/api/gdpr-requests',
   '/api/cookie-consent',
 ];
