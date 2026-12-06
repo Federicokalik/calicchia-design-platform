@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { useI18n } from '@/hooks/use-i18n';
+import { STATUS_TONE, statusLabel, statusTone } from '@/lib/status';
 
 export interface ExecutionStep {
   node_id: string;
@@ -23,31 +24,12 @@ interface ExecutionPanelProps {
   executionStatus: string;
 }
 
-const statusConfig = {
-  pending: {
-    icon: Clock,
-    color: 'text-muted-foreground',
-    bg: 'bg-muted',
-    label: 'In attesa',
-  },
-  running: {
-    icon: Loader2,
-    color: 'text-blue-500',
-    bg: 'bg-blue-50',
-    label: 'In esecuzione',
-  },
-  completed: {
-    icon: CheckCircle2,
-    color: 'text-green-500',
-    bg: 'bg-green-50',
-    label: 'Completato',
-  },
-  failed: {
-    icon: XCircle,
-    color: 'text-red-500',
-    bg: 'bg-red-50',
-    label: 'Errore',
-  },
+/** Icona per stato del passo: etichetta e colore dalla mappa unica (lib/status.ts). */
+const STEP_ICON = {
+  pending: Clock,
+  running: Loader2,
+  completed: CheckCircle2,
+  failed: XCircle,
 } as const;
 
 const nodeTypeLabels: Record<string, string> = {
@@ -98,10 +80,7 @@ export function ExecutionPanel({ steps, executionStatus }: ExecutionPanelProps) 
           <span
             className={cn(
               'inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
-              executionStatus === 'running' && 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-300',
-              executionStatus === 'completed' && 'bg-green-50 text-green-700 dark:bg-green-950/40 dark:text-green-300',
-              executionStatus === 'failed' && 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300',
-              executionStatus === 'idle' && 'bg-muted text-muted-foreground'
+              executionStatus === 'idle' ? STATUS_TONE.neutral.badge : statusTone('workflow', executionStatus).badge
             )}
           >
             {t(`workflow.executionStatus.${executionStatus}`)}
@@ -139,15 +118,15 @@ export function ExecutionPanel({ steps, executionStatus }: ExecutionPanelProps) 
               </thead>
               <tbody>
                 {steps.map((step, i) => {
-                  const config = statusConfig[step.status];
-                  const StatusIcon = config.icon;
+                  const StatusIcon = STEP_ICON[step.status] ?? Clock;
+                  const tone = statusTone('workflow', step.status);
 
                   return (
                     <tr
                       key={`${step.node_id}-${i}`}
                       className={cn(
                         'border-b last:border-0',
-                        step.status === 'failed' && 'bg-red-50/30 dark:bg-red-950/20'
+                        step.status === 'failed' && 'bg-status-danger-soft/40'
                       )}
                     >
                       <td className="px-4 py-1.5">
@@ -155,14 +134,14 @@ export function ExecutionPanel({ steps, executionStatus }: ExecutionPanelProps) 
                           <StatusIcon
                             className={cn(
                               'h-4 w-4',
-                              config.color,
+                              tone.text,
                               step.status === 'running' && 'animate-spin'
                             )}
                           />
                           <span
-                            className={cn('text-xs font-medium', config.color)}
+                            className={cn('text-xs font-medium', tone.text)}
                           >
-                            {t(`workflow.status.${step.status}`)}
+                            {statusLabel('workflow', step.status)}
                           </span>
                         </div>
                       </td>

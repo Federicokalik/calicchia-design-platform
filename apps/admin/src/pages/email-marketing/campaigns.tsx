@@ -4,7 +4,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Send, Plus, Mail, MessageCircle, Eye, MousePointerClick, Users } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import {
@@ -17,6 +16,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface Campaign {
   id: string;
@@ -32,17 +32,6 @@ interface Campaign {
   sent_at: string | null;
   created_at: string;
 }
-
-const STATUS_CFG: Record<string, { label: string; variant: 'default' | 'secondary' | 'outline' | 'destructive' }> = {
-  draft: { label: 'Bozza', variant: 'secondary' },
-  scheduled: { label: 'Pianificata', variant: 'outline' },
-  queued: { label: 'In coda', variant: 'outline' },
-  sending: { label: 'In invio', variant: 'default' },
-  sent: { label: 'Inviata', variant: 'default' },
-  paused: { label: 'In pausa', variant: 'secondary' },
-  failed: { label: 'Errore', variant: 'destructive' },
-  cancelled: { label: 'Annullata', variant: 'outline' },
-};
 
 export default function CampaignsPage() {
   const navigate = useNavigate();
@@ -99,7 +88,6 @@ export default function CampaignsPage() {
       ) : (
         <div className="rounded-lg border bg-card divide-y">
           {campaigns.map((c) => {
-            const cfg = STATUS_CFG[c.status] ?? { label: c.status, variant: 'outline' as const };
             return (
               <button
                 key={c.id}
@@ -110,7 +98,7 @@ export default function CampaignsPage() {
                   <div className="flex items-center gap-2 flex-wrap">
                     {c.channel === 'email' ? <Mail className="h-3.5 w-3.5 text-muted-foreground" /> : <MessageCircle className="h-3.5 w-3.5 text-emerald-600" />}
                     <span className="text-sm font-medium truncate">{c.name}</span>
-                    <Badge variant={cfg.variant} className="text-[10px]">{cfg.label}</Badge>
+                    <StatusBadge domain="emailCampaign" status={c.status} className="text-[10px]" />
                   </div>
                   {c.subject && <p className="text-xs text-muted-foreground truncate">{c.subject}</p>}
                 </div>

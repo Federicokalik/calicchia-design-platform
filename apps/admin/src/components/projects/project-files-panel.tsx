@@ -25,10 +25,10 @@ import {
 import { fetchProjectFiles, formatProjectDate, projectApi, projectKeys } from '@/lib/projects';
 import {
   PREVIEW_PROVIDER_LABELS,
-  PREVIEW_STATUS_LABELS,
   type ProjectUploadFile,
 } from '@/types/projects';
 import { formatDate } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 type UploadList = 'uploads' | 'unlinked';
 
@@ -272,7 +272,7 @@ export function ProjectFilesPanel({
                     {PREVIEW_PROVIDER_LABELS[p.provider] ?? p.provider} · {p.url}
                   </p>
                 </div>
-                <Badge variant="outline">{PREVIEW_STATUS_LABELS[p.status] ?? p.status}</Badge>
+                <StatusBadge domain="preview" status={p.status} />
                 <Button asChild variant="ghost" size="icon" className="h-8 w-8">
                   <a href={p.url} target="_blank" rel="noopener noreferrer" aria-label={`Apri ${p.title}`} title="Apri">
                     <ExternalLink className="h-4 w-4" />

@@ -11,6 +11,7 @@ import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { siteAsset } from '@/lib/public-urls';
 import { plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface PortfolioProject {
   id: string;
@@ -116,13 +117,7 @@ export default function PortfolioPage() {
               <div className="p-4">
                 <div className="flex items-start justify-between gap-2">
                   <h3 className="text-sm font-semibold truncate">{project.title}</h3>
-                  <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
-                    project.is_published
-                      ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400'
-                      : 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400'
-                  }`}>
-                    {project.is_published ? 'Pubblicato' : 'Bozza'}
-                  </span>
+                  <StatusBadge domain="publication" status={project.is_published ? 'published' : 'draft'} className="text-[10px]" />
                 </div>
                 {(project.excerpt || project.description) && (
                   <p className="text-xs text-muted-foreground line-clamp-2 mt-1">

@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface Step {
   delay_minutes: number;
@@ -96,7 +97,7 @@ export default function AutomationsPage() {
               <button className="flex-1 min-w-0 text-left" onClick={() => { setEditing(a); setBuilderOpen(true); }}>
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-sm font-medium truncate">{a.name}</span>
-                  <Badge variant={a.status === 'active' ? 'default' : 'secondary'} className="text-[10px]">{a.status}</Badge>
+                  <StatusBadge domain="workflow" status={a.status} className="text-[10px]" />
                   <Badge variant="outline" className="text-[10px]">{TRIGGER_LABELS[a.trigger_type] ?? a.trigger_type}</Badge>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">{a.step_count} step · {a.active_runs} in corso</p>

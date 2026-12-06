@@ -3,7 +3,6 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Calendar, Mail, Phone, Building, X, CheckCircle2, AlertCircle, Send, Video, Pencil } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useTopbar } from '@/hooks/use-topbar';
@@ -11,6 +10,8 @@ import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { useI18n } from '@/hooks/use-i18n';
 import { CalendarTabs } from '@/components/layout/calendar-tabs';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { statusLabel } from '@/lib/status';
 
 interface BookingRow {
   id: string;
@@ -56,14 +57,6 @@ function meetingProvider(url: string): string | null {
 
 const isUrl = (value: string | null | undefined): value is string => !!value && /^https?:\/\//i.test(value);
 
-const STATUS_VARIANT: Record<string, 'default' | 'outline' | 'secondary' | 'destructive'> = {
-  pending: 'outline',
-  confirmed: 'default',
-  cancelled: 'destructive',
-  rescheduled: 'outline',
-  no_show: 'destructive',
-  completed: 'secondary',
-};
 
 export default function PrenotazioniPage() {
   const { t, formatDateTime } = useI18n();
@@ -195,7 +188,7 @@ export default function PrenotazioniPage() {
       <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
         {(['pending', 'confirmed', 'cancelled', 'completed', 'no_show'] as const).map((k) => (
           <div key={k} className="rounded-lg border bg-card p-3">
-            <p className="text-xs text-muted-foreground">{t(`booking.status.${k}`)}</p>
+            <p className="text-xs text-muted-foreground">{statusLabel('booking', k)}</p>
             <p className="text-2xl font-semibold mt-0.5">{stats[k] || 0}</p>
           </div>
         ))}
@@ -210,7 +203,7 @@ export default function PrenotazioniPage() {
             variant={filter === k ? 'default' : 'outline'}
             onClick={() => setFilter(k)}
           >
-            {k === 'all' ? t('common.all') : t(`booking.status.${k}`)}
+            {k === 'all' ? t('common.all') : statusLabel('booking', k)}
           </Button>
         ))}
         <input
@@ -241,9 +234,7 @@ export default function PrenotazioniPage() {
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 mb-0.5">
                     <span className="font-medium text-sm truncate">{b.attendee_name}</span>
-                    <Badge variant={STATUS_VARIANT[b.status]} className="text-[10px] shrink-0">
-                      {t(`booking.status.${b.status}`)}
-                    </Badge>
+                    <StatusBadge domain="booking" status={b.status} className="text-[10px]" />
                   </div>
                   <div className="flex items-center gap-3 text-xs text-muted-foreground">
                     <span className="truncate">{b.event_type_title}</span>
@@ -275,9 +266,7 @@ export default function PrenotazioniPage() {
                 </Button>
               </div>
 
-              <Badge variant={STATUS_VARIANT[selected.status]} className="text-[10px]">
-                {t(`booking.status.${selected.status}`)}
-              </Badge>
+              <StatusBadge domain="booking" status={selected.status} className="text-[10px]" />
 
               <div className="space-y-2 pt-2 border-t text-sm">
                 <div className="flex items-center gap-2">
@@ -425,7 +414,7 @@ export default function PrenotazioniPage() {
               {selected.status === 'confirmed' && (
                 <div className="border-t pt-3 flex flex-wrap gap-1.5">
                   <Button size="sm" variant="outline" onClick={() => mark.mutate({ uid: selected.uid, status: 'completed' })}>
-                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> {t('booking.status.completed')}
+                    <CheckCircle2 className="h-3.5 w-3.5 mr-1.5" /> Segna come completata
                   </Button>
                   <Button size="sm" variant="outline" onClick={() => mark.mutate({ uid: selected.uid, status: 'no_show' })}>
                     <AlertCircle className="h-3.5 w-3.5 mr-1.5" /> No-show

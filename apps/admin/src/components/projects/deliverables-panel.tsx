@@ -20,7 +20,9 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { formatDate, formatDateTime } from '@/lib/format';
+import { formatDate, formatDateTime, plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { statusOptions } from '@/lib/status';
 
 interface DeliverableVersion {
   id: string;
@@ -62,14 +64,28 @@ interface Deliverable {
   updated_at: string;
 }
 
-const STATUS_CONFIG: Record<Deliverable['status'], { label: string; icon: typeof Clock; variant: 'default' | 'secondary' | 'outline' | 'destructive' }> = {
-  pending: { label: 'In attesa', icon: Clock, variant: 'secondary' },
-  in_progress: { label: 'In lavorazione', icon: Clock, variant: 'default' },
-  client_review: { label: 'Review cliente', icon: MessageSquare, variant: 'default' },
-  revision_requested: { label: 'Revisione richiesta', icon: AlertCircle, variant: 'destructive' },
-  approved: { label: 'Approvato', icon: CheckCircle2, variant: 'outline' },
-  delivered: { label: 'Consegnato', icon: CheckCircle2, variant: 'outline' },
+/** Icona per stato: etichetta e colore dalla mappa unica (lib/status.ts). */
+const STATUS_ICON: Record<Deliverable['status'], typeof Clock> = {
+  pending: Clock,
+  in_progress: Clock,
+  client_review: MessageSquare,
+  revision_requested: AlertCircle,
+  approved: CheckCircle2,
+  delivered: CheckCircle2,
 };
+
+/** Tipi ammessi dal CHECK chk_deliverable_type, con l'etichetta mostrata. */
+const DELIVERABLE_TYPES: Array<{ value: string; label: string }> = [
+  { value: 'web', label: 'Web' },
+  { value: 'design', label: 'Design' },
+  { value: 'logo', label: 'Logo' },
+  { value: 'brand_identity', label: 'Brand identity' },
+  { value: 'social', label: 'Social' },
+  { value: 'print', label: 'Stampa' },
+  { value: 'video', label: 'Video' },
+  { value: 'other', label: 'Altro' },
+];
+const deliverableTypeLabel = (type: string) => DELIVERABLE_TYPES.find((t) => t.value === type)?.label ?? 'Altro';
 
 export function DeliverablesPanel({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient();
@@ -175,8 +191,7 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
       ) : (
         <div className="space-y-3">
           {deliverables.map((d) => {
-            const cfg = STATUS_CONFIG[d.status];
-            const Icon = cfg.icon;
+            const Icon = STATUS_ICON[d.status] ?? Clock;
             const currentVersion = d.versions?.find((v) => v.is_current) ?? null;
             const openFeedback = (d.feedback ?? []).filter((f) => !f.is_resolved);
             return (
@@ -186,13 +201,11 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
                     <div className="flex flex-wrap items-center gap-2">
                       <FileBox className="h-4 w-4 text-muted-foreground" />
                       <span className="font-medium">{d.title}</span>
-                      <Badge variant="outline" className="text-xs">{d.deliverable_type}</Badge>
-                      <Badge variant={cfg.variant} className="text-xs gap-1">
-                        <Icon className="h-3 w-3" /> {cfg.label}
-                      </Badge>
+                      <Badge variant="outline" className="text-xs">{deliverableTypeLabel(d.deliverable_type)}</Badge>
+                      <StatusBadge domain="deliverable" status={d.status} className="text-xs" icon={<Icon className="h-3 w-3" />} />
                       {(d.open_feedback_count ?? openFeedback.length) > 0 && (
                         <Badge variant="destructive" className="text-xs">
-                          {d.open_feedback_count ?? openFeedback.length} feedback aperti
+                          {plural(d.open_feedback_count ?? openFeedback.length, 'commento aperto', 'commenti aperti')}
                         </Badge>
                       )}
                     </div>
@@ -215,12 +228,7 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
                     >
                       <SelectTrigger className="w-[160px] h-8 text-xs"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="pending">In attesa</SelectItem>
-                        <SelectItem value="in_progress">In lavorazione</SelectItem>
-                        <SelectItem value="client_review">Review cliente</SelectItem>
-                        <SelectItem value="revision_requested">Revisione richiesta</SelectItem>
-                        <SelectItem value="approved">Approvato</SelectItem>
-                        <SelectItem value="delivered">Consegnato</SelectItem>
+                        {statusOptions('deliverable').map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                       </SelectContent>
                     </Select>
                     <Button size="sm" variant="outline" onClick={() => setVersionFor(d)} className="gap-1.5">
@@ -298,15 +306,7 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
               <Select value={newType} onValueChange={setNewType}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  {/* Valori ammessi dal CHECK chk_deliverable_type */}
-                  <SelectItem value="web">Web</SelectItem>
-                  <SelectItem value="design">Design</SelectItem>
-                  <SelectItem value="logo">Logo</SelectItem>
-                  <SelectItem value="brand_identity">Brand identity</SelectItem>
-                  <SelectItem value="social">Social</SelectItem>
-                  <SelectItem value="print">Stampa</SelectItem>
-                  <SelectItem value="video">Video</SelectItem>
-                  <SelectItem value="other">Altro</SelectItem>
+                  {DELIVERABLE_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>

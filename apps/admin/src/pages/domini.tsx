@@ -23,19 +23,21 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
 import { formatDate, plural } from '@/lib/format';
+import { statusLabel, type StatusVariant } from '@/lib/status';
 
 function daysUntil(dateStr: string): number {
   return Math.ceil((new Date(dateStr).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
 }
 
-function urgencyBadge(days: number) {
-  if (days < 0) return { label: 'Scaduto', color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' };
-  if (days <= 7) return { label: `${days}gg`, color: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400' };
-  if (days <= 30) return { label: `${days}gg`, color: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400' };
-  return { label: `${days}gg`, color: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400' };
+/** Scadenza del dominio: rosso entro una settimana, ocra entro un mese (token del brand). */
+function urgencyBadge(days: number): { label: string; variant: StatusVariant } {
+  if (days < 0) return { label: 'Scaduto', variant: 'danger' };
+  const label = days === 0 ? 'oggi' : `tra ${plural(days, 'giorno', 'giorni')}`;
+  if (days <= 7) return { label, variant: 'danger' };
+  if (days <= 30) return { label, variant: 'warning' };
+  return { label, variant: 'success' };
 }
 
 const EMPTY_FORM = {
@@ -44,8 +46,6 @@ const EMPTY_FORM = {
   expiration_date: '', auto_renew: false, customer_id: '', hosting_server: '',
   ssl_status: 'none', notes: '', renewal_cost: '',
 };
-
-const PROFORMA_STATUS_LABEL: Record<string, string> = { draft: 'bozza', issued: 'emessa', sent: 'inviata' };
 
 export default function DominiPage() {
   const queryClient = useQueryClient();
@@ -208,15 +208,15 @@ export default function DominiPage() {
                 </span>
                 <div className="flex flex-wrap gap-1">
                   <Badge variant="outline" className="text-[10px] w-fit">
-                    {d.auto_renew ? 'Auto' : 'Manuale'}
+                    {d.auto_renew ? 'Rinnovo automatico' : 'Rinnovo manuale'}
                   </Badge>
                   {d.open_proforma && (
-                    <Badge variant="outline" className="text-[10px] w-fit bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400" title="Proforma di rinnovo aperta">
-                      {d.open_proforma.number ?? 'PF'} · {PROFORMA_STATUS_LABEL[d.open_proforma.status] ?? d.open_proforma.status}
+                    <Badge variant="info" className="text-[10px] w-fit" title="Proforma di rinnovo aperta">
+                      {d.open_proforma.number ?? 'PF'} · {statusLabel('proforma', d.open_proforma.status).toLowerCase()}
                     </Badge>
                   )}
                 </div>
-                <Badge variant="outline" className={cn('text-[10px] w-fit', urg.color)}>
+                <Badge variant={urg.variant} className="text-[10px] w-fit">
                   {urg.label}
                 </Badge>
                 <DropdownMenu>

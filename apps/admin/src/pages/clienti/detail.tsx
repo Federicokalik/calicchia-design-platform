@@ -45,16 +45,9 @@ import {
 } from '@/types/projects';
 import { CUSTOMER_STATUS_CONFIG, NOTE_TYPE_CONFIG } from '@/types/customer';
 import { formatDate, formatEuro, plural } from '@/lib/format';
+import { statusLabel } from '@/lib/status';
 
 /** Stati delle fatture nell'anteprima del portale (come le vede il cliente). */
-const PREVIEW_INVOICE_STATUS: Record<string, string> = {
-  paid: 'Pagata',
-  open: 'Da pagare',
-  credit_note: 'Nota di credito',
-  void: 'Annullata',
-  overdue: 'Scaduta',
-};
-
 // key per id: gli input non controllati (defaultValue + salvataggio su blur)
 // riusati passando da un record all'altro mostravano, e al blur salvavano,
 // i valori del record precedente.
@@ -180,7 +173,7 @@ function ClienteDetailPage() {
           kind: 'cliente',
           id: String(customer.id ?? id ?? ''),
           title: customer.contact_name || customer.company_name || 'Cliente',
-          summary: [customer.company_name, customer.status].filter(Boolean).join(' · ') || undefined,
+          summary: [customer.company_name, customer.status ? statusLabel('customer', customer.status) : null].filter(Boolean).join(' · ') || undefined,
         }
       : null,
   );
@@ -1011,7 +1004,7 @@ function ClienteDetailPage() {
                               {s.due_date ? formatDate(s.due_date) : 'senza scadenza'}
                             </p>
                           </div>
-                          <Badge variant="outline" className="text-[10px] shrink-0">{s.status}</Badge>
+                          <StatusBadge domain="installment" status={s.status} className="text-[10px]" />
                           <span className="text-sm font-semibold tabular-nums shrink-0">
                             {formatEuro(s.amount || 0)}
                           </span>
@@ -1042,7 +1035,7 @@ function ClienteDetailPage() {
                               {i.source === 'legacy' ? ' · storico' : ''}
                             </p>
                           </div>
-                          <Badge variant="outline" className="text-[10px] shrink-0">{PREVIEW_INVOICE_STATUS[i.status] ?? i.status}</Badge>
+                          <StatusBadge domain="portalInvoice" status={i.status} className="text-[10px]" />
                           <span className="text-sm font-semibold tabular-nums shrink-0">
                             {formatEuro(i.total || 0)}
                           </span>

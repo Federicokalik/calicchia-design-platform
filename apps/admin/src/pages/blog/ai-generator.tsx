@@ -10,7 +10,6 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
-import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -21,6 +20,8 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { formatDateTime } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
+import { statusTone } from '@/lib/status';
 
 export default function BlogAIGeneratorPage() {
   const queryClient = useQueryClient();
@@ -294,7 +295,7 @@ export default function BlogAIGeneratorPage() {
                 <div key={log.id} className="flex items-center gap-3 px-4 py-3">
                   <div className={cn(
                     'flex h-7 w-7 shrink-0 items-center justify-center rounded-full',
-                    log.status === 'completed' ? 'bg-emerald-500/10 text-emerald-500' : log.status === 'failed' ? 'bg-red-500/10 text-red-500' : 'bg-muted text-muted-foreground'
+                    statusTone('workflow', log.status).badge
                   )}>
                     {log.status === 'completed' ? <CheckCircle2 className="h-3.5 w-3.5" /> : log.status === 'failed' ? <XCircle className="h-3.5 w-3.5" /> : <Loader2 className="h-3.5 w-3.5 animate-spin" />}
                   </div>
@@ -307,13 +308,9 @@ export default function BlogAIGeneratorPage() {
                     </p>
                   </div>
                   {log.error_message && (
-                    <span className="text-[10px] text-red-500 truncate max-w-[200px]">{log.error_message}</span>
+                    <span className="text-[10px] text-status-danger-foreground truncate max-w-[200px]">{log.error_message}</span>
                   )}
-                  <Badge variant="outline" className={cn('text-[10px] shrink-0',
-                    log.status === 'completed' ? 'border-emerald-500/30 text-emerald-500' : log.status === 'failed' ? 'border-red-500/30 text-red-500' : ''
-                  )}>
-                    {log.status}
-                  </Badge>
+                  <StatusBadge domain="workflow" status={log.status} className="text-[10px]" />
                 </div>
               ))}
             </div>

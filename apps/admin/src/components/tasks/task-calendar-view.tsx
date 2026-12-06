@@ -4,35 +4,28 @@ import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import type { EventClickArg, EventInput } from '@fullcalendar/core';
-import type { ProjectTask, TaskStatus } from '@/types/projects';
+import type { ProjectTask } from '@/types/projects';
+import { statusCssColor, statusMeta } from '@/lib/status';
 
 interface TaskCalendarViewProps {
   tasks: ProjectTask[];
   onItemClick?: (task: ProjectTask) => void;
 }
 
-const STATUS_COLORS: Record<TaskStatus, { bg: string; border: string; text: string }> = {
-  todo: { bg: '#e2e8f0', border: '#cbd5e1', text: '#334155' },
-  in_progress: { bg: '#3b82f6', border: '#2563eb', text: '#fff' },
-  review: { bg: '#f59e0b', border: '#d97706', text: '#fff' },
-  done: { bg: '#22c55e', border: '#16a34a', text: '#fff' },
-  blocked: { bg: '#ef4444', border: '#dc2626', text: '#fff' },
-};
-
 export function TaskCalendarView({ tasks, onItemClick }: TaskCalendarViewProps) {
   const events: EventInput[] = useMemo(() => {
     return tasks
       .filter((t) => t.due_date)
       .map((t) => {
-        const colors = STATUS_COLORS[t.status];
+        const { variant } = statusMeta('task', t.status);
         return {
           id: t.id,
           title: t.title,
           start: t.due_date!,
           allDay: true,
-          backgroundColor: colors.bg,
-          borderColor: colors.border,
-          textColor: colors.text,
+          backgroundColor: statusCssColor(variant, 'soft'),
+          borderColor: statusCssColor(variant),
+          textColor: statusCssColor(variant, 'foreground'),
           extendedProps: { task: t },
         };
       });

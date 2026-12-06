@@ -8,7 +8,6 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
-import { Badge } from '@/components/ui/badge';
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -22,15 +21,9 @@ import { cn } from '@/lib/utils';
 import { useConfirm } from '@/hooks/use-confirm';
 import type { CampaignAsset, CampaignAssetFeedback, AssetType } from '@/types/marketing';
 import {
-  ASSET_TYPE_LABELS, ASSET_STATUS_LABELS, APPROVAL_STATUS_LABELS,
+  ASSET_TYPE_LABELS, ASSET_STATUS_LABELS,
 } from '@/types/marketing';
-
-const APPROVAL_COLOR: Record<string, string> = {
-  pending: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400',
-  approved: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  rejected: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  revision_requested: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-};
+import { StatusBadge } from '@/components/shared/status-badge';
 
 const TEXT_TYPES: AssetType[] = ['copy'];
 
@@ -158,9 +151,7 @@ export function AssetSection({ campaignId, assets }: { campaignId: string; asset
                     <p className="text-sm font-medium truncate">{a.asset_name}</p>
                     <p className="text-xs text-muted-foreground">{ASSET_TYPE_LABELS[a.asset_type]} · v{a.version}</p>
                   </div>
-                  <Badge variant="outline" className={cn('text-[10px] shrink-0', APPROVAL_COLOR[a.approval_status])}>
-                    {APPROVAL_STATUS_LABELS[a.approval_status]}
-                  </Badge>
+                  <StatusBadge domain="approval" status={a.approval_status} className="text-[10px]" />
                 </div>
                 {a.asset_type === 'copy' && a.notes && (
                   <p className="text-xs text-muted-foreground line-clamp-3 whitespace-pre-wrap">{a.notes}</p>

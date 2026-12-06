@@ -14,7 +14,7 @@ import { PaymentDialogs, type PaymentDialogState } from '@/components/money/paym
 import { ReceivableDialogs, type ReceivableDialogState } from '@/components/money/receivable-dialogs';
 import { RecordPaymentDialog } from '@/components/money/record-payment-dialog';
 import { ProjectExpensesPanel } from '@/components/projects/project-expenses-panel';
-import { DOCUMENT_TYPE_LABELS, STATUS_INFO, type EInvoiceStatus } from '@/lib/einvoices';
+import { DOCUMENT_TYPE_LABELS } from '@/lib/einvoices';
 import {
   PAYMENT_SOURCE_LABELS,
   fetchPayment,
@@ -25,7 +25,7 @@ import {
   type PaymentSource,
 } from '@/lib/money';
 import { fetchProfitability, fetchProjectMoney, projectKeys } from '@/lib/projects';
-import { QUOTE_STATUS_META, type QuoteStatus } from '@/lib/quote-status';
+import { effectiveQuoteStatus } from '@/lib/quote-status';
 import { cn } from '@/lib/utils';
 import type {
   ProjectMoneyInvoice,
@@ -35,6 +35,7 @@ import type {
   ProjectProfitability,
 } from '@/types/projects';
 import { formatEuro, formatNumber } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 const RATE_SOURCE_LABELS: Record<ProjectProfitability['hourly_rate_source'], string> = {
   project: 'Tariffa del progetto',
@@ -228,8 +229,7 @@ export function ProjectMoneyPanel({
       key: 'status',
       header: 'Stato',
       cell: (i) => {
-        const info = STATUS_INFO[i.status as EInvoiceStatus];
-        return <Badge variant={info?.variant ?? 'neutral'} title={info?.hint}>{info?.label ?? i.status}</Badge>;
+        return <StatusBadge domain="einvoice" status={i.status} />;
       },
     },
     {
@@ -248,8 +248,7 @@ export function ProjectMoneyPanel({
       key: 'status',
       header: 'Stato',
       cell: (q) => {
-        const meta = QUOTE_STATUS_META[q.status as QuoteStatus];
-        return <Badge variant={meta?.variant ?? 'neutral'}>{meta?.label ?? q.status}</Badge>;
+        return <StatusBadge domain="quote" status={effectiveQuoteStatus(q)} />;
       },
     },
     {

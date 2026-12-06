@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { cn } from '@/lib/utils';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
-import type { ProjectTask, TaskStatus } from '@/types/projects';
+import type { ProjectTask } from '@/types/projects';
 import { TASK_STATUS_CONFIG } from '@/types/projects';
+import { statusTone } from '@/lib/status';
 
 interface TaskGanttViewProps {
   tasks: ProjectTask[];
@@ -11,14 +12,6 @@ interface TaskGanttViewProps {
   onItemClick?: (task: ProjectTask) => void;
   getTaskActions?: (task: ProjectTask) => RowAction[];
 }
-
-const STATUS_BAR_COLORS: Record<TaskStatus, string> = {
-  todo: 'bg-slate-400',
-  in_progress: 'bg-blue-500',
-  review: 'bg-amber-500',
-  done: 'bg-emerald-500',
-  blocked: 'bg-red-500',
-};
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -181,7 +174,7 @@ export function TaskGanttView({ tasks, projectStart, projectEnd, onItemClick, ge
             />
           )}
           {computed.map((c) => {
-            const barColor = STATUS_BAR_COLORS[c.task.status];
+            const barColor = statusTone('task', c.task.status).solid;
             const actions = getTaskActions?.(c.task);
             const row = (
               <div key={c.task.id} className="flex border-b last:border-b-0 hover:bg-muted/30">

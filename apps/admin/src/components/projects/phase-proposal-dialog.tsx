@@ -18,12 +18,12 @@ import { fetchPhaseProposal, projectApi, projectKeys } from '@/lib/projects';
 import {
   PHASE_STATUSES,
   PHASE_STATUS_CONFIG,
-  TASK_STATUS_CONFIG,
   type PhaseProposal,
   type PhaseStatus,
   type TaskStatus,
 } from '@/types/projects';
 import { plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 const NO_PHASE = '__none__';
 
@@ -226,12 +226,9 @@ function ProposalEditor({
   const taskRow = (taskId: string, currentKey: string) => {
     const task = tasksById.get(taskId);
     if (!task) return null;
-    const status = TASK_STATUS_CONFIG[task.status];
     return (
       <li key={taskId} className="flex items-center gap-2 py-1.5">
-        <span className={cn('shrink-0 rounded-sm px-1.5 py-0.5 text-[10px] font-medium', status?.bgColor, status?.color)}>
-          {status?.label ?? task.status}
-        </span>
+        <StatusBadge domain="task" status={task.status} className="text-[10px]" />
         <span className="min-w-0 flex-1 truncate text-sm" title={task.title}>{task.title}</span>
         {taskSelect(taskId, currentKey)}
       </li>

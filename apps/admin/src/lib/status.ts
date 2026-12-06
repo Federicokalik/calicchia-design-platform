@@ -201,6 +201,15 @@ const dunning = defineStatuses({
   suspended: { label: 'Sospeso', variant: 'danger' },
 });
 
+/** Fatture come le vede il cliente nel portale (anteprima dalla scheda cliente). */
+const portalInvoice = defineStatuses({
+  open: { label: 'Da pagare', variant: 'warning' },
+  paid: { label: 'Pagata', variant: 'success' },
+  overdue: { label: 'Scaduta', variant: 'danger' },
+  credit_note: { label: 'Nota di credito', variant: 'neutral' },
+  void: { label: 'Annullata', variant: 'neutral' },
+});
+
 const taxDeadline = defineStatuses({
   paid: { label: 'Versato', variant: 'success' },
   overdue: { label: 'Scaduto', variant: 'danger' },
@@ -249,6 +258,19 @@ const emailCampaign = defineStatuses({
   cancelled: { label: 'Annullata', variant: 'neutral' },
 });
 
+/** Articoli del blog e lavori del portfolio: online o no. */
+const publication = defineStatuses({
+  published: { label: 'Pubblicato', variant: 'success' },
+  draft: { label: 'Bozza', variant: 'warning' },
+});
+
+/** Messaggi WhatsApp programmati. */
+const scheduledMessage = defineStatuses({
+  pending: { label: 'In attesa', variant: 'info' },
+  sent: { label: 'Inviato', variant: 'success' },
+  failed: { label: 'Errore', variant: 'danger' },
+});
+
 // ─── Agenda ───────────────────────────────
 
 const booking = defineStatuses({
@@ -283,6 +305,17 @@ const systemJob = defineStatuses({
   ok: { label: 'Regolare', variant: 'success' },
 });
 
+/** Sessione di cattura degli screenshot nel browser remoto (portfolio). */
+const captureSession = defineStatuses({
+  pending: { label: 'In avvio', variant: 'neutral' },
+  open: { label: 'Aperta', variant: 'info' },
+  snap_requested: { label: 'Scatto in corso', variant: 'info' },
+  snap_done: { label: 'Scatto fatto', variant: 'success' },
+  close_requested: { label: 'In chiusura', variant: 'neutral' },
+  closed: { label: 'Chiusa', variant: 'neutral' },
+  error: { label: 'Errore', variant: 'danger' },
+});
+
 const gdpr = defineStatuses({
   pending: { label: 'In attesa', variant: 'warning' },
   in_progress: { label: 'In lavorazione', variant: 'info' },
@@ -310,14 +343,18 @@ export const STATUS = {
   paymentLink,
   subscription,
   dunning,
+  portalInvoice,
   taxDeadline,
   campaign,
   campaignAsset,
   approval,
   emailCampaign,
+  publication,
+  scheduledMessage,
   booking,
   workflow,
   systemJob,
+  captureSession,
   gdpr,
 } as const;
 

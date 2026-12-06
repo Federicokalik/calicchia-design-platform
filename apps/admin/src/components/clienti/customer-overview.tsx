@@ -9,7 +9,8 @@ import { KpiTile, SectionCard } from '@/components/money/money-ui';
 import { DocTypeBadge } from '@/components/fatture/fatture-ui';
 import { cn } from '@/lib/utils';
 import { formatCents, plural, romeToday } from '@/lib/money';
-import { STATUS_INFO } from '@/lib/einvoices';
+import { statusMeta } from '@/lib/status';
+import { StatusBadge } from '@/components/shared/status-badge';
 import {
   ROLE_LABELS,
   formatDate,
@@ -21,7 +22,7 @@ import {
   type OverviewLead,
   type OverviewNote,
 } from '@/lib/people';
-import { LEAD_STATUS_CONFIG, getLeadSourceConfig } from '@/types/lead';
+import { getLeadSourceConfig } from '@/types/lead';
 import { QUOTE_STATUS_META, effectiveQuoteStatus } from '@/lib/quote-status';
 
 /** Tab della scheda cliente raggiungibili dal riepilogo. */
@@ -35,19 +36,6 @@ function count(n: number, limit: number): string {
 }
 
 
-const PROFORMA_STATUS: Record<string, { label: string; variant: 'success' | 'warning' | 'danger' | 'info' | 'neutral' }> = {
-  draft: { label: 'Bozza', variant: 'neutral' },
-  issued: { label: 'Emessa', variant: 'warning' },
-  sent: { label: 'Inviata', variant: 'info' },
-  converted: { label: 'Pagata', variant: 'success' },
-  cancelled: { label: 'Annullata', variant: 'neutral' },
-};
-
-const CONVERSATION_STATUS: Record<string, { label: string; variant: 'success' | 'warning' | 'neutral' }> = {
-  waiting: { label: 'In attesa', variant: 'warning' },
-  resolved: { label: 'Risolta', variant: 'success' },
-};
-
 const isOpenLead = (l: Pick<OverviewLead, 'status'>) => l.status !== 'won' && l.status !== 'lost';
 
 /** Testo della nota senza la prima riga quando è già il titolo. */
@@ -58,9 +46,7 @@ function noteBody(n: Pick<OverviewNote, 'title' | 'raw_markdown'>): string {
 }
 
 function LeadStatusBadge({ status }: { status: OverviewLead['status'] }) {
-  const cfg = LEAD_STATUS_CONFIG[status];
-  if (!cfg) return <Badge variant="outline">{status}</Badge>;
-  return <Badge variant="outline" className={cn('border-transparent', cfg.bgColor, cfg.color)}>{cfg.label}</Badge>;
+  return <StatusBadge domain="lead" status={status} />;
 }
 
 /** Riga cliccabile di una lista: link interno con titolo, meta e coda a destra. */
@@ -223,7 +209,7 @@ export function CustomerSummary({
           ) : (
             <ul className="divide-y">
               {o.proformas.slice(0, 5).map((p) => {
-                const s = PROFORMA_STATUS[p.status] ?? { label: p.status, variant: 'neutral' as const };
+                const s = statusMeta('proforma', p.status);
                 const overdue = (p.status === 'issued' || p.status === 'sent') && !!p.due_date && p.due_date < today;
                 return (
                   <RowLink
@@ -253,7 +239,7 @@ export function CustomerSummary({
           ) : (
             <ul className="divide-y">
               {o.einvoices.slice(0, 5).map((e) => {
-                const s = STATUS_INFO[e.status] ?? { label: e.status, variant: 'neutral' as const };
+                const s = statusMeta('einvoice', e.status);
                 const signed = e.document_type === 'TD04' ? -e.total_cents : e.total_cents;
                 return (
                   <RowLink
@@ -424,7 +410,8 @@ export function CustomerCommsPanel({ overview, loading }: { overview: CustomerOv
           <ul className="divide-y">
             {conversations.map((c) => {
               const person = c.person_id ? people.get(c.person_id) : undefined;
-              const status = c.status ? CONVERSATION_STATUS[c.status] : undefined;
+              // Una conversazione aperta è lo stato normale: il badge segnala solo attesa e chiusura.
+              const status = c.status && c.status !== 'open' ? statusMeta('conversation', c.status) : undefined;
               const unread = Number(c.unread_count) || 0;
               return (
                 <RowLink

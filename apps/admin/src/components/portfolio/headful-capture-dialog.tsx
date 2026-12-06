@@ -14,6 +14,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { apiFetch } from '@/lib/api';
 import type { GalleryItem, GalleryMediaType } from './gallery-editor';
+import { statusLabel } from '@/lib/status';
 
 type SessionStatus =
   | 'pending'
@@ -314,7 +315,7 @@ export function HeadfulCaptureDialog({ projectId, defaultUrl, onPushToGallery }:
 
               {/* Status line */}
               <div className="text-xs text-muted-foreground">
-                Stato: <span className="font-mono">{session?.status}</span>
+                Stato: <span className="font-medium">{session ? statusLabel('captureSession', session.status) : '—'}</span>
                 {isSnapping ? ' — cattura in corso…' : null}
                 {isClosing ? ' — chiusura in corso…' : null}
               </div>

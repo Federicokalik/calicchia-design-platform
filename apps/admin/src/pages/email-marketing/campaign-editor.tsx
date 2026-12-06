@@ -21,6 +21,7 @@ import {
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { formatDateTime, plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface Block {
   type: 'heading' | 'text' | 'button' | 'image' | 'divider' | 'spacer';
@@ -175,7 +176,7 @@ export default function CampaignEditorPage() {
           <ArrowLeft className="h-4 w-4" />
         </Button>
         <Input value={name} onChange={(e) => setName(e.target.value)} disabled={!isEditable} className="font-medium max-w-xs" />
-        <Badge variant="outline">{campaign.status}</Badge>
+        <StatusBadge domain="emailCampaign" status={campaign.status} />
         {campaign.scheduled_at && ['queued', 'paused', 'scheduled'].includes(campaign.status) && (
           <span className="text-xs text-muted-foreground">
             Pianificata: {formatDateTime(campaign.scheduled_at)}

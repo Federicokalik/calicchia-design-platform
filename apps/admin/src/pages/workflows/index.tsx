@@ -17,16 +17,10 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
-import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
 import { useI18n } from '@/hooks/use-i18n';
+import { StatusBadge } from '@/components/shared/status-badge';
 
-const STATUS_COLORS: Record<string, string> = {
-  draft: 'bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400',
-  active: 'bg-emerald-100 text-emerald-600 dark:bg-emerald-900/30 dark:text-emerald-400',
-  paused: 'bg-amber-100 text-amber-600 dark:bg-amber-900/30 dark:text-amber-400',
-  archived: 'bg-red-100 text-red-600 dark:bg-red-900/30 dark:text-red-400',
-};
 
 export default function WorkflowsPage() {
   const { t, formatStatus } = useI18n();
@@ -151,7 +145,7 @@ export default function WorkflowsPage() {
             </div>
 
             <div className="flex items-center gap-2">
-              <Badge variant="outline" className={cn('text-[10px]', STATUS_COLORS[wf.status])}>{formatStatus('workflow', wf.status)}</Badge>
+              <StatusBadge domain="workflow" status={wf.status} className="text-[10px]" />
               {wf.trigger_type && <Badge variant="outline" className="text-[10px]">{wf.trigger_type}</Badge>}
               {(() => {
                 const nodes = typeof wf.nodes === 'string' ? JSON.parse(wf.nodes) : (wf.nodes || []);

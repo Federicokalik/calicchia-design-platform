@@ -35,6 +35,7 @@ import { useBrowserNotifications } from '@/hooks/use-browser-notifications';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
 import { CustomerPanel } from './customer-panel';
 import { MessageText } from '@/components/shared/message-text';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 // ---------- types ----------
 
@@ -1459,17 +1460,12 @@ function ThreadHeader({
           <span className={cn('inline-block h-1.5 w-1.5 rounded-full shrink-0', connected ? 'bg-emerald-500' : 'bg-rose-500')} aria-label={connected ? 'connesso' : 'non connesso'} />
           {conv.pinned && <Pin className="h-3 w-3 text-amber-500 shrink-0" aria-label="bloccata in cima" />}
           {muted && <BellOff className="h-3 w-3 text-muted-foreground shrink-0" aria-label="silenziata" />}
-          {conv.status === 'waiting' && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-amber-50 text-amber-700 border-amber-200">In attesa</Badge>
-          )}
-          {conv.status === 'resolved' && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">Risolta</Badge>
-          )}
+          {conv.status !== 'open' && <StatusBadge domain="conversation" status={conv.status} className="h-4 px-1 text-[10px]" />}
           {conv.pref_operational === false && (
             <Badge variant="outline" className="h-4 px-1 text-[10px] bg-rose-50 text-rose-700 border-rose-200" title="Il contatto ha disattivato i messaggi non transazionali (STOP).">Opt-out</Badge>
           )}
           {conv.pref_operational !== false && conv.pref_marketing === false && (
-            <Badge variant="outline" className="h-4 px-1 text-[10px] bg-amber-50 text-amber-700 border-amber-200" title="Niente messaggi marketing — solo operativi/transazionali.">No marketing</Badge>
+            <Badge variant="warning" className="h-4 px-1 text-[10px]" title="Niente messaggi promozionali: solo quelli di servizio.">Niente promozioni</Badge>
           )}
         </p>
         <p className="text-xs truncate" style={{ color: subtitle ? 'rgb(16 185 129)' : undefined }}>
@@ -2229,13 +2225,7 @@ function ScheduleListDialog({
                     <Clock className="h-3 w-3 inline mr-1 opacity-60" />
                     <span className="font-mono">{formatDateTime(r.send_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
-                  {sent ? (
-                    <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">inviato</Badge>
-                  ) : failed ? (
-                    <Badge variant="outline" className="text-[10px] bg-rose-50 text-rose-700 border-rose-200">errore</Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-[10px] bg-blue-50 text-blue-700 border-blue-200">in attesa</Badge>
-                  )}
+                  <StatusBadge domain="scheduledMessage" status={sent ? 'sent' : failed ? 'failed' : 'pending'} className="text-[10px]" />
                 </div>
                 <p className="text-sm mt-1 line-clamp-3">{r.body}</p>
                 {failed && <p className="text-[11px] text-rose-600 mt-1">{r.error}</p>}
