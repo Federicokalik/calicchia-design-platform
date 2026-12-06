@@ -195,11 +195,11 @@ async function pickCaseStudy(palette: BrandPalette): Promise<PaletteCaseStudy | 
       p.slug,
       COALESCE(t_title.field_value, p.title) AS title,
       COALESCE(t_description.field_value, p.description) AS description
-    FROM projects p
-    LEFT JOIN projects_translations t_title
-      ON t_title.project_id = p.id AND t_title.locale = ${palette.locale} AND t_title.field_name = 'title'
-    LEFT JOIN projects_translations t_description
-      ON t_description.project_id = p.id AND t_description.locale = ${palette.locale} AND t_description.field_name = 'description'
+    FROM case_studies p
+    LEFT JOIN case_study_translations t_title
+      ON t_title.case_study_id = p.id AND t_title.locale = ${palette.locale} AND t_title.field_name = 'title'
+    LEFT JOIN case_study_translations t_description
+      ON t_description.case_study_id = p.id AND t_description.locale = ${palette.locale} AND t_description.field_name = 'description'
     WHERE p.is_published = true
     ORDER BY
       CASE

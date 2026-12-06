@@ -2,6 +2,7 @@ import puppeteer from 'puppeteer';
 import { sql } from '../db';
 import { savePrivateFile, signFileUrl } from './private-files';
 import { renderReceiptHtml, type ReceiptLineItem } from '../templates/receipt-html';
+import { companyBrand } from './company-profile';
 
 interface GenerateReceiptInput {
   paymentLinkId: string;
@@ -164,6 +165,7 @@ export async function generateReceiptForPaymentLink(
     provider_reference: link.provider_order_id,
     invoice_number: link.invoice_number,
     line_items: fallbackLineItems,
+    issuer_name: (await companyBrand()).name,
   });
 
   const pdf = await renderPdf(html);

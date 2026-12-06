@@ -1,13 +1,13 @@
 -- =============================================
--- SEED: Progetti fake per demo
+-- SEED: case study fittizi per demo (tabella case_studies, ex projects)
 -- Esegui in Supabase SQL Editor
 -- =============================================
 
 -- Disabilita temporaneamente il trigger di versioning
-ALTER TABLE projects DISABLE TRIGGER project_versioning_trigger;
+ALTER TABLE case_studies DISABLE TRIGGER case_study_versioning_trigger;
 
 -- Inserisci i progetti
-INSERT INTO projects (slug, title, description, excerpt, cover_image, technologies, live_url, is_featured, is_published, display_order, content, published_at, gallery)
+INSERT INTO case_studies (slug, title, description, excerpt, cover_image, technologies, live_url, is_featured, is_published, display_order, content, published_at, gallery)
 VALUES
   (
     'aurora-ecommerce',
@@ -113,7 +113,7 @@ ON CONFLICT (slug) DO UPDATE SET
   published_at = EXCLUDED.published_at;
 
 -- Riabilita il trigger
-ALTER TABLE projects ENABLE TRIGGER project_versioning_trigger;
+ALTER TABLE case_studies ENABLE TRIGGER case_study_versioning_trigger;
 
 -- Verifica
-SELECT slug, title, is_featured, is_published FROM projects ORDER BY display_order;
+SELECT slug, title, is_featured, is_published FROM case_studies ORDER BY display_order;

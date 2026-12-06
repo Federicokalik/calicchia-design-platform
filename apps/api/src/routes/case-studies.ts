@@ -6,15 +6,22 @@ import { logger } from '../lib/logger';
 import { revalidateSito } from '../lib/sito-revalidate';
 import { captureSite, type CaptureSource, type CaptureViewport } from '../lib/capture';
 
-const log = logger.child({ scope: 'project-ai-logs' });
+/**
+ * Case study del portfolio (tabella case_studies, ex projects: migrazione
+ * 188). Montata su /api/case-studies e, come alias, su /api/projects (bundle
+ * admin precedente, MCP api_request): stesse rotte e stesse risposte
+ * (`projects`, `project`), così i client esistenti non cambiano.
+ * Le cartelle dei file restano `projects/<slug>`: sono nelle URL salvate.
+ */
+const log = logger.child({ scope: 'case-study-ai-logs' });
 
 type Env = { Variables: { user: { id: string; email?: string } } };
 
-export const projects = new Hono<Env>();
+export const caseStudies = new Hono<Env>();
 
 // On any successful mutation, trigger sito-v3 ISR rivalidate so sitemap.xml,
 // llms.txt and the public /lavori list reflect the change within seconds.
-projects.use('*', async (c, next) => {
+caseStudies.use('*', async (c, next) => {
   await next();
   if (c.req.method !== 'GET' && c.res.status < 400) {
     // 'projects' invalidates the /lavori list + detail fetches (tagged in
@@ -25,7 +32,7 @@ projects.use('*', async (c, next) => {
 
 // ========== LIST ==========
 
-projects.get('/', async (c) => {
+caseStudies.get('/', async (c) => {
   const publishedFilter = c.req.query('published');
   const featuredFilter = c.req.query('featured');
 
@@ -37,7 +44,7 @@ projects.get('/', async (c) => {
     : sql``;
 
   const rows = await sql`
-    SELECT * FROM projects
+    SELECT * FROM case_studies
     WHERE 1=1 ${pubClause} ${featClause}
     ORDER BY display_order ASC, created_at DESC
   `;
@@ -47,10 +54,10 @@ projects.get('/', async (c) => {
 
 // ========== GET ONE ==========
 
-projects.get('/:id', async (c) => {
+caseStudies.get('/:id', async (c) => {
   const id = c.req.param('id');
 
-  const [project] = await sql`SELECT * FROM projects WHERE id = ${id}`;
+  const [project] = await sql`SELECT * FROM case_studies WHERE id = ${id}`;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const { search_vector: _sv, ...safeProject } = project;
@@ -59,7 +66,7 @@ projects.get('/:id', async (c) => {
 
 // ========== CREATE ==========
 
-projects.post('/', async (c) => {
+caseStudies.post('/', async (c) => {
   const body = await c.req.json();
 
   const {
@@ -103,10 +110,10 @@ projects.post('/', async (c) => {
   }
 
   // Get next display_order
-  const [{ max_order }] = await sql`SELECT COALESCE(MAX(display_order), -1) AS max_order FROM projects`;
+  const [{ max_order }] = await sql`SELECT COALESCE(MAX(display_order), -1) AS max_order FROM case_studies`;
 
   const [project] = await sql`
-    INSERT INTO projects ${sql({
+    INSERT INTO case_studies ${sql({
       title,
       slug,
       description: description || null,
@@ -149,11 +156,11 @@ projects.post('/', async (c) => {
 
 // ========== UPDATE ==========
 
-projects.put('/:id', async (c) => {
+caseStudies.put('/:id', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json();
 
-  const [existing] = await sql`SELECT id FROM projects WHERE id = ${id}`;
+  const [existing] = await sql`SELECT id FROM case_studies WHERE id = ${id}`;
   if (!existing) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const {
@@ -224,7 +231,7 @@ projects.put('/:id', async (c) => {
   if (case_note !== undefined) updateData.case_note = case_note || null;
 
   const [project] = await sql`
-    UPDATE projects SET ${sql(updateData)} WHERE id = ${id} RETURNING *
+    UPDATE case_studies SET ${sql(updateData)} WHERE id = ${id} RETURNING *
   `;
 
   return c.json({ project });
@@ -232,13 +239,13 @@ projects.put('/:id', async (c) => {
 
 // ========== TOGGLE PUBLISH ==========
 
-projects.patch('/:id/publish', async (c) => {
+caseStudies.patch('/:id/publish', async (c) => {
   const id = c.req.param('id');
-  const [existing] = await sql`SELECT id, is_published FROM projects WHERE id = ${id}`;
+  const [existing] = await sql`SELECT id, is_published FROM case_studies WHERE id = ${id}`;
   if (!existing) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const [project] = await sql`
-    UPDATE projects SET is_published = ${!existing.is_published}, updated_at = NOW()
+    UPDATE case_studies SET is_published = ${!existing.is_published}, updated_at = NOW()
     WHERE id = ${id} RETURNING *
   `;
 
@@ -247,13 +254,13 @@ projects.patch('/:id/publish', async (c) => {
 
 // ========== REORDER ==========
 
-projects.patch('/reorder', async (c) => {
+caseStudies.patch('/reorder', async (c) => {
   const { items } = await c.req.json<{ items: Array<{ id: string; display_order: number }> }>();
   if (!Array.isArray(items)) return c.json({ error: 'items array richiesto' }, 400);
 
   await Promise.all(
     items.map(({ id, display_order }) =>
-      sql`UPDATE projects SET display_order = ${display_order} WHERE id = ${id}`
+      sql`UPDATE case_studies SET display_order = ${display_order} WHERE id = ${id}`
     )
   );
 
@@ -262,12 +269,12 @@ projects.patch('/reorder', async (c) => {
 
 // ========== DELETE ==========
 
-projects.delete('/:id', async (c) => {
+caseStudies.delete('/:id', async (c) => {
   const id = c.req.param('id');
-  const [existing] = await sql`SELECT id FROM projects WHERE id = ${id}`;
+  const [existing] = await sql`SELECT id FROM case_studies WHERE id = ${id}`;
   if (!existing) return c.json({ error: 'Progetto non trovato' }, 404);
 
-  await sql`DELETE FROM projects WHERE id = ${id}`;
+  await sql`DELETE FROM case_studies WHERE id = ${id}`;
 
   return c.json({ success: true });
 });
@@ -295,16 +302,16 @@ function isTranslatableField(v: string): v is TranslatableProjectField {
   return (TRANSLATABLE_PROJECT_FIELDS as readonly string[]).includes(v);
 }
 
-/** GET /api/projects/:id/translations — admin: list translations grouped by locale. */
-projects.get('/:id/translations', async (c) => {
+/** GET /api/case-studies/:id/translations — admin: list translations grouped by locale. */
+caseStudies.get('/:id/translations', async (c) => {
   const id = c.req.param('id');
-  const [exists] = await sql`SELECT id FROM projects WHERE id = ${id}`;
+  const [exists] = await sql`SELECT id FROM case_studies WHERE id = ${id}`;
   if (!exists) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const rows = await sql`
     SELECT locale, field_name, field_value, updated_at
-    FROM projects_translations
-    WHERE project_id = ${id}
+    FROM case_study_translations
+    WHERE case_study_id = ${id}
     ORDER BY locale, field_name
   `;
 
@@ -320,13 +327,13 @@ projects.get('/:id/translations', async (c) => {
 });
 
 /**
- * PATCH /api/projects/:id/translations/:locale
+ * PATCH /api/case-studies/:id/translations/:locale
  * Body: { title?, description?, content?, outcome?, seo_title?, seo_description? }
  * Upsert delle traduzioni per il locale specifico. Solo i campi presenti nel
  * body vengono aggiornati; gli altri restano invariati. Per cancellare una
  * traduzione, passa `null` o stringa vuota.
  */
-projects.patch('/:id/translations/:locale', async (c) => {
+caseStudies.patch('/:id/translations/:locale', async (c) => {
   const id = c.req.param('id');
   const locale = c.req.param('locale');
 
@@ -334,7 +341,7 @@ projects.patch('/:id/translations/:locale', async (c) => {
     return c.json({ error: 'Locale non supportato (it|en)' }, 400);
   }
 
-  const [exists] = await sql`SELECT id FROM projects WHERE id = ${id}`;
+  const [exists] = await sql`SELECT id FROM case_studies WHERE id = ${id}`;
   if (!exists) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const body = await c.req.json<Partial<Record<TranslatableProjectField, string | null>>>();
@@ -347,8 +354,8 @@ projects.patch('/:id/translations/:locale', async (c) => {
     if (value === null || value === '') {
       // Delete translation row (cade su fallback IT canonical)
       await sql`
-        DELETE FROM projects_translations
-        WHERE project_id = ${id} AND locale = ${locale} AND field_name = ${field}
+        DELETE FROM case_study_translations
+        WHERE case_study_id = ${id} AND locale = ${locale} AND field_name = ${field}
       `;
       deleted.push(field);
     } else {
@@ -356,9 +363,9 @@ projects.patch('/:id/translations/:locale', async (c) => {
       // canonical write path (audit D-002).
       const safeValue = field === 'brief' ? sanitizeBlogHtml(value) : value;
       await sql`
-        INSERT INTO projects_translations (project_id, locale, field_name, field_value)
+        INSERT INTO case_study_translations (case_study_id, locale, field_name, field_value)
         VALUES (${id}, ${locale}, ${field}, ${safeValue})
-        ON CONFLICT (project_id, locale, field_name)
+        ON CONFLICT (case_study_id, locale, field_name)
         DO UPDATE SET field_value = EXCLUDED.field_value, updated_at = NOW()
       `;
       upserted.push(field);
@@ -369,7 +376,7 @@ projects.patch('/:id/translations/:locale', async (c) => {
 });
 
 // ─────────────────────────────────────────────────────────────
-// AI logs helper (Migration 093 — project_ai_logs)
+// AI logs helper (Migration 093 — case_study_ai_logs, ex project_ai_logs)
 // Fire-and-forget: never block the response on logging.
 // ─────────────────────────────────────────────────────────────
 const DEFAULT_MODEL = 'gpt-4o-mini';
@@ -386,8 +393,8 @@ async function logAiCall(entry: {
 }): Promise<void> {
   try {
     await sql`
-      INSERT INTO project_ai_logs ${sql({
-        project_id: entry.project_id,
+      INSERT INTO case_study_ai_logs ${sql({
+        case_study_id: entry.project_id,
         kind: entry.kind,
         model: entry.model,
         status: entry.status,
@@ -405,19 +412,19 @@ async function logAiCall(entry: {
 
 // ========== AI: translate IT → EN ==========
 //
-// POST /api/projects/:id/ai/translate
+// POST /api/case-studies/:id/ai/translate
 //   Body: { model?: string }
 //   Returns: { en: { title?, description?, brief?, outcome?, seo_title?, seo_description? } }
 //
-// Pulls IT canonical from the projects row (not from projects_translations
+// Pulls IT canonical from the case_studies row (not from case_study_translations
 // for IT — IT lives in the base columns by convention).
-projects.post('/:id/ai/translate', async (c) => {
+caseStudies.post('/:id/ai/translate', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json<{ model?: string }>().catch(() => ({} as { model?: string }));
 
   const [project] = await sql`
     SELECT title, description, brief, outcome, seo_title, seo_description
-    FROM projects WHERE id = ${id}
+    FROM case_studies WHERE id = ${id}
   `;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
   if (!openai.isOpenAIConfigured()) {
@@ -470,16 +477,16 @@ projects.post('/:id/ai/translate', async (c) => {
 
 // ========== AI: SEO suggestions ==========
 //
-// POST /api/projects/:id/ai/seo
+// POST /api/case-studies/:id/ai/seo
 //   Body: { model?: string }
 //   Returns: { seo_title: string, seo_description: string }
-projects.post('/:id/ai/seo', async (c) => {
+caseStudies.post('/:id/ai/seo', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json<{ model?: string }>().catch(() => ({} as { model?: string }));
 
   const [project] = await sql`
     SELECT title, description, brief, client, services
-    FROM projects WHERE id = ${id}
+    FROM case_studies WHERE id = ${id}
   `;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
   if (!openai.isOpenAIConfigured()) {
@@ -528,7 +535,7 @@ projects.post('/:id/ai/seo', async (c) => {
 
 // ========== SCREENSHOT CAPTURE ==========
 //
-// POST /api/projects/:id/capture
+// POST /api/case-studies/:id/capture
 //   Body: {
 //     url?:        string                       // override; default = project.live_url
 //     source?:     'live' | 'archive'           // default 'live'. 'archive' uses Wayback Machine
@@ -545,7 +552,7 @@ projects.post('/:id/ai/seo', async (c) => {
 //
 // Headful capture (login-protected sites) is intentionally NOT here — see
 // apps/api/src/lib/capture.ts header comment for the Fase 3 worker plan.
-projects.post('/:id/capture', async (c) => {
+caseStudies.post('/:id/capture', async (c) => {
   const id = c.req.param('id');
   const body = await c.req.json<{
     url?: string;
@@ -560,7 +567,7 @@ projects.post('/:id/capture', async (c) => {
   }));
 
   const [project] = await sql`
-    SELECT slug, live_url FROM projects WHERE id = ${id}
+    SELECT slug, live_url FROM case_studies WHERE id = ${id}
   `;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
@@ -622,7 +629,7 @@ projects.post('/:id/capture', async (c) => {
 //   POST /:id/capture/session/:sid/snap    request a screenshot at scroll/viewport
 //   POST /:id/capture/session/:sid/close   request teardown (profile persists)
 //
-// Auth: inherited — /api/projects and /api/projects/* are in `protectedPaths`
+// Auth: inherited — /api/case-studies and /api/projects (alias) are in `protectedPaths`
 // (app.ts), so authMiddleware already validated the admin JWT on every call.
 
 const HEADFUL_ENABLED = process.env.CAPTURE_HEADFUL_ENABLED === 'true';
@@ -632,12 +639,12 @@ function headfulDisabled(c: import('hono').Context) {
   return c.json({ error: 'Headful capture disabilitato sul server (CAPTURE_HEADFUL_ENABLED≠true)' }, 503);
 }
 
-projects.post('/:id/capture/session/start', async (c) => {
+caseStudies.post('/:id/capture/session/start', async (c) => {
   if (!HEADFUL_ENABLED) return headfulDisabled(c);
   const id = c.req.param('id');
   const body = await c.req.json<{ url?: string }>().catch(() => ({ url: undefined } as { url?: string }));
 
-  const [project] = await sql`SELECT slug, live_url FROM projects WHERE id = ${id}`;
+  const [project] = await sql`SELECT slug, live_url FROM case_studies WHERE id = ${id}`;
   if (!project) return c.json({ error: 'Progetto non trovato' }, 404);
 
   const url = (body.url || project.live_url || '').trim();
@@ -663,7 +670,7 @@ projects.post('/:id/capture/session/start', async (c) => {
   return c.json({ session: row });
 });
 
-projects.get('/:id/capture/session/:sid', async (c) => {
+caseStudies.get('/:id/capture/session/:sid', async (c) => {
   if (!HEADFUL_ENABLED) return headfulDisabled(c);
   const sid = c.req.param('sid');
   const [row] = await sql`SELECT * FROM capture_sessions WHERE id = ${sid}`;
@@ -671,7 +678,7 @@ projects.get('/:id/capture/session/:sid', async (c) => {
   return c.json({ session: row });
 });
 
-projects.post('/:id/capture/session/:sid/snap', async (c) => {
+caseStudies.post('/:id/capture/session/:sid/snap', async (c) => {
   if (!HEADFUL_ENABLED) return headfulDisabled(c);
   const sid = c.req.param('sid');
   const body = await c.req
@@ -699,7 +706,7 @@ projects.post('/:id/capture/session/:sid/snap', async (c) => {
   return c.json({ ok: true });
 });
 
-projects.post('/:id/capture/session/:sid/close', async (c) => {
+caseStudies.post('/:id/capture/session/:sid/close', async (c) => {
   if (!HEADFUL_ENABLED) return headfulDisabled(c);
   const sid = c.req.param('sid');
   const [row] = await sql`SELECT status FROM capture_sessions WHERE id = ${sid}`;

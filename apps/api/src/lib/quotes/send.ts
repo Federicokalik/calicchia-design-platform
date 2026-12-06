@@ -15,6 +15,7 @@ import { logger } from '../logger';
 import { readPrivateFile } from '../private-files';
 import { escapeHtml, quoteAmountSummary, quoteDisplayTitle, quoteSignUrl } from './format';
 import { quotePdfName, renderAndStoreQuotePdf } from './pdf';
+import { companyBrand } from '../company-profile';
 import { getPaymentPlan } from './plan';
 import { EXPIRED_SQL } from './sign';
 
@@ -111,6 +112,11 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
   const amount = quoteAmountSummary(quote);
   const validUntil = quote.valid_until ? new Date(quote.valid_until).toLocaleDateString('it-IT') : 'revoca';
 
+  // Nome commerciale e firma dal profilo aziendale.
+  const brand = await companyBrand();
+  const fromLine = brand.name ? ` di ${brand.name}` : '';
+  const signatureHtml = [brand.signature, brand.name !== brand.signature ? brand.name : ''].filter(Boolean).map(escapeHtml).join('<br>');
+
   if (willEmail) {
     try {
       const attachedLine = pdfAttachment
@@ -121,26 +127,24 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
         to: quote.customer_email,
         subject: `Preventivo: ${displayTitle}`,
         html: `
-          <p style="margin:0 0 16px;font-size:12px;color:#999;">Messaggio automatico inviato dal gestionale di Calicchia Design. Puoi rispondere direttamente a questa email per qualsiasi domanda.</p>
+          <p style="margin:0 0 16px;font-size:12px;color:#999;">Messaggio automatico inviato dal gestionale${escapeHtml(fromLine)}. Puoi rispondere direttamente a questa email per qualsiasi domanda.</p>
           <p>Ciao${contactName ? ' ' + escapeHtml(contactName) : ''},</p>
           <p>Ti invio il preventivo <strong>${escapeHtml(displayTitle)}</strong>.<br>Importo: <strong>${escapeHtml(amount)}</strong>.</p>
           <p>${attachedLine}</p>
           <p>Puoi visionarlo e firmarlo digitalmente al seguente link:</p>
           <p><a href="${signUrl}" style="display:inline-block;padding:12px 24px;background:#f97316;color:white;border-radius:8px;text-decoration:none;font-weight:bold;">Visualizza e Firma</a></p>
           <p>Il preventivo è valido fino al ${validUntil}.</p>
-          <br>
-          <p>Federico Calicchia<br>Web Designer</p>
+          ${signatureHtml ? `<br>\n          <p>${signatureHtml}</p>` : ''}
         `,
         text: [
-          'Messaggio automatico inviato dal gestionale di Calicchia Design.',
+          `Messaggio automatico inviato dal gestionale${fromLine}.`,
           '',
           `Ciao${contactName ? ' ' + contactName : ''},`,
           `ti invio il preventivo "${displayTitle}". Importo: ${amount}.`,
           attachedLine,
           `Puoi visionarlo e firmarlo qui: ${signUrl}`,
           `Il preventivo è valido fino al ${validUntil}.`,
-          '',
-          'Federico Calicchia',
+          ...(brand.signature ? ['', brand.signature] : []),
         ].join('\n'),
         attachments: pdfAttachment ? [pdfAttachment] : undefined,
       });
@@ -157,7 +161,7 @@ export async function sendQuote(quoteId: string, channels: string[]): Promise<Qu
       const docLine = quote.custom_html_path || !willEmail
         ? 'Al link trovi il documento completo da leggere prima della firma.'
         : 'Al link trovi il documento completo; te l\'ho inviato anche in PDF via email.';
-      const message = `_Messaggio automatico inviato dal gestionale di Calicchia Design — puoi rispondere direttamente qui._\n\nCiao${contactName ? ' ' + contactName : ''}! 👋\n\nTi invio il preventivo *${displayTitle}*.\nImporto: *${amount}*\n\n${docLine}\n\nPuoi visionarlo e firmarlo qui:\n${signUrl}\n\nPer qualsiasi domanda sono a disposizione!`;
+      const message = `_Messaggio automatico inviato dal gestionale${fromLine} — puoi rispondere direttamente qui._\n\nCiao${contactName ? ' ' + contactName : ''}! 👋\n\nTi invio il preventivo *${displayTitle}*.\nImporto: *${amount}*\n\n${docLine}\n\nPuoi visionarlo e firmarlo qui:\n${signUrl}\n\nPer qualsiasi domanda sono a disposizione!`;
       await sendWhatsAppText(quote.customer_phone, message);
       sentVia.push('whatsapp');
     } catch (err) {

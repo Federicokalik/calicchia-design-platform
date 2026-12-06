@@ -1,5 +1,5 @@
 /**
- * Seed script for fake projects
+ * Seed script for fake portfolio case studies (table case_studies, ex projects)
  * Run with: npx tsx database/seeds/seed-projects.ts
  */
 
@@ -188,7 +188,7 @@ async function seedProjects() {
   for (const project of fakeProjects) {
     try {
       await sql`
-        INSERT INTO projects (slug, title, description, excerpt, cover_image, technologies, live_url, is_featured, is_published, display_order, content, published_at)
+        INSERT INTO case_studies (slug, title, description, excerpt, cover_image, technologies, live_url, is_featured, is_published, display_order, content, published_at)
         VALUES (
           ${project.slug},
           ${project.title},

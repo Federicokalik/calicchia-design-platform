@@ -2,6 +2,7 @@ import { Hono, type Context } from 'hono';
 import { sql } from '../db';
 import { sanitizeBlogHtml, renderBlogContent } from '../lib/html-sanitize';
 import { logger } from '../lib/logger';
+import { loadCompanyProfile, type CompanyProfile } from '../lib/company-profile';
 import { isBotUA } from '../lib/analytics/ua';
 
 const log = logger.child({ scope: 'public' });
@@ -255,7 +256,9 @@ publicRoutes.get('/projects', async (c) => {
   // Schema-clean fix (a project_services junction table) is deferred — this
   // stopgap removes the false-positive/negative noise without a migration.
   // Optional ?limit=N (default 50, max 50).
-  // Optional ?locale=it|en — i18n via projects_translations.
+  // Optional ?locale=it|en — i18n via case_study_translations.
+  // Legge case_studies (188): forma della risposta, chiave `projects` e tag
+  // ISR del sito invariati.
   const serviceFilter = c.req.query('service');
   const limit = parseLimit(c.req.query('limit'), 50, 50);
   const locale = parseLocale(c.req.query('locale'));
@@ -280,11 +283,11 @@ publicRoutes.get('/projects', async (c) => {
       COALESCE(t_title.field_value, p.title) AS title,
       COALESCE(t_description.field_value, p.description) AS description,
       p.cover_image, p.cover_alt, p.technologies, p.tags, p.year, p.client, p.industries
-    FROM projects p
-    LEFT JOIN projects_translations t_title
-      ON t_title.project_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
-    LEFT JOIN projects_translations t_description
-      ON t_description.project_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
+    FROM case_studies p
+    LEFT JOIN case_study_translations t_title
+      ON t_title.case_study_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
+    LEFT JOIN case_study_translations t_description
+      ON t_description.case_study_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
     WHERE p.is_published = true ${serviceClause}
     ORDER BY p.display_order ASC
     LIMIT ${limit}
@@ -330,21 +333,21 @@ publicRoutes.get('/projects/:slug', async (c) => {
       COALESCE(t_seo_title.field_value, p.seo_title) AS i18n_seo_title,
       COALESCE(t_seo_desc.field_value, p.seo_description) AS i18n_seo_description,
       COALESCE(t_case_note.field_value, p.case_note) AS i18n_case_note
-    FROM projects p
-    LEFT JOIN projects_translations t_title
-      ON t_title.project_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
-    LEFT JOIN projects_translations t_description
-      ON t_description.project_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
-    LEFT JOIN projects_translations t_brief
-      ON t_brief.project_id = p.id AND t_brief.locale = ${locale} AND t_brief.field_name = 'brief'
-    LEFT JOIN projects_translations t_outcome
-      ON t_outcome.project_id = p.id AND t_outcome.locale = ${locale} AND t_outcome.field_name = 'outcome'
-    LEFT JOIN projects_translations t_seo_title
-      ON t_seo_title.project_id = p.id AND t_seo_title.locale = ${locale} AND t_seo_title.field_name = 'seo_title'
-    LEFT JOIN projects_translations t_seo_desc
-      ON t_seo_desc.project_id = p.id AND t_seo_desc.locale = ${locale} AND t_seo_desc.field_name = 'seo_description'
-    LEFT JOIN projects_translations t_case_note
-      ON t_case_note.project_id = p.id AND t_case_note.locale = ${locale} AND t_case_note.field_name = 'case_note'
+    FROM case_studies p
+    LEFT JOIN case_study_translations t_title
+      ON t_title.case_study_id = p.id AND t_title.locale = ${locale} AND t_title.field_name = 'title'
+    LEFT JOIN case_study_translations t_description
+      ON t_description.case_study_id = p.id AND t_description.locale = ${locale} AND t_description.field_name = 'description'
+    LEFT JOIN case_study_translations t_brief
+      ON t_brief.case_study_id = p.id AND t_brief.locale = ${locale} AND t_brief.field_name = 'brief'
+    LEFT JOIN case_study_translations t_outcome
+      ON t_outcome.case_study_id = p.id AND t_outcome.locale = ${locale} AND t_outcome.field_name = 'outcome'
+    LEFT JOIN case_study_translations t_seo_title
+      ON t_seo_title.case_study_id = p.id AND t_seo_title.locale = ${locale} AND t_seo_title.field_name = 'seo_title'
+    LEFT JOIN case_study_translations t_seo_desc
+      ON t_seo_desc.case_study_id = p.id AND t_seo_desc.locale = ${locale} AND t_seo_desc.field_name = 'seo_description'
+    LEFT JOIN case_study_translations t_case_note
+      ON t_case_note.case_study_id = p.id AND t_case_note.locale = ${locale} AND t_case_note.field_name = 'case_note'
     WHERE p.slug = ${slug} AND p.is_published = true
   `;
 
@@ -361,7 +364,7 @@ publicRoutes.get('/projects/:slug', async (c) => {
 
   // Get all published projects for prev/next (circular)
   const allProjects = await sql`
-    SELECT slug, title FROM projects WHERE is_published = true ORDER BY display_order ASC
+    SELECT slug, title FROM case_studies WHERE is_published = true ORDER BY display_order ASC
   `;
 
   let prevSlug: string | null = null;
@@ -497,23 +500,17 @@ publicRoutes.get('/blog-demos/:postId/:index', async (c) => {
 // site_settings has been admin-editable since mig 001 but the site never
 // consumed it. This endpoint exposes the editable subset:
 //
-//   - business.profile      → contact email/phone, vat, legal_name, address
+//   - profilo aziendale (loadCompanyProfile, business.profile) → nome,
+//     email/telefono/PEC, P.IVA, codice destinatario, indirizzo
 //   - site.public           → brand, description, social[] (new key, optional)
 //
 // Both are read with COALESCE-style fallback: an empty string / missing key
 // returns null so the caller can fall back to the file-defined defaults in
 // data/site.ts. Never throws — public endpoint, must degrade gracefully on
-// DB outage or missing rows. Short cache + SWR matches /api/config.
+// DB outage, missing rows or an invalid profile. Short cache + SWR matches
+// /api/config.
 // ─────────────────────────────────────────────────────────────
 publicRoutes.get('/site-config', async (c) => {
-  type BizProfile = {
-    company_name?: string; legal_name?: string; vat_number?: string;
-    fiscal_code?: string; pec_email?: string; sdi_code?: string;
-    email?: string; phone?: string; website?: string;
-    address?: { street?: string; city?: string; postal_code?: string; country?: string };
-    // Chiavi piatte scritte dal form Impostazioni → Profilo (passthrough).
-    pec?: string; address_street?: string; address_zip?: string; address_city?: string;
-  };
   type SitePublic = {
     brand?: string;
     description?: string;
@@ -522,46 +519,44 @@ publicRoutes.get('/site-config', async (c) => {
     cal?: string;
   };
 
-  let bizProfile: BizProfile = {};
+  // Drop empty strings so the consumer's fallback chain sees them as missing.
+  function nz(s: string | null | undefined): string | null {
+    return s && s.trim() ? s.trim() : null;
+  }
+
+  let profile: CompanyProfile | null = null;
   let sitePublic: SitePublic = {};
   try {
-    const rows = await sql`
-      SELECT key, value FROM site_settings WHERE key IN ('business.profile', 'site.public')
-    ` as Array<{ key: string; value: unknown }>;
-    for (const r of rows) {
-      if (r.key === 'business.profile' && r.value && typeof r.value === 'object') {
-        bizProfile = r.value as BizProfile;
-      } else if (r.key === 'site.public' && r.value && typeof r.value === 'object') {
-        sitePublic = r.value as SitePublic;
-      }
-    }
+    profile = await loadCompanyProfile();
+  } catch (err) {
+    log.warn({ err }, 'site-config: profilo aziendale non leggibile, uso i default del sito');
+  }
+  try {
+    const [row] = await sql`SELECT value FROM site_settings WHERE key = 'site.public'` as Array<{ value: unknown }>;
+    if (row?.value && typeof row.value === 'object') sitePublic = row.value as SitePublic;
   } catch (err) {
     log.warn({ err }, 'site-config read failed — falling back to empty');
   }
 
-  // Drop empty strings so the consumer's fallback chain sees them as missing.
-  function nz(s: string | null | undefined): string | null {
-    return s && s.trim() ? s : null;
-  }
-
-  const addr = bizProfile.address ?? {};
+  const addr = profile?.address;
   const config = {
     brand: nz(sitePublic.brand),
-    legalName: nz(bizProfile.legal_name) ?? nz(bizProfile.company_name),
+    // Il sito usa legalName come nome dell'attività (footer, JSON-LD
+    // ProfessionalService): il nome commerciale, altrimenti la denominazione.
+    legalName: nz(profile?.display_name),
     description: nz(sitePublic.description),
     contact: {
-      email: nz(bizProfile.email),
-      phone: nz(bizProfile.phone),
-      // Impostazioni → Profilo salva chiavi piatte (pec, address_*): senza
-      // fallback le modifiche non arrivavano mai a footer, contatti e JSON-LD.
-      pec: nz(bizProfile.pec_email) ?? nz(bizProfile.pec),
-      vat: nz(bizProfile.vat_number),
-      sdi: nz(bizProfile.sdi_code),
+      email: nz(profile?.email),
+      phone: nz(profile?.phone),
+      pec: nz(profile?.pec_email),
+      vat: nz(profile?.vat_number),
+      sdi: nz(profile?.sdi_code),
       address: {
-        street: nz(bizProfile.address_street) ?? nz(addr.street),
-        city: nz(bizProfile.address_city) ?? nz(addr.city),
-        postalCode: nz(bizProfile.address_zip) ?? nz(addr.postal_code),
-        country: nz(addr.country),
+        street: nz(addr?.street),
+        city: nz(addr?.city),
+        postalCode: nz(addr?.postal_code),
+        province: nz(addr?.province),
+        country: nz(addr?.country),
       },
       cal: nz(sitePublic.cal),
     },

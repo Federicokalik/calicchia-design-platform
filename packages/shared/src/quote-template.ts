@@ -1,7 +1,7 @@
 /**
  * Quote template — Swiss editorial, single source of truth.
  *
- * Renders a quotes row (+ quote.settings) into a fixed-page A4 HTML
+ * Renders a quotes row (+ quote.settings and the supplier) into a fixed-page A4 HTML
  * document: cover, computed table of contents, one page-group per populated
  * section, and a closing acceptance/signature page (with the artt. 1341-1342
  * c.c. "clausole vessatorie" recap when a contract section is present).
@@ -19,6 +19,8 @@
  * the preview shows exactly what prints. Content that exceeds a page is
  * clipped visibly in the preview rather than silently reflowing the TOC.
  */
+
+import { formatIban, type DocumentSupplier } from './company-profile';
 
 // ---------------------------------------------------------------------------
 // Types
@@ -53,19 +55,14 @@ export interface QuoteTemplateInput {
   project_template?: { sections?: QuoteSectionInput[] | string } | string | null;
 }
 
-/** Subset of the `quote.settings` site_settings row the template reads. */
+/**
+ * Impostazioni del preventivo (`quote.settings`: diciture, bollo, contratto)
+ * più il fornitore. Il fornitore non sta più in `quote.settings`: viene dal
+ * profilo aziendale (`documentSupplier()` di company-profile.ts) per i
+ * preventivi non firmati e dallo snapshot `quotes.supplier_snapshot` per
+ * quelli firmati, così una copia rigenerata mostra i dati della firma.
+ */
 export interface QuoteTemplateSettings {
-  logo_url?: string;
-  colore_primario?: string;
-  ragione_sociale?: string;
-  indirizzo?: string;
-  piva?: string;
-  legale_rappresentante?: string;
-  telefono?: string;
-  email_fornitore?: string;
-  banca?: string;
-  iban?: string;
-  bic?: string;
   nota_iva?: string;
   marca_bollo_nota?: string;
   soglia_bollo?: number;
@@ -73,7 +70,7 @@ export interface QuoteTemplateSettings {
   foro_competente?: string;
   clausole_vessatorie?: number[];
   contratto_articoli?: string[];
-  sito_web?: string;
+  supplier?: Partial<DocumentSupplier> | null;
 }
 
 export interface QuoteTemplateOptions {
@@ -196,6 +193,44 @@ function chunk<T>(items: T[], size: number): T[][] {
 function safeDataImage(v: unknown): string {
   const s = str(v);
   return /^data:image\/(png|jpe?g);base64,[A-Za-z0-9+/=]+$/.test(s) ? s : '';
+}
+
+interface TemplateSupplier {
+  name: string;
+  legal: string;
+  representative: string;
+  vat: string;
+  address: string;
+  email: string;
+  website: string;
+  logo: string;
+  color: string;
+  iban: string;
+  bic: string;
+  holder: string;
+}
+
+/** Fornitore dalle impostazioni del template, con stringhe vuote dove manca. */
+function supplierOf(settings: QuoteTemplateSettings): TemplateSupplier {
+  const sp = rec(settings.supplier);
+  const t = (v: unknown) => str(v).trim();
+  const name = t(sp.name) || t(sp.legal_name);
+  const legal = t(sp.legal_name) || name;
+  const representative = t(sp.representative) || legal;
+  return {
+    name,
+    legal,
+    representative,
+    vat: t(sp.vat_number),
+    address: t(sp.address),
+    email: t(sp.email),
+    website: t(sp.website),
+    logo: t(sp.logo_url),
+    color: t(sp.color),
+    iban: t(sp.iban),
+    bic: t(sp.bic),
+    holder: t(sp.holder) || representative,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -714,15 +749,15 @@ function renderPagamento(d: Record<string, unknown>, n: number, q: NormalizedQuo
     });
   }).join('');
 
-  const iban = str(s.iban);
-  const ibanBox = iban ? `<div class="iban">
+  const sup = supplierOf(s);
+  const ibanBox = sup.iban ? `<div class="iban">
   <div>
-    <div class="k">Intestatario</div><div class="v">${esc(s.legale_rappresentante || s.ragione_sociale || '')}</div>
-    <div class="k" style="margin-top:4mm;">P.IVA</div><div class="v">${esc(s.piva || '')}</div>
+    <div class="k">Intestatario</div><div class="v">${esc(sup.holder)}</div>
+    <div class="k" style="margin-top:4mm;">P.IVA</div><div class="v">${esc(sup.vat)}</div>
   </div>
   <div>
-    <div class="k">IBAN</div><div class="v">${esc(iban)}</div>
-    ${str(s.bic) ? `<div class="k" style="margin-top:4mm;">BIC / SWIFT</div><div class="v">${esc(s.bic)}</div>` : ''}
+    <div class="k">IBAN</div><div class="v">${esc(formatIban(sup.iban))}</div>
+    ${sup.bic ? `<div class="k" style="margin-top:4mm;">BIC / SWIFT</div><div class="v">${esc(sup.bic)}</div>` : ''}
   </div>
 </div>` : '';
 
@@ -759,6 +794,7 @@ function renderClosingPage(
   s: QuoteTemplateSettings,
   vessatorie: ContractArticle[],
 ): string {
+  const sup = supplierOf(s);
   const scadenza = q.validUntil ? formatQuoteDate(q.validUntil) : '';
   const vexBox = vessatorie.length ? `<div class="box highlight vex" style="margin-top:5mm;">
   <div class="box-label"><span class="lead-num">!</span>Clausole vessatorie — artt. 1341–1342 c.c.</div>
@@ -791,9 +827,9 @@ ${vexBox}
   ${clientSig}
   <div class="sig auto-signed">
     <span class="role">Documento emesso e sottoscritto da</span>
-    <span class="name">${esc(s.legale_rappresentante || s.ragione_sociale || '')}</span>
+    <span class="name">${esc(sup.representative)}</span>
     <div class="signed-bar">✓ Firmato in originale dal fornitore</div>
-    <div class="meta">${esc(s.ragione_sociale || '')}${str(s.piva) ? ` · P.IVA ${esc(s.piva)}` : ''}<br>${formatQuoteDate(q.createdAt)}</div>
+    <div class="meta">${esc(sup.legal)}${sup.vat ? ` · P.IVA ${esc(sup.vat)}` : ''}<br>${formatQuoteDate(q.createdAt)}</div>
   </div>
 </div>`;
 }
@@ -930,19 +966,20 @@ export function renderQuoteHtml(
   opts: QuoteTemplateOptions = {},
 ): string {
   const q = normalizeQuote(input, settings);
-  const brand = str(settings.colore_primario) || '#F57F44';
+  const sup = supplierOf(settings);
+  const brand = /^#[0-9a-f]{3,8}$/i.test(sup.color) ? sup.color : '#F57F44';
   const contentPages = buildQuotePages(input, settings);
   const totalPages = contentPages.length + 2; // + cover + TOC
   const numero = opts.draft ? 'BOZZA' : (opts.numero || '');
   const dataEmissione = formatQuoteDate(q.createdAt);
   const clientDisplay = q.companyName || q.customerName;
 
-  const wordmark = str(settings.logo_url)
-    ? `<img src="${esc(settings.logo_url)}" alt="${esc(settings.ragione_sociale || '')}">`
-    : `<span class="wm-text">${esc(settings.ragione_sociale || 'Preventivo')}</span>`;
+  const wordmark = sup.logo
+    ? `<img src="${esc(sup.logo)}" alt="${esc(sup.name)}">`
+    : `<span class="wm-text">${esc(sup.name || 'Preventivo')}</span>`;
 
   const headerRef = `Preventivo ${esc(clientDisplay)}${numero ? ` · ${esc(numero)}` : ''}`;
-  const footerLeft = `${esc(settings.ragione_sociale || '')}${str(settings.piva) ? ` · P.IVA ${esc(settings.piva)}` : ''}<br>${esc(settings.sito_web || settings.email_fornitore || '')}`;
+  const footerLeft = `${esc(sup.legal)}${sup.vat ? ` · P.IVA ${esc(sup.vat)}` : ''}<br>${esc(sup.website || sup.email)}`;
 
   const pageChrome = (pageNum: number, body: string): string => `<section class="page">
   <header class="page-header"><div class="wordmark">${wordmark}</div><div class="ref">${headerRef}</div></header>
@@ -973,9 +1010,9 @@ export function renderQuoteHtml(
   </div>
   <div class="bottom-band">
     <div class="sig">
-      <b>${esc(settings.ragione_sociale || '')}</b>
-      ${esc(settings.legale_rappresentante || '')}${str(settings.piva) ? ` · P.IVA ${esc(settings.piva)}` : ''}${str(settings.indirizzo) ? ` · ${esc(settings.indirizzo)}` : ''}<br>
-      ${esc(settings.email_fornitore || '')}${str(settings.sito_web) ? ` · ${esc(settings.sito_web)}` : ''}
+      <b>${esc(sup.name)}</b>
+      ${esc([sup.representative !== sup.name ? sup.representative : '', sup.vat ? `P.IVA ${sup.vat}` : '', sup.address].filter(Boolean).join(' · '))}<br>
+      ${esc([sup.email, sup.website].filter(Boolean).join(' · '))}
     </div>
   </div>
 </section>`;

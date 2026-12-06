@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { simpleParser } from 'mailparser';
 import { onBeforeDatabaseClose, onDatabaseClosing, onDatabaseReady, sql, useTestDatabase } from '../helpers/db';
-import { fakePdf, findChrome, useCrmFixtures, withSettings } from '../helpers/crm';
+import { TEST_BANK_ACCOUNTS, TEST_BUSINESS_PROFILE, fakePdf, findChrome, useCrmFixtures, withSettings } from '../helpers/crm';
 import { api } from '../helpers/http';
 import { startFakeImap, startFakeSmtp, type FakeImapServer, type FakeSmtpServer } from '../helpers/mail-servers';
 import { executeTool } from '../../src/lib/agent/tools';
@@ -32,13 +32,12 @@ const NO_CHROME = chrome ? false : 'Chrome/Chromium non disponibile: PDF reale n
 /** Anni riservati ai test (le sequenze reali non vengono toccate). */
 const TEST_YEARS = [2091, 2092, 2093];
 
+// Fornitore e IBAN dal profilo aziendale e dai conti; diciture e bollo da quote.settings.
+const SETTINGS: Record<string, unknown> = {
+  'business.profile': TEST_BUSINESS_PROFILE,
+  'billing.bank_accounts': TEST_BANK_ACCOUNTS,
+};
 const QUOTE_SETTINGS = {
-  ragione_sociale: 'Studio di test',
-  indirizzo: 'Via dei Test 1, 03023 Ceccano (FR)',
-  piva: '12345678903',
-  email_fornitore: 'studio@example.test',
-  iban: 'IT60X0542811101000000123456',
-  colore_primario: '#f57f44',
   nota_iva: "Regime forfettario ai sensi dell'art. 1, commi 54–89, L. 190/2014. Operazione senza applicazione IVA.",
   marca_bollo_nota: 'Su importi superiori a € 77,47 verrà applicata marca da bollo da € 2,00.',
   soglia_bollo: 77.47,
@@ -55,13 +54,19 @@ onDatabaseReady(async () => {
   smtp = await startFakeSmtp();
   imap = await startFakeImap();
   accountId = (await crm.mailAccount({ smtpPort: smtp.port, imapPort: imap.port })).id;
-  // quote.settings per tutto il file, ripristinate alla fine.
-  const [prev] = await sql<Array<{ value: unknown }>>`SELECT value FROM site_settings WHERE key = 'quote.settings'`;
-  await sql`INSERT INTO site_settings (key, value) VALUES ('quote.settings', ${sql.json(QUOTE_SETTINGS)})
-            ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  // Profilo, conti e quote.settings per tutto il file, ripristinati alla fine.
+  const all: Record<string, unknown> = { ...SETTINGS, 'quote.settings': QUOTE_SETTINGS };
+  const prev = await sql<Array<{ key: string; value: unknown }>>`SELECT key, value FROM site_settings WHERE key = ANY(${Object.keys(all)})`;
+  for (const [key, value] of Object.entries(all)) {
+    await sql`INSERT INTO site_settings (key, value) VALUES (${key}, ${sql.json(value as never)})
+              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`;
+  }
   restoreSettings = async () => {
-    if (prev) await sql`UPDATE site_settings SET value = ${sql.json(prev.value as never)} WHERE key = 'quote.settings'`;
-    else await sql`DELETE FROM site_settings WHERE key = 'quote.settings'`;
+    for (const key of Object.keys(all)) {
+      const row = prev.find((r) => r.key === key);
+      if (row) await sql`UPDATE site_settings SET value = ${sql.json(row.value as never)} WHERE key = ${key}`;
+      else await sql`DELETE FROM site_settings WHERE key = ${key}`;
+    }
   };
   await cleanupProformas();
 });

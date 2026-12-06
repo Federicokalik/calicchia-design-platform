@@ -104,6 +104,7 @@ export async function getSiteConfig(): Promise<RuntimeSiteConfig> {
       email: api.contact.email ?? SITE.contact.email,
       phone: api.contact.phone ?? SITE.contact.phone,
       address: apiAddrLine ?? SITE.contact.address,
+      street: api.contact.address.street ?? SITE.contact.street,
       vat: api.contact.vat ? `P.IVA ${api.contact.vat}` : SITE.contact.vat,
       cal: api.contact.cal ?? SITE.contact.cal,
     },

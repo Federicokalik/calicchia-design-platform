@@ -21,7 +21,7 @@ import { createHash } from 'node:crypto';
 import { describe, test } from 'node:test';
 import { simpleParser } from 'mailparser';
 import { onBeforeDatabaseClose, onDatabaseClosing, onDatabaseReady, sql, useTestDatabase } from '../helpers/db';
-import { findChrome, useCrmFixtures, withSettings } from '../helpers/crm';
+import { TEST_BANK_ACCOUNTS, TEST_BUSINESS_PROFILE, findChrome, useCrmFixtures, withSettings } from '../helpers/crm';
 import { api } from '../helpers/http';
 import { startFakeSmtp, type FakeSmtpServer } from '../helpers/mail-servers';
 import { hashOtp } from '../../src/lib/signing';
@@ -390,7 +390,7 @@ describe('firma', () => {
   test('copia firmata: PDF hashato, email al firmatario con allegato, rigenera e reinvia', { skip: NO_CHROME, timeout: 120_000 }, async () => {
     const q = await createQuote({ status: 'sent' });
     await armOtp(q.id);
-    await withSettings({ 'quote.settings': { iban: 'IT60X0542811101000000123456', ragione_sociale: 'Studio di prova' } }, async () => {
+    await withSettings({ 'business.profile': { ...TEST_BUSINESS_PROFILE, trade_name: 'Studio di prova' }, 'billing.bank_accounts': TEST_BANK_ACCOUNTS }, async () => {
       smtp.messages.length = 0;
       const page = await api.get(`/api/quote-sign/${q.signature_token}`);
       const res = await sign(q.signature_token, { payment_option_id: page.json.payment_options[1].id });
@@ -414,7 +414,8 @@ describe('firma', () => {
       assert.equal(mail.attachments.length, 1);
       assert.equal(createHash('sha256').update(mail.attachments[0].content).digest('hex'), row.signed_pdf_sha256, 'allegato = file hashato');
       assert.match(mail.text ?? '', /30\/70/);
-      assert.match(mail.text ?? '', /IT60X0542811101000000123456/);
+      // IBAN del conto predefinito (snapshot della firma), stampato a gruppi di 4.
+      assert.match(mail.text ?? '', /IT60 X054 2811 1010 0000 0123 456/);
 
       // Il PDF firmato non si rigenera da "Genera PDF": resta quello consegnato.
       const regen = await api.post(`/api/quotes-v2/${q.id}/generate-pdf`, { auth: 'admin' });
@@ -568,10 +569,7 @@ describe('preventivi v1', () => {
     assert.equal((await api.post('/api/quotes/x/send', { auth: 'admin', body: {} })).status, 410);
   });
 
-  test('vista di compatibilità quotes_v2: legge e scrive la tabella', async () => {
-    const q = await createQuote();
-    const [viaView] = await sql`UPDATE quotes_v2 SET internal_notes = 'via vista' WHERE id = ${q.id} RETURNING internal_notes`;
-    assert.equal(viaView.internal_notes, 'via vista');
+  test('stato dei preventivi con CHECK: valori fuori elenco rifiutati', async () => {
     await assert.rejects(sql`INSERT INTO quotes (title, status) VALUES (${crm.name('x')}, 'accepted')`, /quotes_status_check/);
   });
 });

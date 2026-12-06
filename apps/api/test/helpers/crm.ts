@@ -188,16 +188,27 @@ export async function withSettings<T>(values: Record<string, unknown>, fn: () =>
   }
 }
 
-/** Profilo del fornitore valido per l'XML SDI (P.IVA e CF di esempio con cifra di controllo valida). */
+/**
+ * Profilo aziendale (business.profile) valido per l'XML SDI: ditta
+ * individuale di fantasia, P.IVA e CF di esempio con cifra di controllo valida.
+ */
 export const TEST_BUSINESS_PROFILE = {
-  company_name: 'Studio di test',
+  legal_form: 'individual',
+  owner: { first_name: 'Mario', last_name: 'Rossi' },
+  company_name: '',
+  trade_name: 'Studio di test',
   vat_number: '12345678903',
   fiscal_code: 'RSSMRA80A01H501U',
-  address_street: 'Via dei Test 1',
-  address_zip: '03023',
-  address_city: 'Ceccano',
-  address_province: 'FR',
-  address_country: 'IT',
+  tax_regime: 'RF19',
+  address: { street: 'Via dei Test 1', postal_code: '03023', city: 'Ceccano', province: 'FR', country: 'IT' },
+  email: 'studio@example.test',
+};
+
+/** Conti (billing.bank_accounts): l'unica fonte dell'IBAN dei documenti. */
+export const TEST_BANK_ACCOUNTS = {
+  accounts: [
+    { id: 'conto-test', label: 'Conto di test', bank_name: 'Banca di test', holder_name: '', iban: 'IT60X0542811101000000123456', bic: '', is_default: true, default_causal: '' },
+  ],
 };
 
 /**

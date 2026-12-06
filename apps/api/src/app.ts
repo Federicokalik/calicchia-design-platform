@@ -35,7 +35,7 @@ import { proformas } from './routes/proformas';
 import { media } from './routes/media';
 import { newsletter } from './routes/newsletter';
 import { blog } from './routes/blog';
-import { projects } from './routes/projects';
+import { caseStudies } from './routes/case-studies';
 import { contacts } from './routes/contacts';
 import { geoAudit } from './routes/geo-audit';
 import { palette, paletteAdmin } from './routes/palette';
@@ -495,6 +495,8 @@ const protectedPaths = [
   '/api/proformas',
   '/api/media',
   '/api/blog',
+  // Case study del portfolio (188); /api/projects resta come alias.
+  '/api/case-studies',
   '/api/projects',
   '/api/analytics',
   '/api/keys',
@@ -573,7 +575,8 @@ app.route('/api/domains', domains);
 app.route('/api/proformas', proformas);
 app.route('/api/media', media);
 app.route('/api/blog', blog);
-app.route('/api/projects', projects);
+app.route('/api/case-studies', caseStudies);
+app.route('/api/projects', caseStudies);
 app.route('/api/analytics', analytics);
 app.route('/api/keys', keys);
 app.route('/api/export', exportRoutes);

@@ -405,19 +405,22 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       ],
     },
     {
-      name: 'Mario Rossi',
-      fiscal_code: 'RSSMRA80A01H501Z',
+      name: 'Anna Bianchi',
+      fiscal_code: 'BNCNNA85T41F205M',
       address: { street: 'Via Roma 1', postal_code: '00100', city: 'Roma', province: 'RM' },
       sdi_code: '0000000',
-      pec_email: 'mario@pec.it',
+      pec_email: 'anna.bianchi@pec.example.test',
       is_company: false,
     },
+    // Fornitore palesemente fittizio (il repo è pubblico): P.IVA di esempio
+    // con la cifra di controllo valida, codice fiscale di esempio.
     {
-      vat_number: '03160480608',
-      fiscal_code: 'CLCFRC85M01D810Y',
-      first_name: 'Federico',
-      last_name: 'Calicchia',
-      address: { street: 'Via Scifelli 74', postal_code: '03023', city: 'Ceccano', province: 'FR' },
+      vat_number: '12345678903',
+      fiscal_code: 'RSSMRA80A01H501U',
+      first_name: 'Mario',
+      last_name: 'Rossi',
+      regime_fiscale: 'RF19',
+      address: { street: 'Via Esempio 1', postal_code: '00100', city: 'Roma', province: 'RM' },
     },
   );
   log.info(xml);

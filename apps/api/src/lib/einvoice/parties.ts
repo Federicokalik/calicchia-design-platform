@@ -1,10 +1,13 @@
 /**
- * Dati di cedente (il fornitore, da Impostazioni → Profilo) e cessionario
- * (il cliente) per la FatturaPA. Condivisi dalla fatturazione elettronica
- * (lib/einvoice) e dall'XML delle fatture di prima (routes/invoices.ts).
+ * Dati di cedente (il fornitore, dal profilo aziendale: Impostazioni →
+ * Profilo aziendale) e cessionario (il cliente) per la FatturaPA. Condivisi
+ * dalla fatturazione elettronica (lib/einvoice) e dall'XML delle fatture di
+ * prima (routes/invoices.ts).
  */
 
 import { effectiveFiscal } from '../customers/fiscal';
+import { fatturaPAMissing } from '../company-profile';
+import { validateSettingValue } from '../settings-schema';
 import type { FatturaPAConfig, FatturaPACustomer } from '../sdi/xml';
 
 type AnyRecord = Record<string, unknown>;
@@ -19,40 +22,41 @@ function str(value: unknown): string | undefined {
   return trimmed.length > 0 ? trimmed : undefined;
 }
 
-export function buildCedenteConfig(profile: AnyRecord): {
+/**
+ * Cedente/prestatore dal profilo aziendale (valore di business.profile, anche
+ * con i campi derivati di loadCompanyProfile). Ditta individuale:
+ * Anagrafica/Nome + Cognome del titolare; società: Denominazione.
+ * RegimeFiscale dal profilo (RF19 forfettario di default). `missing` elenca i
+ * campi da completare (`business.profile.owner.first_name`…).
+ */
+export function buildCedenteConfig(profile: object): {
   config?: FatturaPAConfig;
   missing: string[];
 } {
-  const nested = isRecord(profile.address) ? profile.address : {};
-  const vat = str(profile.vat_number);
-  const fiscal = str(profile.fiscal_code) ?? str(profile.tax_code);
-  const street = str(profile.address_street) ?? str(nested.street);
-  const postalCode = str(profile.address_zip) ?? str(nested.postal_code);
-  const city = str(profile.address_city) ?? str(nested.city);
-  const province = str(profile.address_province) ?? str(nested.province);
-  const country = str(profile.address_country) ?? str(nested.country) ?? 'IT';
-  const companyName = str(profile.company_name) ?? str(profile.legal_name);
-
-  const missing: string[] = [];
-  if (!vat) missing.push('business.profile.vat_number');
-  if (!fiscal) missing.push('business.profile.fiscal_code (o tax_code)');
-  if (!street) missing.push('business.profile.address_street');
-  if (!postalCode) missing.push('business.profile.address_zip');
-  if (!city) missing.push('business.profile.address_city');
-  if (!province) missing.push('business.profile.address_province');
-  if (!companyName) missing.push('business.profile.company_name (o legal_name)');
-
-  if (missing.length > 0 || !vat || !fiscal || !street || !postalCode || !city || !province) {
-    return { missing };
+  const parsed = validateSettingValue('business.profile', profile);
+  if (!parsed.success) {
+    return { missing: parsed.error.issues.map((i) => `business.profile.${i.path.join('.')} (${i.message})`) };
   }
+  const p = parsed.data;
+  const missing = fatturaPAMissing(p);
+  if (missing.length > 0) return { missing };
 
   return {
     missing: [],
     config: {
-      vat_number: vat,
-      fiscal_code: fiscal,
-      company_name: companyName,
-      address: { street, postal_code: postalCode, city, province, country },
+      vat_number: p.vat_number,
+      fiscal_code: p.fiscal_code,
+      ...(p.legal_form === 'company'
+        ? { company_name: p.company_name }
+        : { first_name: p.owner.first_name, last_name: p.owner.last_name }),
+      regime_fiscale: p.tax_regime,
+      address: {
+        street: p.address.street,
+        postal_code: p.address.postal_code,
+        city: p.address.city,
+        province: p.address.province,
+        country: p.address.country,
+      },
     },
   };
 }

@@ -3,6 +3,7 @@ import bcrypt from 'bcrypt';
 import { randomBytes } from 'crypto';
 import { sql } from '../db';
 import { sendEmail } from '../lib/email';
+import { companyBrand } from '../lib/company-profile';
 import { canSendWhatsApp } from '../lib/whatsapp-policy';
 import { sendWhatsAppText } from '../lib/whatsapp';
 
@@ -17,12 +18,12 @@ function portalBaseUrl(): string {
   return (process.env.PORTAL_URL || process.env.SITE_URL || 'https://calicchia.design').replace(/\/$/, '');
 }
 
-function buildPortalAccessMessage(opts: { name: string | null; link: string; code: string }): string {
+function buildPortalAccessMessage(opts: { name: string | null; link: string; code: string; brand: string }): string {
   const greeting = opts.name?.trim() ? `Ciao ${opts.name.trim()},` : 'Ciao,';
   return [
     greeting,
     '',
-    'ti ho preparato l\'accesso collaboratore all\'area clienti Calicchia Design.',
+    `ti ho preparato l'accesso collaboratore all'area clienti${opts.brand ? ` ${opts.brand}` : ''}.`,
     `Link diretto: ${opts.link}`,
     `Codice accesso: ${opts.code}`,
     '',
@@ -164,12 +165,13 @@ collaboratorsV2.post('/:id/send-portal-access', async (c) => {
   if (!access) return c.json({ error: 'Collaboratore non trovato' }, 404);
   const link = `${portalBaseUrl()}/clienti/p/${encodeURIComponent(access.code)}`;
   const name = collaborator.name || collaborator.company;
+  const brand = await companyBrand();
 
   if (collaborator.email) {
-    const message = buildPortalAccessMessage({ name, link, code: access.code });
+    const message = buildPortalAccessMessage({ name, link, code: access.code, brand: brand.name });
     const email = await sendEmail({
       to: collaborator.email,
-      subject: 'Accesso collaboratore - Calicchia Design',
+      subject: `Accesso collaboratore${brand.name ? ` - ${brand.name}` : ''}`,
       html: message.replace(/\n/g, '<br />'),
       text: message,
       transport: 'critical',
@@ -184,7 +186,7 @@ collaboratorsV2.post('/:id/send-portal-access', async (c) => {
   if (!policy.allowed) {
     return c.json({ error: 'Invio WhatsApp non consentito', reason: policy.reason }, 422);
   }
-  const message = buildPortalAccessMessage({ name, link, code: access.code });
+  const message = buildPortalAccessMessage({ name, link, code: access.code, brand: brand.name });
   const result = await sendWhatsAppText(phone, message);
   if (!result.success) return c.json({ error: 'Invio WhatsApp accesso collaboratore fallito' }, 502);
   return c.json({ channel: 'whatsapp', to: phone, portal_access_code: access.code, link });

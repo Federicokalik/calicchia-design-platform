@@ -219,6 +219,7 @@ const PARAM_BY_RESOURCE: Record<string, string> = {
   '/api/einvoices': 'einvoice',
   '/api/people': 'person',
   '/api/projects': 'portfolio',
+  '/api/case-studies': 'portfolio',
   '/api/quotes-v2': 'quoteV2',
   '/api/services': 'service',
   '/api/signables': 'signable',
@@ -277,9 +278,10 @@ const OVERRIDES: Record<string, (ids: SweepIds) => RequestOverride> = {
   'GET /api/portal-admin/translations/:entity/:id': (ids) => ({ params: { entity: 'client_projects', id: ids.project } }),
   'GET /api/portal-admin/uploads': (ids) => ({ query: { customer_id: ids.customer } }),
   'GET /api/projects/:id/capture/session/:sid': () => ({ params: { sid: randomUUID() } }),
+  'GET /api/case-studies/:id/capture/session/:sid': () => ({ params: { sid: randomUUID() } }),
   // Ricerche con termini che trovano le fixture (senza q rispondono vuote).
   'GET /api/search': (ids) => ({ query: { q: ids.searchTerm } }),
-  'GET /api/search/fulltext': () => ({ query: { q: 'articolo' }, variants: [{ table: 'projects', q: 'studio' }] }),
+  'GET /api/search/fulltext': () => ({ query: { q: 'articolo' }, variants: [{ table: 'case_studies', q: 'studio' }, { table: 'projects', q: 'studio' }] }),
   'GET /api/settings/:key': () => ({ params: { key: 'business.profile' } }),
   'GET /api/time-entries/timer/active': () => ({ query: { user_id: TEST_ADMIN.id } }),
 };

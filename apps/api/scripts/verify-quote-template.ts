@@ -129,17 +129,23 @@ const quote = {
   project_template: { sections },
 } as any;
 
+// Dati del fornitore palesemente fittizi (il repo è pubblico): P.IVA e IBAN
+// di esempio con le cifre di controllo valide.
 const settings = {
-  colore_primario: '#F57F44',
-  ragione_sociale: 'Calicchia Design',
-  legale_rappresentante: 'Federico Calicchia',
-  indirizzo: 'Ceccano (FR), Lazio',
-  piva: '03160480608',
-  email_fornitore: 'federico@calicchia.design',
-  sito_web: 'calicchia.design',
-  banca: 'Banca Esempio',
-  iban: 'IT79 Z036 6901 6009 8955 1082 080',
-  bic: 'CHASDEFX',
+  supplier: {
+    name: 'Studio Esempio',
+    legal_name: 'Mario Rossi',
+    representative: 'Mario Rossi',
+    address: 'Via Esempio 1, 00100 Roma (RM)',
+    vat_number: '12345678903',
+    email: 'studio@example.test',
+    website: 'example.test',
+    color: '#F57F44',
+    bank: 'Banca Esempio',
+    iban: 'IT60X0542811101000000123456',
+    bic: 'ABCDITMMXXX',
+    holder: 'Mario Rossi',
+  },
   nota_iva: "Regime forfettario ai sensi dell'art. 1, commi 54-89, L. 190/2014. Operazione senza applicazione IVA.",
   marca_bollo_nota: 'Su importi superiori a € 77,47 viene applicata marca da bollo da € 2,00.',
   soglia_bollo: 77.47,
@@ -166,7 +172,7 @@ async function main() {
     ['clausole merged', html.includes('Cosa NON è incluso') && html.includes('Verifica tecnica hosting')],
     ['materiali', html.includes('material-list')],
     ['gantt', html.includes('class="gantt"')],
-    ['pagamento + iban', html.includes('ms-grid') && html.includes('IT79 Z036')],
+    ['pagamento + iban', html.includes('ms-grid') && html.includes('IT60 X054')],
     ['contratto override', html.includes('WordPress/WooCommerce; (b)')],
     ['vessatorie', html.includes('Clausole vessatorie')],
     ['firma', html.includes('sig-grid')],

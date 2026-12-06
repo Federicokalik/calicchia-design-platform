@@ -27,6 +27,8 @@ import { renderProformaHtml } from '../proforma/render';
 import { htmlToPdf } from '../pdf/render';
 import { romeDate, type Tx } from '../money/ledger';
 import { buildCedenteConfig, buildCessionarioCustomer } from './parties';
+import { documentSupplier } from '@calicchia/shared';
+import { CompanyProfileError, loadCompanyProfile, type CompanyProfile } from '../company-profile';
 import { allocateInvoiceSeq, formatInvoiceNumber, numberTemplate } from './numbering';
 
 const log = logger.child({ scope: 'einvoice' });
@@ -481,18 +483,26 @@ export function methodCode(method: string): string {
 async function partiesFor(tx: Tx, customerId: string) {
   const [customer] = await tx`SELECT * FROM customers WHERE id = ${customerId}`;
   if (!customer) throw new EInvoiceError('Cliente non trovato', 404);
-  const profile = await loadSetting('business.profile') as Record<string, unknown>;
+  let profile: CompanyProfile;
+  try {
+    profile = await loadCompanyProfile({ db: tx });
+  } catch (err) {
+    if (err instanceof CompanyProfileError) throw new EInvoiceError(err.message, 422, { missing: err.issues.map((i) => i.path) });
+    throw err;
+  }
   const cedente = buildCedenteConfig(profile);
   const cessionario = buildCessionarioCustomer(customer);
   const missing = [...cedente.missing, ...cessionario.missing];
+  // L'XML è quello del forfettario (Natura N2.2): RegimeFiscale RF19.
+  if (cedente.config && cedente.config.regime_fiscale !== 'RF19') missing.push('business.profile.tax_regime (RF19 per il forfettario)');
   if (!cedente.config || !cessionario.customer || missing.length) {
     throw new EInvoiceError(
-      'Mancano dati per la fattura elettronica: completa Impostazioni → Profilo e i dati fiscali del cliente.',
+      'Mancano dati per la fattura elettronica: completa Impostazioni → Profilo aziendale e i dati fiscali del cliente.',
       422,
       { missing },
     );
   }
-  const pdfSettings = await loadProformaSettings();
+  const pdfSettings = await loadProformaSettings({ supplier: documentSupplier(profile, profile.bank_accounts) });
   if (pdfSettings.regime !== 'forfettario') {
     throw new EInvoiceError('La fattura elettronica è supportata solo in regime forfettario', 422);
   }

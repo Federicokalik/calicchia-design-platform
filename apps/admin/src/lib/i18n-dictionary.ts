@@ -110,7 +110,7 @@ export const messages: Record<string, string> = {
   'command.quickActions': 'Azioni rapide',
   'command.newQuote': 'Nuovo preventivo',
   'command.newBlogPost': 'Nuovo articolo blog',
-  'command.newPortfolioProject': 'Nuovo progetto portfolio',
+  'command.newPortfolioProject': 'Nuovo case study',
   'command.newNote': 'Nuova nota',
   'command.newSketch': 'Nuovo sketch',
   'command.newMindMap': 'Nuova mappa',

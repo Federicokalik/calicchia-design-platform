@@ -89,7 +89,7 @@ UPDATE proformas SET year = $year, seq = $n, status = 'issued', ... WHERE id = $
 ## 4. PDF server-side
 
 - `lib/pdf/render.ts`: estrae da `lib/quote-pdf.ts` la parte Puppeteer (`htmlToPdf(html) → Buffer`). `generateQuotePdf` la riusa, quindi i preventivi non cambiano comportamento.
-- `lib/proforma/render.ts`: HTML con lo stesso layout editoriale dei preventivi (`templates/_layout.ts`, colori e logo da `quote.settings`): intestazione del fornitore, anagrafica dal `customer_snapshot`, righe, totali, IBAN da `billing.bank_accounts` (default), causale "Saldo proforma PF n/anno", diciture.
+- `lib/proforma/render.ts`: HTML con lo stesso layout editoriale dei preventivi (`templates/_layout.ts`, colori e logo dal profilo aziendale `business.profile` dalla fase 8): intestazione del fornitore, anagrafica dal `customer_snapshot`, righe, totali, IBAN da `billing.bank_accounts` (default), causale "Saldo proforma PF n/anno", diciture.
 - Salvataggio in `PRIVATE_UPLOAD_DIR/proformas/` (nuova `PRIVATE_CATEGORIES`) con SHA-256. Il PDF di una proforma emessa è immutabile: rigenerarlo crea un nuovo file e aggiorna l'hash, ma solo se cambiano le note interne. Gli importi non si toccano dopo l'emissione.
 - Fatture: lo stesso `htmlToPdf` darà più avanti `GET /api/invoices/:id/pdf` (oggi le fatture non hanno PDF). Lo segnalo, ma non è nel perimetro.
 

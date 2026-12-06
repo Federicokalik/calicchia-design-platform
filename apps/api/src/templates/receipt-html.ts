@@ -26,6 +26,8 @@ export interface ReceiptData {
   provider_reference?: string | null;
   invoice_number?: string | null;
   line_items?: ReceiptLineItem[];
+  /** Chi emette la ricevuta (nome commerciale del profilo aziendale). */
+  issuer_name?: string | null;
 }
 
 function formatMoney(amount: number, currency: string): string {
@@ -226,7 +228,7 @@ export function renderReceiptHtml(data: ReceiptData): string {
     </section>
   </main>
   <footer class="footer">
-    <span>Calicchia Design</span>
+    <span>${esc(data.issuer_name ?? '')}</span>
     <span>${esc(formatDate(data.issued_at))}</span>
   </footer>
 </body>

@@ -282,8 +282,8 @@ export interface IssueResult {
  * commit). `settings` da loadIssueSettings(), caricate prima della transazione.
  */
 export async function issueProformaTx(tx: Tx, id: string, input: IssueInput, settings: ProformaSettings): Promise<ProformaRow> {
-  if (!settings.supplier.name) {
-    throw new ProformaError('Dati del fornitore mancanti: compila la ragione sociale in Impostazioni → Preventivi (quote.settings) o nel profilo aziendale', 422);
+  if (!settings.supplier.legal_name) {
+    throw new ProformaError('Dati del fornitore mancanti: compila nome e cognome del titolare (o la denominazione) in Impostazioni → Profilo aziendale', 422);
   }
   const current = await getProforma(id, tx, true);
   if (!current) throw new ProformaError('Proforma non trovata', 404);

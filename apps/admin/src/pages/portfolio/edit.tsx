@@ -112,11 +112,11 @@ export default function PortfolioEditorPage() {
     </Button>
   ), [isNew]);
 
-  useTopbar({ title: isNew ? 'Nuovo Progetto Portfolio' : 'Modifica Progetto' , actions: topbarActions });
+  useTopbar({ title: isNew ? 'Nuovo case study' : 'Modifica case study', actions: topbarActions });
 
   const { data } = useQuery({
     queryKey: ['portfolio-project', id],
-    queryFn: () => apiFetch(`/api/projects/${id}`),
+    queryFn: () => apiFetch(`/api/case-studies/${id}`),
     enabled: !isNew,
   });
 
@@ -248,12 +248,12 @@ export default function PortfolioEditorPage() {
         is_restyling: values.is_restyling,
         before_after: serializeBeforeAfter(beforeAfter),
       };
-      if (isNew) return apiFetch('/api/projects', { method: 'POST', body: JSON.stringify(body) });
-      return apiFetch(`/api/projects/${id}`, { method: 'PUT', body: JSON.stringify(body) });
+      if (isNew) return apiFetch('/api/case-studies', { method: 'POST', body: JSON.stringify(body) });
+      return apiFetch(`/api/case-studies/${id}`, { method: 'PUT', body: JSON.stringify(body) });
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['portfolio-projects'] });
-      toast.success(isNew ? 'Progetto creato' : 'Salvato');
+      toast.success(isNew ? 'Case study creato' : 'Salvato');
       navigate('/portfolio');
     },
     onError: (err: Error) => toast.error(err.message || 'Errore nel salvataggio'),
@@ -264,7 +264,7 @@ export default function PortfolioEditorPage() {
   // so the button is disabled while isNew. Pre-fills the form, user reviews.
   const seoMutation = useMutation({
     mutationFn: async () => {
-      const res = await apiFetch(`/api/projects/${id}/ai/seo`, {
+      const res = await apiFetch(`/api/case-studies/${id}/ai/seo`, {
         method: 'POST',
         body: JSON.stringify({}),
       });
@@ -708,7 +708,7 @@ export default function PortfolioEditorPage() {
                     if ((hasTitle || hasDesc) && !(await confirm({ title: 'Sovrascrivo i campi SEO esistenti?', variant: 'default' }))) return;
                     seoMutation.mutate();
                   }}
-                  title={isNew ? 'Salva prima il progetto per usare la generazione AI' : 'Genera seo_title + seo_description da contenuto IT'}
+                  title={isNew ? 'Salva prima il case study per usare la generazione AI' : 'Genera seo_title + seo_description da contenuto IT'}
                 >
                   {seoMutation.isPending ? (
                     <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />

@@ -381,7 +381,7 @@ async function createAll(state: SweepFixtures, cal: Fixtures): Promise<void> {
     generated_title: 'Titolo generato',
   })).id;
 
-  ids.portfolio = (await insert('projects', {
+  ids.portfolio = (await insert('case_studies', {
     slug: `${prefix}-lavoro`,
     title: p('lavoro'),
     description: 'Caso studio',
@@ -672,7 +672,7 @@ async function purgeSweepData(prefix: string): Promise<void> {
     // Entità senza legami con i clienti.
     del(await tx`DELETE FROM blog_generation_logs WHERE topic_used LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM blog_posts WHERE slug LIKE ${like} RETURNING id`);
-    del(await tx`DELETE FROM projects WHERE slug LIKE ${like} RETURNING id`);
+    del(await tx`DELETE FROM case_studies WHERE slug LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM notes WHERE title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM boards WHERE title LIKE ${like} RETURNING id`);
     del(await tx`DELETE FROM media WHERE original_name LIKE ${like} RETURNING id`);

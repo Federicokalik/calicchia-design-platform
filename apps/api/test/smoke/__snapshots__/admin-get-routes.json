@@ -110,6 +110,12 @@
   "GET /api/brain/overview": "tested",
   "GET /api/brain/preferences": "tested",
   "GET /api/caldav-tokens": "tested",
+  "GET /api/case-studies": "tested",
+  "GET /api/case-studies/:id": "tested",
+  "GET /api/case-studies/:id/capture/session/:sid": {
+    "skip": "servizio esterno: cattura headful con Chrome (CAPTURE_HEADFUL_ENABLED, profili su disco); spenta risponde 503"
+  },
+  "GET /api/case-studies/:id/translations": "tested",
   "GET /api/client-projects": "tested",
   "GET /api/client-projects/:id": "tested",
   "GET /api/client-projects/:id/files": "tested",

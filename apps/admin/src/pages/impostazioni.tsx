@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Bell,
+import { Bell, Landmark,
   User, Link2, Key, KeyRound, History, Palette, FileSignature, Sparkles,
-  Trash2, CheckCircle2, XCircle, RefreshCw, Building2, CreditCard, MapPin,
+  Trash2, CheckCircle2, XCircle, RefreshCw, MapPin,
   Shield, Activity, ChevronDown, Scale, Database, Download, Upload, AlertTriangle,
   Briefcase, Users, Calculator, Coins, Copy, MessageCircle, CalendarClock, ServerCog, FileCode2,
 } from 'lucide-react';
@@ -19,6 +19,8 @@ import { StackBackupSection } from './impostazioni/stack-backup-section';
 import { SystemJobsSection } from './impostazioni/system-jobs-section';
 import { NotificationsSection } from './impostazioni/notifications-section';
 import { EInvoiceSection } from './impostazioni/einvoice-section';
+import { CompanyProfileSection } from './impostazioni/company-profile-section';
+import { BankAccountsSection } from './impostazioni/bank-accounts-section';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -51,7 +53,8 @@ const NAV_GROUPS = [
   {
     label: 'Business',
     items: [
-      { id: 'profilo', label: 'Profilo', icon: User },
+      { id: 'profilo', label: 'Profilo aziendale', icon: User },
+      { id: 'conti-bancari', label: 'Conti bancari', icon: Landmark },
       { id: 'studio-freelance', label: 'Operatività', icon: Briefcase },
       { id: 'sito-pubblico', label: 'Sito pubblico', icon: Palette },
     ],
@@ -165,21 +168,6 @@ export default function ImpostazioniPage() {
     return next;
   });
 
-  const [bp, setBp] = useState<Record<string, any>>({});
-  // Il form usa chiavi piatte; lo schema canonico (seed, MCP, API) usa
-  // fiscal_code, pec_email e address.{street,postal_code,city}. In lettura si
-  // ripiega sulle canoniche così i campi non appaiono vuoti.
-  const BP_ALIASES: Record<string, (p: Record<string, any>) => unknown> = {
-    tax_code: (p) => p.fiscal_code,
-    pec: (p) => p.pec_email,
-    address_street: (p) => p.address?.street,
-    address_zip: (p) => p.address?.postal_code,
-    address_city: (p) => p.address?.city,
-  };
-  const getBp = (key: string) =>
-    bp[key] !== undefined ? bp[key] : businessProfile[key] ?? BP_ALIASES[key]?.(businessProfile) ?? '';
-  const setBpField = (key: string, value: any) => setBp((prev) => ({ ...prev, [key]: value }));
-
   const [fs, setFs] = useState<Record<string, any>>({});
   const getFs = (key: string, fallback: any = '') =>
     fs[key] !== undefined ? fs[key] : freelancerStudio[key] ?? fallback;
@@ -206,10 +194,6 @@ export default function ImpostazioniPage() {
   const saveQs = () => saveMutation.mutate(
     { key: 'quote.settings', value: { ...quoteSettings, ...qs } },
     { onSuccess: () => setQs({}) },
-  );
-  const saveBp = () => saveMutation.mutate(
-    { key: 'business.profile', value: { ...businessProfile, ...bp } },
-    { onSuccess: () => setBp({}) },
   );
   const saveFs = () => saveMutation.mutate(
     { key: 'freelancer.studio', value: { ...freelancerStudio, ...fs } },
@@ -279,52 +263,11 @@ export default function ImpostazioniPage() {
       {/* Right content */}
       <div className="flex-1 max-w-3xl space-y-6">
 
-        {/* === PROFILO === */}
-        {activeTab === 'profilo' && (
-          <>
-            <div>
-              <h2 className="text-lg font-semibold">Profilo Business</h2>
-              <p className="text-sm text-muted-foreground">I tuoi dati aziendali e di contatto.</p>
-            </div>
+        {/* === PROFILO AZIENDALE (business.profile) === */}
+        {activeTab === 'profilo' && <CompanyProfileSection />}
 
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Building2 className="h-4 w-4 text-muted-foreground" /> Azienda</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Nome azienda" value={getBp('company_name')} onChange={(v) => setBpField('company_name', v)} placeholder="Calicchia Design" />
-                <Field label="Ragione sociale" value={getBp('legal_name')} onChange={(v) => setBpField('legal_name', v)} />
-                <Field label="P.IVA" value={getBp('vat_number')} onChange={(v) => setBpField('vat_number', v)} />
-                <Field label="Codice Fiscale" value={getBp('tax_code')} onChange={(v) => setBpField('tax_code', v)} />
-                <Field label="Email" value={getBp('email')} onChange={(v) => setBpField('email', v)} />
-                <Field label="Telefono" value={getBp('phone')} onChange={(v) => setBpField('phone', v)} />
-                <Field label="Sito web" value={getBp('website')} onChange={(v) => setBpField('website', v)} />
-                <Field label="PEC" value={getBp('pec')} onChange={(v) => setBpField('pec', v)} />
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><MapPin className="h-4 w-4 text-muted-foreground" /> Indirizzo</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Via" value={getBp('address_street')} onChange={(v) => setBpField('address_street', v)} />
-                <Field label="CAP" value={getBp('address_zip')} onChange={(v) => setBpField('address_zip', v)} />
-                <Field label="Città" value={getBp('address_city')} onChange={(v) => setBpField('address_city', v)} />
-                <Field label="Provincia" value={getBp('address_province')} onChange={(v) => setBpField('address_province', v)} />
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><CreditCard className="h-4 w-4 text-muted-foreground" /> Coordinate Bancarie</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Banca" value={getBp('bank_name')} onChange={(v) => setBpField('bank_name', v)} />
-                <Field label="IBAN" value={getBp('bank_iban')} onChange={(v) => setBpField('bank_iban', v)} />
-                <Field label="BIC/SWIFT" value={getBp('bank_bic')} onChange={(v) => setBpField('bank_bic', v)} />
-              </div>
-            </div>
-
-            <Button onClick={saveBp} disabled={saveMutation.isPending || Object.keys(bp).length === 0}>
-              {saveMutation.isPending ? 'Salvataggio...' : 'Salva profilo'}
-            </Button>
-          </>
-        )}
+        {/* === CONTI BANCARI (billing.bank_accounts) === */}
+        {activeTab === 'conti-bancari' && <BankAccountsSection />}
 
         {/* === STUDIO FREELANCE === */}
         {activeTab === 'studio-freelance' && (
@@ -503,7 +446,7 @@ export default function ImpostazioniPage() {
                 const baseUrl = (typeof window !== 'undefined'
                   ? `${window.location.protocol}//calicchia.design`
                   : 'https://calicchia.design');
-                const sourceToken = (businessProfile.company_name || 'embed').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'embed';
+                const sourceToken = (businessProfile.trade_name || 'embed').toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 32) || 'embed';
                 const iframeSrc = `${baseUrl}/it/embed/lead?source=${sourceToken}`;
                 const snippet = `<iframe
   src="${iframeSrc}"
@@ -556,7 +499,7 @@ export default function ImpostazioniPage() {
                     </div>
                     <p className="text-[10px] text-muted-foreground">
                       Token sorgente: <code className="bg-muted px-1 rounded">{sourceToken}</code>
-                      (deriva dal nome azienda — modifica in alto per cambiarlo).
+                      (deriva dal nome commerciale del Profilo aziendale).
                       Aggiungi parametri UTM allo URL per tracciare campagne: <code className="bg-muted px-1 rounded">&amp;utm_source=...</code>
                     </p>
                   </>
@@ -579,9 +522,8 @@ export default function ImpostazioniPage() {
                 (5 min cache).
               </p>
               <p className="text-[11px] text-muted-foreground mt-1">
-                Email / telefono / indirizzo / P.IVA stanno in <strong>Profilo</strong>{' '}
-                (chiave <code className="bg-muted px-1 rounded">business.profile</code>) —
-                sono condivisi col PDF preventivi.
+                Nome commerciale, email, telefono, indirizzo e P.IVA stanno in <strong>Profilo aziendale</strong>:
+                sono gli stessi di PDF e fatture.
               </p>
             </div>
 
@@ -670,36 +612,23 @@ export default function ImpostazioniPage() {
           <>
             <div>
               <h2 className="text-lg font-semibold">Preventivi & PDF</h2>
-              <p className="text-sm text-muted-foreground">Brand, dati fornitore, regime fiscale e contratto per i PDF.</p>
+              <p className="text-sm text-muted-foreground">Diciture fiscali, bollo e contratto dei preventivi.</p>
             </div>
 
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Palette className="h-4 w-4 text-muted-foreground" /> Brand</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Colore primario" value={getQs('colore_primario', '#f57f44')} onChange={(v) => setQsField('colore_primario', v)} type="color" />
-                <Field label="Logo URL" value={getQs('logo_url', '')} onChange={(v) => setQsField('logo_url', v)} placeholder="/media/logo.svg" description="Wordmark su copertina e intestazioni; vuoto = ragione sociale in Funnel Display" />
+            <div className="rounded-xl border bg-muted/30 p-4 text-sm space-y-2">
+              <p>
+                Fornitore, logo, colore e IBAN dei PDF vengono dal <strong>Profilo aziendale</strong> e dai <strong>Conti bancari</strong>:
+                sono gli stessi di proforma, fatture e sito.
+              </p>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setActiveTab('profilo')}>Profilo aziendale</Button>
+                <Button type="button" size="sm" variant="outline" className="h-7 text-xs" onClick={() => setActiveTab('conti-bancari')}>Conti bancari</Button>
               </div>
             </div>
 
             <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><FileSignature className="h-4 w-4 text-muted-foreground" /> Intestazione PDF</div>
-              <div className="grid grid-cols-2 gap-4">
-                <Field label="Ragione sociale" value={getQs('ragione_sociale', '')} onChange={(v) => setQsField('ragione_sociale', v)} />
-                <Field label="P.IVA" value={getQs('piva', '')} onChange={(v) => setQsField('piva', v)} />
-                <Field label="Indirizzo" value={getQs('indirizzo', '')} onChange={(v) => setQsField('indirizzo', v)} />
-                <Field label="Rappresentante" value={getQs('legale_rappresentante', '')} onChange={(v) => setQsField('legale_rappresentante', v)} />
-                <Field label="Telefono" value={getQs('telefono', '')} onChange={(v) => setQsField('telefono', v)} />
-                <Field label="Email" value={getQs('email_fornitore', '')} onChange={(v) => setQsField('email_fornitore', v)} />
-                <Field label="Banca" value={getQs('banca', '')} onChange={(v) => setQsField('banca', v)} />
-                <Field label="IBAN" value={getQs('iban', '')} onChange={(v) => setQsField('iban', v)} />
-                <Field label="BIC / SWIFT" value={getQs('bic', '')} onChange={(v) => setQsField('bic', v)} />
-                <Field label="Sito web" value={getQs('sito_web', '')} onChange={(v) => setQsField('sito_web', v)} placeholder="calicchia.design" />
-              </div>
-            </div>
-
-            <div className="rounded-xl border bg-card p-6 space-y-5">
-              <div className="flex items-center gap-2 text-sm font-medium"><Shield className="h-4 w-4 text-muted-foreground" /> Regime Fiscale</div>
-              <Field label="Nota IVA" value={getQs('nota_iva', '')} onChange={(v) => setQsField('nota_iva', v)} rows={3} description="Apparirà nel footer di ogni pagina del PDF" />
+              <div className="flex items-center gap-2 text-sm font-medium"><Shield className="h-4 w-4 text-muted-foreground" /> Diciture fiscali e bollo</div>
+              <Field label="Nota IVA" value={getQs('nota_iva', '')} onChange={(v) => setQsField('nota_iva', v)} rows={3} description="Nella pagina di accettazione del preventivo e sulle proforma" />
               <Field label="Nota marca da bollo" value={getQs('marca_bollo_nota', '')} onChange={(v) => setQsField('marca_bollo_nota', v)} rows={2} />
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Soglia bollo (€)" value={getQs('soglia_bollo', '77.47')} onChange={(v) => setQsField('soglia_bollo', parseFloat(v) || 0)} type="number" />
@@ -711,7 +640,6 @@ export default function ImpostazioniPage() {
               <div className="flex items-center gap-2 text-sm font-medium"><Scale className="h-4 w-4 text-muted-foreground" /> Contratto Standard</div>
               <div className="grid grid-cols-2 gap-4">
                 <Field label="Foro competente" value={getQs('foro_competente', 'Tribunale di Frosinone')} onChange={(v) => setQsField('foro_competente', v)} />
-                <Field label="Durata standard (mesi)" value={getQs('durata_standard_mesi', '12')} onChange={(v) => setQsField('durata_standard_mesi', parseInt(v) || 12)} type="number" />
               </div>
 
               <div className="space-y-1 pt-2">

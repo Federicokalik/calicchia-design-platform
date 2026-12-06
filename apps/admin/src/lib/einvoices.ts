@@ -449,14 +449,19 @@ export function formatDateTime(iso: string | null | undefined): string {
 
 // ─── Dati mancanti per l'emissione ───────────────────────────────
 
+// Percorsi nel profilo aziendale (business.profile, schema annidato).
 const PROFILE_FIELDS: Record<string, string> = {
+  'owner.first_name': 'Nome del titolare',
+  'owner.last_name': 'Cognome del titolare',
+  company_name: 'Denominazione sociale',
   vat_number: 'Partita IVA',
   fiscal_code: 'Codice fiscale',
-  address_street: 'Via',
-  address_zip: 'CAP',
-  address_city: 'Città',
-  address_province: 'Provincia',
-  company_name: 'Nome o ragione sociale',
+  tax_regime: 'Regime fiscale',
+  'address.street': 'Via',
+  'address.postal_code': 'CAP',
+  'address.city': 'Comune',
+  'address.province': 'Provincia',
+  'address.country': 'Paese',
 };
 
 const CUSTOMER_FIELDS: Record<string, string> = {
@@ -475,9 +480,9 @@ export interface MissingData {
 }
 
 /**
- * I campi mancanti dell'API (`business.profile.vat_number`,
+ * I campi mancanti dell'API (`business.profile.owner.last_name`,
  * `customer.billing_address.city (…)`) in italiano, divisi fra il tuo
- * profilo (Impostazioni → Profilo) e i dati del cliente.
+ * profilo (Impostazioni → Profilo aziendale) e i dati del cliente.
  */
 export function describeMissing(missing: unknown): MissingData | null {
   if (!Array.isArray(missing) || missing.length === 0) return null;
