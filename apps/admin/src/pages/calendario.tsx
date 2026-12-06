@@ -400,7 +400,7 @@ export default function CalendarioPage() {
   const canTools = canWriteV2 && !!v2Caps?.object_tools;
   const writeBlocked = v2Caps && !canWriteV2 ? capabilityReasonsText(v2Caps.reasons) : null;
   const confirm = useConfirm();
-  const { intlLocale, locale } = useI18n();
+  const { intlLocale } = useI18n();
   const calendarRef = useRef<FullCalendar>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventOcc | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEventOcc | null>(null);
@@ -1164,9 +1164,7 @@ export default function CalendarioPage() {
             eventResize={handleEventResize}
             selectable={canWriteV2}
             selectMirror
-            buttonText={locale === 'en'
-              ? { today: 'Today', month: 'Month', week: 'Week', day: 'Day' }
-              : { today: 'Oggi', month: 'Mese', week: 'Settimana', day: 'Giorno' }}
+            buttonText={{ today: 'Oggi', month: 'Mese', week: 'Settimana', day: 'Giorno' }}
             dayMaxEvents={3}
             eventTimeFormat={{ hour: '2-digit', minute: '2-digit', meridiem: false }}
           />

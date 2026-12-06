@@ -70,18 +70,25 @@ gdprRequests.post('/', async (c) => {
   `;
 
   // Notify admin (standard transport — SMTP)
-  const adminEmail = process.env.ADMIN_EMAIL || 'federico@calicchia.design';
-  renderGdprRequestEmail({
-    requestType: request_type as 'access' | 'erasure' | 'rectification' | 'portability' | 'objection' | 'restriction',
-    email,
-    fullName: name ?? null,
-    message: message ?? null,
-    requestId: String(inserted.id),
-  })
-    .then(({ subject, html, text }) =>
-      sendEmail({ to: adminEmail, subject, html, text })
-    )
-    .catch((err) => log.error({ err }, 'Email notify failed'));
+  // ADMIN_EMAIL, altrimenti l'email del profilo aziendale (nessun indirizzo nel codice).
+  const adminEmail = process.env.ADMIN_EMAIL || await import('../lib/company-profile')
+    .then((m) => m.loadCompanyProfile())
+    .then((p) => p.email)
+    .catch(() => '');
+  // Senza destinatario resta la campanella qui sotto.
+  if (adminEmail) {
+    renderGdprRequestEmail({
+      requestType: request_type as 'access' | 'erasure' | 'rectification' | 'portability' | 'objection' | 'restriction',
+      email,
+      fullName: name ?? null,
+      message: message ?? null,
+      requestId: String(inserted.id),
+    })
+      .then(({ subject, html, text }) => sendEmail({ to: adminEmail, subject, html, text }))
+      .catch((err) => log.error({ err }, 'Email notify failed'));
+  } else {
+    log.warn('richiesta GDPR: email all’admin non inviata (ADMIN_EMAIL ed email del profilo vuote)');
+  }
 
   // Campanella + Telegram: la scadenza legale è di 30 giorni (l'email
   // dettagliata parte qui sopra).

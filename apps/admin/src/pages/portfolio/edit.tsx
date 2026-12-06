@@ -477,7 +477,7 @@ export default function PortfolioEditorPage() {
                 </p>
               </div>
               <div className="space-y-1.5">
-                <Label className="text-xs">Outcome</Label>
+                <Label className="text-xs">Risultato</Label>
                 <Textarea
                   {...form.register('outcome')}
                   rows={5}
