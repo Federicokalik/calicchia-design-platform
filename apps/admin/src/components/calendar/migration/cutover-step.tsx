@@ -29,6 +29,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
+import { formatDate } from '@/lib/format';
 import {
   BACKEND_MODE_LABELS,
   DEGRADATION_LABELS,
@@ -71,11 +72,6 @@ const RESUME_PHRASES: Readonly<Record<TransitionKind, string>> = {
 
 /** Criteri solo informativi (non bloccano il passaggio). */
 const INFORMATIVE_CRITERIA = new Set(['backup_recent']);
-
-/** Solo la data (fuso di Roma) di un istante. */
-function formatDate(iso: string | null | undefined): string {
-  return formatDateTime(iso).split(',')[0];
-}
 
 export function CutoverStep({ state, step }: Props) {
   const transition = state.transition ?? null;

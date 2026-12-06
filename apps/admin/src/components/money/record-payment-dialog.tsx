@@ -27,6 +27,7 @@ import {
 } from '@/lib/money';
 import { AllocationPicker } from './allocation-picker';
 import { CustomerPicker, ProjectSelect, type PickedCustomer } from './pickers';
+import { plural } from '@/lib/format';
 
 /**
  * "Registra incasso": un bonifico, contanti o un pagamento arrivato fuori
@@ -138,7 +139,7 @@ function RecordPaymentForm({
       const n = res.allocated?.length ?? 0;
       toast.success(
         n > 0
-          ? `Incasso di ${formatCents(res.payment.net_cents)} registrato e abbinato a ${n === 1 ? '1 credito' : `${n} crediti`}`
+          ? `Incasso di ${formatCents(res.payment.net_cents)} registrato e abbinato a ${plural(n, 'credito', 'crediti')}`
           : `Incasso di ${formatCents(res.payment.net_cents)} registrato${res.payment.customer_id ? '' : ': è in “Da abbinare”'}`,
       );
       onDone();

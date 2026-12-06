@@ -28,11 +28,12 @@ import {
   PREVIEW_STATUS_LABELS,
   type ProjectUploadFile,
 } from '@/types/projects';
+import { formatDate } from '@/lib/format';
 
 type UploadList = 'uploads' | 'unlinked';
 
 function reportPeriod(month: number, year: number): string {
-  return new Date(year, month - 1, 1).toLocaleDateString('it-IT', { month: 'long', year: 'numeric' });
+  return formatDate(`${year}-${String(month).padStart(2, '0')}-01`, 'monthYear');
 }
 
 /**

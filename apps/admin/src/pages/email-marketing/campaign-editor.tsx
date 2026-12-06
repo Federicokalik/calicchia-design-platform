@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/dialog';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime, plural } from '@/lib/format';
 
 interface Block {
   type: 'heading' | 'text' | 'button' | 'image' | 'divider' | 'spacer';
@@ -133,7 +134,7 @@ export default function CampaignEditorPage() {
     onSuccess: (res) => {
       queryClient.invalidateQueries({ queryKey: ['mkt-campaign', id] });
       setSendOpen(false);
-      toast.success(`Campagna in coda · ${res.campaign?.total_recipients ?? 0} destinatari`);
+      toast.success(`Campagna in coda · ${plural(res.campaign?.total_recipients ?? 0, 'destinatario', 'destinatari')}`);
     },
     onError: (err) => toast.error(err instanceof Error ? err.message : 'Invio fallito'),
   });
@@ -177,7 +178,7 @@ export default function CampaignEditorPage() {
         <Badge variant="outline">{campaign.status}</Badge>
         {campaign.scheduled_at && ['queued', 'paused', 'scheduled'].includes(campaign.status) && (
           <span className="text-xs text-muted-foreground">
-            Pianificata: {new Date(campaign.scheduled_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
+            Pianificata: {formatDateTime(campaign.scheduled_at)}
           </span>
         )}
         <div className="ml-auto flex gap-2">

@@ -1,7 +1,10 @@
 import { apiFetch } from './api';
-import { formatCents, type BadgeVariant } from './money';
+import type { BadgeVariant } from './money';
 import type { DocumentType, EInvoiceStatus } from './einvoices';
 import type { LeadStatus } from '@/types/lead';
+
+// Formati del modulo unico, riesportati per i chiamanti storici.
+export { formatDate, formatDateTime, formatEuro } from '@/lib/format';
 
 /**
  * Persone e ruoli (fase 5): ogni persona esiste una volta sola e un cliente
@@ -268,21 +271,4 @@ export function sortPeople<T extends Pick<CustomerPerson, 'is_primary' | 'roles'
   );
 }
 
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('it-IT', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-}
-
-export function formatDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T12:00:00`) : new Date(iso);
-  return d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
 /** Importo in euro (non centesimi) → "1.234,00 €"; null → "—". */
-export function formatEuro(value: number | string | null | undefined): string {
-  if (value === null || value === undefined || value === '') return '—';
-  const n = Number(value);
-  if (!Number.isFinite(n)) return '—';
-  return formatCents(Math.round(n * 100));
-}

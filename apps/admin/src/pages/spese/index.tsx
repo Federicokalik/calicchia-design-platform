@@ -20,11 +20,11 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useI18n } from '@/hooks/use-i18n';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { format } from 'date-fns';
+import { formatDate, formatEuro, plural } from '@/lib/format';
 
 type Category =
   | 'software' | 'hardware' | 'office' | 'travel' | 'meals'
@@ -96,7 +96,6 @@ const EMPTY_FORM: ExpenseForm = {
 };
 
 export default function SpesePage() {
-  const { formatCurrency } = useI18n();
   const queryClient = useQueryClient();
   const confirm = useConfirm();
 
@@ -113,7 +112,7 @@ export default function SpesePage() {
 
   useTopbar({
     title: 'Spese',
-    subtitle: 'Spese deducibili — entrate vs uscite per il calcolo fiscale',
+    subtitle: 'Le uscite dello studio, per categoria e fornitore',
   });
 
   const { data, isLoading } = useQuery<{
@@ -147,7 +146,8 @@ export default function SpesePage() {
           vat_amount: parseFloat(form.vat_amount) || 0,
           category: form.category,
           description: form.description.trim() || null,
-          // 0% è un valore valido (spesa non deducibile): `|| 100` lo trasformava in 100
+          // Campo storico: in regime forfettario le spese non si deducono e
+          // l'interfaccia non lo mostra più; resta 100 come valore neutro.
           deductible_percent: Number.isFinite(parseInt(form.deductible_percent, 10))
             ? Math.min(100, Math.max(0, parseInt(form.deductible_percent, 10)))
             : 100,
@@ -231,27 +231,15 @@ export default function SpesePage() {
   return (
     <div className="space-y-6">
       {/* KPI */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div className="rounded-lg border bg-card p-4">
           <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
             Spese {new Date().getFullYear()}
           </p>
           <p className="text-2xl font-semibold mt-1 tabular-nums">
-            {formatCurrency(Number(stats?.total_amount ?? 0))}
+            {formatEuro(Number(stats?.total_amount ?? 0))}
           </p>
-          <p className="text-[10px] text-muted-foreground mt-1">{stats?.total_count ?? 0} voci</p>
-        </div>
-
-        <div className="rounded-lg border bg-card p-4">
-          <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Totale deducibile
-          </p>
-          <p className="text-2xl font-semibold mt-1 tabular-nums text-emerald-600 dark:text-emerald-400">
-            {formatCurrency(Number(stats?.total_deductible ?? 0))}
-          </p>
-          <p className="text-[10px] text-muted-foreground mt-1">
-            applicando il deductible_percent
-          </p>
+          <p className="text-[10px] text-muted-foreground mt-1">{plural(stats?.total_count ?? 0, 'voce', 'voci')}</p>
         </div>
 
         <div className="rounded-lg border bg-card p-4">
@@ -266,7 +254,7 @@ export default function SpesePage() {
               <>
                 <p className="text-2xl font-semibold mt-1">{CATEGORY_LABEL[top.category]}</p>
                 <p className="text-[10px] text-muted-foreground mt-1 tabular-nums">
-                  {formatCurrency(Number(top.total_amount))}
+                  {formatEuro(Number(top.total_amount))}
                 </p>
               </>
             ) : (
@@ -422,17 +410,6 @@ export default function SpesePage() {
                   className="h-9 text-sm tabular-nums"
                 />
               </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-medium">% deducibile</Label>
-                <Input
-                  type="number"
-                  min="0"
-                  max="100"
-                  value={form.deductible_percent}
-                  onChange={(e) => setForm({ ...form, deductible_percent: e.target.value })}
-                  className="h-9 text-sm tabular-nums"
-                />
-              </div>
               <div className="col-span-2 space-y-1">
                 <Label className="text-xs font-medium">Descrizione</Label>
                 <Input
@@ -476,7 +453,7 @@ export default function SpesePage() {
       ) : filteredExpenses.length === 0 ? (
         <EmptyState
           title="Nessuna spesa"
-          description="Crea la prima spesa per iniziare a tracciare le voci deducibili."
+          description="Registra la prima spesa: fornitore, importo e categoria."
           icon={Receipt}
         />
       ) : (
@@ -511,22 +488,13 @@ export default function SpesePage() {
               </div>
               <div className="text-right shrink-0 flex flex-col items-end gap-0.5">
                 <span className="text-sm font-semibold tabular-nums">
-                  {formatCurrency(Number(e.amount))}
+                  {formatEuro(Number(e.amount))}
                 </span>
                 <span className="text-[10px] text-muted-foreground flex items-center gap-1.5">
                   <Calendar className="h-3 w-3" />
-                  {new Date(e.occurred_on).toLocaleDateString('it-IT', {
-                    day: 'numeric',
-                    month: 'short',
-                    year: 'numeric',
-                  })}
+                  {formatDate(e.occurred_on)}
                 </span>
               </div>
-              {e.deductible_percent < 100 && (
-                <Badge variant="outline" className="text-[10px] shrink-0">
-                  {e.deductible_percent}% ded.
-                </Badge>
-              )}
               <Button
                 variant="ghost"
                 size="icon"

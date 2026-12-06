@@ -25,6 +25,7 @@ import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
+import { formatDate, plural } from '@/lib/format';
 
 function daysUntil(dateStr: string): number {
   return Math.ceil((new Date(dateStr).getTime() - Date.now()) / (1000 * 60 * 60 * 24));
@@ -164,7 +165,7 @@ export default function DominiPage() {
 
   useTopbar({
     title: 'Domini',
-    subtitle: `${domains.length} domini gestiti`,
+    subtitle: plural(domains.length, 'dominio gestito', 'domini gestiti'),
     actions: topbarActions,
   });
 
@@ -203,7 +204,7 @@ export default function DominiPage() {
                 </div>
                 <span className="text-sm text-muted-foreground truncate">{d.customers?.company_name || d.customers?.contact_name || '—'}</span>
                 <span className="text-sm text-muted-foreground">
-                  {expDate ? new Date(expDate).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
+                  {expDate ? formatDate(expDate, { day: 'numeric', month: 'short', year: '2-digit' }) : '—'}
                 </span>
                 <div className="flex flex-wrap gap-1">
                   <Badge variant="outline" className="text-[10px] w-fit">

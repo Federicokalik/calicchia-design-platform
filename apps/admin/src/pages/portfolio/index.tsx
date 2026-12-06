@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { siteAsset } from '@/lib/public-urls';
+import { plural } from '@/lib/format';
 
 interface PortfolioProject {
   id: string;
@@ -60,7 +61,7 @@ export default function PortfolioPage() {
 
   useTopbar({
     title: 'Case study',
-    subtitle: `${projects.length} progetti showcase`,
+    subtitle: `${plural(projects.length, 'lavoro', 'lavori')} in vetrina`,
     actions: topbarActions,
   });
 

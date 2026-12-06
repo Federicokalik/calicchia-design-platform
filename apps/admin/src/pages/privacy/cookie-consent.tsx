@@ -8,6 +8,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
 
 interface CookieConsentEntry {
   id: string;
@@ -94,7 +95,7 @@ export default function CookieConsentAuditPage() {
                   <td className="px-3 py-2 whitespace-nowrap">
                     <span className="flex items-center gap-1.5 text-xs">
                       <Calendar className="h-3 w-3 text-muted-foreground" />
-                      {new Date(e.created_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}
+                      {formatDateTime(e.created_at)}
                     </span>
                   </td>
                   <td className="px-3 py-2 font-mono text-xs">{e.ip_anonymous || '—'}</td>

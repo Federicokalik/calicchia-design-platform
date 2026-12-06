@@ -20,6 +20,7 @@ import {
   type PaymentMethod,
   type PeriodPreset,
 } from '@/lib/money';
+import { plural } from '@/lib/format';
 
 const PAGE_SIZE = 100;
 
@@ -100,7 +101,7 @@ export function RegistroTab({ onRecord }: { onRecord: () => void }) {
 
       {data && rows.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {data.count === 1 ? '1 incasso' : `${data.count} incassi`}
+          {plural(data.count, 'incasso', 'incassi')}
           {data.has_more
             ? ` · mostrati i primi ${rows.length}`
             : ` · netto ${formatCents(netTotal)}${active.length < rows.length ? ` (${rows.length - active.length} annullati esclusi)` : ''}`}

@@ -1,3 +1,4 @@
+import { plural } from '@/lib/format';
 /**
  * Piano dei pagamenti del preventivo, lato admin (fase 6).
  *
@@ -421,7 +422,7 @@ export function describeDue(inst: { due_rule: DueRule | string; due_days?: numbe
       return 'alla firma';
     case 'days_after_sign': {
       const n = Number(inst.due_days ?? 0);
-      return n <= 0 ? 'alla firma' : `entro ${n} ${n === 1 ? 'giorno' : 'giorni'} dalla firma`;
+      return n <= 0 ? 'alla firma' : `entro ${plural(n, 'giorno', 'giorni')} dalla firma`;
     }
     case 'date':
       return inst.due_date ? `entro il ${formatPlanDate(inst.due_date)}` : 'alla data indicata';

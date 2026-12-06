@@ -7,6 +7,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/lib/format';
 
 /**
  * Sistema → Job in background: le attività automatiche dell'API (cron interno
@@ -95,11 +96,6 @@ const CATCH_UP_LABELS: Record<NonNullable<JobOverview['catch_up']>['mode'], stri
   'if-not-run': 'rifatto all\'avvio solo se oggi non è partito',
   never: 'mai recuperato all\'avvio',
 };
-
-function formatDateTime(iso: string | null): string {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Europe/Rome' });
-}
 
 function relative(iso: string | null): string {
   if (!iso) return '—';

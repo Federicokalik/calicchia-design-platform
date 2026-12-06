@@ -26,6 +26,7 @@ import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
+import { plural } from '@/lib/format';
 
 const TYPE_CONFIG: Record<string, { label: string; color: string }> = {
   partner: { label: 'Partner', color: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400' },
@@ -83,7 +84,7 @@ export default function CollaboratoriPage() {
 
   useTopbar({
     title: 'Collaboratori',
-    subtitle: `${collabs.length} collaboratori`,
+    subtitle: plural(collabs.length, 'collaboratore', 'collaboratori'),
     actions: topbarActions,
   });
 
@@ -154,7 +155,7 @@ export default function CollaboratoriPage() {
 
                 {/* Fase 5: total_revenue non esiste più (mai aggiornato); restano i progetti. */}
                 <div className="pt-1 border-t text-[10px] text-muted-foreground">
-                  <span>{Number(c.total_projects) === 1 ? '1 progetto' : `${Number(c.total_projects) || 0} progetti`}</span>
+                  <span>{plural(Number(c.total_projects) || 0, 'progetto', 'progetti')}</span>
                 </div>
                 </div>
               </RowContextMenu>

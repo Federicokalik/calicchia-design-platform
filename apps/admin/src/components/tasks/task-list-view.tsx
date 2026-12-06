@@ -7,6 +7,7 @@ import type { ProjectTask } from '@/types/projects';
 import { TASK_STATUS_CONFIG } from '@/types/projects';
 import type { GroupByOption } from '@/components/entity-view/entity-view.types';
 import { TaskQuickActions } from './task-quick-actions';
+import { formatDate } from '@/lib/format';
 
 interface TaskListViewProps {
   tasks: ProjectTask[];
@@ -24,12 +25,6 @@ const PRIORITY_COLORS: Record<number, string> = {
   4: 'text-blue-500',
   5: 'text-slate-400',
 };
-
-function formatDate(raw: string | null): string {
-  if (!raw) return '';
-  const d = new Date(raw);
-  return d.toLocaleDateString('it-IT', { day: 'numeric', month: 'short' });
-}
 
 function isOverdue(raw: string | null): boolean {
   if (!raw) return false;
@@ -100,7 +95,7 @@ function TaskRow({
       {task.due_date && (
         <div className={cn('flex items-center gap-1 text-xs shrink-0', overdue ? 'text-red-600' : 'text-muted-foreground')}>
           <CalendarIcon className="h-3 w-3" />
-          {formatDate(task.due_date)}
+          {formatDate(task.due_date, 'dayMonth')}
         </div>
       )}
 

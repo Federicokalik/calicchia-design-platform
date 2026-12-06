@@ -14,6 +14,7 @@ import { MethodBadge, SectionCard } from '@/components/money/money-ui';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { formatCents, formatDay, moneyApi, type ImportCandidate, type ImportResult } from '@/lib/money';
+import { plural } from '@/lib/format';
 
 const net = (c: ImportCandidate) => c.amount_cents - c.refunded_cents;
 const yearOf = (c: ImportCandidate) => (c.received_on ?? c.due_on ?? '').slice(0, 4) || '—';
@@ -132,10 +133,10 @@ export function ImportTab() {
     const keys = [...current].filter((k) => !byKey.get(k)?.already_imported);
     if (!keys.length) return;
     const ok = await confirm({
-      title: `Importare ${keys.length === 1 ? '1 riga' : `${keys.length} righe`} nel registro?`,
+      title: `Importare ${plural(keys.length, 'riga', 'righe')} nel registro?`,
       description:
         `Incassi per ${formatCents(totals.payments)}` +
-        (totals.receivables ? ` e ${totals.receivables} crediti da incassare per ${formatCents(totals.receivablesCents)}` : '') +
+        (totals.receivables ? ` e ${plural(totals.receivables, 'credito', 'crediti')} da incassare per ${formatCents(totals.receivablesCents)}` : '') +
         '. Le righe già nel registro vengono saltate; un incasso importato per errore si annulla dal Registro.',
       confirmText: 'Importa',
       variant: 'default',

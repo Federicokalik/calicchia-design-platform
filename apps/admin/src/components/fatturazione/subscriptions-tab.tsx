@@ -17,6 +17,8 @@ import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { CreateSubscriptionDialog } from './create-subscription-dialog';
+import { formatDate, formatEuro, plural } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface SubscriptionRow {
   id: string;
@@ -46,60 +48,10 @@ interface SubscriptionRow {
   } | null;
 }
 
-const DUNNING_STATE_LABEL: Record<string, string> = {
-  none: '',
-  grace: 'In grace',
-  reminded: 'Reminder inviato',
-  suspended: 'Sospeso',
-};
-
-const DUNNING_STATE_BADGE: Record<string, string> = {
-  grace: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  reminded: 'bg-orange-100 text-orange-700 dark:bg-orange-900/30 dark:text-orange-400',
-  suspended: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-};
-
-const STATUS_BADGE: Record<string, string> = {
-  active: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  trialing: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
-  past_due: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  unpaid: 'bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400',
-  canceled: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-  incomplete: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
-  incomplete_expired: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-  APPROVAL_PENDING: 'bg-yellow-100 text-yellow-700 dark:bg-yellow-900/30 dark:text-yellow-400',
-  ACTIVE: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-400',
-  SUSPENDED: 'bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400',
-  CANCELLED: 'bg-zinc-100 text-zinc-500 dark:bg-zinc-800/50 dark:text-zinc-400',
-};
-
-const STATUS_LABEL: Record<string, string> = {
-  active: 'Attivo',
-  trialing: 'In prova',
-  past_due: 'In ritardo',
-  unpaid: 'Non pagato',
-  canceled: 'Cancellato',
-  incomplete: 'Incompleto',
-  incomplete_expired: 'Scaduto',
-  APPROVAL_PENDING: 'Attesa approvazione',
-  ACTIVE: 'Attivo',
-  SUSPENDED: 'Sospeso',
-  CANCELLED: 'Cancellato',
-};
-
 const PROVIDER_BADGE: Record<string, string> = {
   stripe: 'bg-purple-100 text-purple-700 dark:bg-purple-900/30 dark:text-purple-400',
   paypal: 'bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400',
 };
-
-function fmtEur(amount: number, currency = 'EUR') {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(amount);
-}
-
-function fmtDate(iso: string | null) {
-  if (!iso) return '—';
-  return new Date(iso).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
-}
 
 interface DunningForm {
   next_billing_date: string;
@@ -192,7 +144,7 @@ export default function SubscriptionsTab() {
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <p className="text-sm text-muted-foreground">
-          {subs.length} {subs.length === 1 ? 'abbonamento' : 'abbonamenti'}
+          {plural(subs.length, 'abbonamento', 'abbonamenti')}
         </p>
         <Button onClick={() => setCreating(true)}>
           <Plus className="mr-2 h-4 w-4" />
@@ -251,24 +203,24 @@ export default function SubscriptionsTab() {
                         {sub.provider === 'stripe' ? 'Stripe' : 'PayPal'}
                       </Badge>
                     </td>
-                    <td className="px-4 py-3 text-right tabular-nums">{fmtEur(sub.amount, sub.currency)}</td>
+                    <td className="px-4 py-3 text-right tabular-nums">{formatEuro(sub.amount, { currency: sub.currency })}</td>
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center gap-1">
-                        <Badge variant="secondary" className={cn('text-xs', STATUS_BADGE[sub.status])}>
-                          {STATUS_LABEL[sub.status] ?? sub.status}
-                        </Badge>
+                        <StatusBadge domain="subscription" status={sub.status} className="text-xs" />
                         {!sub.auto_renew && isActive && (
-                          <Badge variant="outline" className="text-[10px]">No rinnovo</Badge>
+                          <Badge variant="outline" className="text-[10px]">Senza rinnovo automatico</Badge>
                         )}
                         {sub.dunning_state && sub.dunning_state !== 'none' && (
-                          <Badge variant="secondary" className={cn('text-[10px] gap-1', DUNNING_STATE_BADGE[sub.dunning_state])}>
-                            {sub.dunning_state === 'suspended' ? <Pause className="h-3 w-3" /> : <Bell className="h-3 w-3" />}
-                            {DUNNING_STATE_LABEL[sub.dunning_state]}
-                          </Badge>
+                          <StatusBadge
+                            domain="dunning"
+                            status={sub.dunning_state}
+                            className="text-[10px]"
+                            icon={sub.dunning_state === 'suspended' ? <Pause className="h-3 w-3" /> : <Bell className="h-3 w-3" />}
+                          />
                         )}
                       </div>
                     </td>
-                    <td className="px-4 py-3 text-muted-foreground">{fmtDate(sub.next_billing_date)}</td>
+                    <td className="px-4 py-3 text-muted-foreground">{formatDate(sub.next_billing_date)}</td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-1">
                         <Button
@@ -276,7 +228,7 @@ export default function SubscriptionsTab() {
                           variant="ghost"
                           className="h-8 w-8 text-muted-foreground hover:text-foreground"
                           onClick={() => openEdit(sub)}
-                          title="Modifica regole rinnovo & dunning"
+                          title="Rinnovo e solleciti"
                         >
                           <Settings className="h-4 w-4" />
                         </Button>
@@ -289,7 +241,7 @@ export default function SubscriptionsTab() {
                             }
                             target="_blank"
                             rel="noopener noreferrer"
-                            title="Apri su dashboard provider"
+                            title={sub.provider === 'stripe' ? 'Apri su Stripe' : 'Apri su PayPal'}
                             className="inline-flex h-8 w-8 items-center justify-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground"
                           >
                             <ExternalLink className="h-4 w-4" />
@@ -327,7 +279,7 @@ export default function SubscriptionsTab() {
       <Dialog open={!!editing} onOpenChange={(o) => { if (!o) setEditing(null); }}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Regole rinnovo & dunning</DialogTitle>
+            <DialogTitle>Rinnovo e solleciti</DialogTitle>
             <DialogDescription>
               {editing?.name}
               {editing?.customers?.contact_name && ` · ${editing.customers.contact_name}`}
@@ -344,7 +296,7 @@ export default function SubscriptionsTab() {
                 className="h-9 text-sm"
               />
               <p className="text-[10px] text-muted-foreground">
-                Determina quando inizia il conteggio del ritardo per il dunning.
+                Da questa data si contano i giorni di ritardo per i solleciti.
               </p>
             </div>
 
@@ -352,7 +304,7 @@ export default function SubscriptionsTab() {
               <div>
                 <Label className="text-xs font-medium">Rinnovo automatico</Label>
                 <p className="text-[10px] text-muted-foreground">
-                  Se disattivato, il dunning non agisce su questa subscription.
+                  Se è spento, per questo abbonamento non partono solleciti.
                 </p>
               </div>
               <Switch
@@ -363,11 +315,11 @@ export default function SubscriptionsTab() {
 
             <div className="rounded-md border p-3 space-y-3">
               <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Recupero crediti (dunning)
+                Solleciti di pagamento
               </p>
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <Label className="text-xs font-medium">Giorni di grace</Label>
+                  <Label className="text-xs font-medium">Giorni di tolleranza</Label>
                   <Input
                     type="number"
                     min="0"
@@ -376,7 +328,7 @@ export default function SubscriptionsTab() {
                     onChange={(e) => setForm({ ...form, dunning_grace_days: e.target.value })}
                     className="h-9 text-sm tabular-nums"
                   />
-                  <p className="text-[10px] text-muted-foreground">prima di iniziare</p>
+                  <p className="text-[10px] text-muted-foreground">prima del primo sollecito</p>
                 </div>
                 <div className="space-y-1">
                   <Label className="text-xs font-medium">Sospensione (giorni)</Label>
@@ -388,11 +340,11 @@ export default function SubscriptionsTab() {
                     onChange={(e) => setForm({ ...form, dunning_suspend_days: e.target.value })}
                     className="h-9 text-sm tabular-nums"
                   />
-                  <p className="text-[10px] text-muted-foreground">past_due + no auto-renew</p>
+                  <p className="text-[10px] text-muted-foreground">di ritardo, poi si ferma il rinnovo</p>
                 </div>
               </div>
               <div className="space-y-1">
-                <Label className="text-xs font-medium">Giorni reminder</Label>
+                <Label className="text-xs font-medium">Solleciti via email</Label>
                 <Input
                   value={form.dunning_reminder_days}
                   onChange={(e) => setForm({ ...form, dunning_reminder_days: e.target.value })}
@@ -400,7 +352,7 @@ export default function SubscriptionsTab() {
                   className="h-9 text-sm tabular-nums"
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  CSV — email reminder a questi giorni di ritardo.
+                  Giorni di ritardo separati da virgola: a ciascuno parte un'email.
                   Verranno usati: {parseReminderDaysCsv(form.dunning_reminder_days).join(', ') || '—'}
                 </p>
               </div>

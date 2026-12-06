@@ -25,6 +25,7 @@ import {
   importCommitV2,
   importPreviewV2,
 } from '@/lib/calendar-v2-api';
+import { plural } from '@/lib/format';
 
 /** Limite del file (contratto §9.1.4): oltre il server risponde 413. */
 const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -373,7 +374,7 @@ export function ImportDialog({ calendar, canWrite, writeBlockedReason, onClose, 
                 disabled={!plan || importable === 0 || busy || !canWrite}
               >
                 <Upload className="mr-1.5 h-3.5 w-3.5" />
-                {plan && importable > 0 ? `Importa ${importable} ${importable === 1 ? 'evento' : 'eventi'}` : 'Importa'}
+                {plan && importable > 0 ? `Importa ${plural(importable, 'evento', 'eventi')}` : 'Importa'}
               </Button>
             </>
           )}

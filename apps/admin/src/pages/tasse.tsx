@@ -30,6 +30,7 @@ import {
   type YearTax,
 } from '@/lib/money';
 import { cn } from '@/lib/utils';
+import { formatEuroCompact } from '@/lib/format';
 
 function Row({ label, value, strong = false, muted = false }: { label: React.ReactNode; value: React.ReactNode; strong?: boolean; muted?: boolean }) {
   return (
@@ -42,7 +43,7 @@ function Row({ label, value, strong = false, muted = false }: { label: React.Rea
 
 const BASIS_NOTE: Record<YearTax['basis'], string> = {
   ledger: 'dal registro degli incassi',
-  history: 'dalla dichiarazione (Impostazioni → Studio freelance)',
+  history: 'dalla dichiarazione (Impostazioni → Operatività)',
   none: 'nessun incasso registrato',
 };
 
@@ -136,7 +137,7 @@ export default function TassePage() {
           <div className="flex-1">
             <p className="text-sm font-medium">Regime fiscale impostato su “{data.regime}”</p>
             <p className="text-xs text-muted-foreground mt-1">
-              Il calcolo automatico delle tasse c'è solo per il forfettario. Il regime si cambia in Impostazioni → Studio freelance.
+              Il calcolo automatico delle tasse c'è solo per il forfettario. Il regime si cambia in Impostazioni → Operatività.
             </p>
             <Button variant="outline" size="sm" className="mt-3" asChild>
               <Link to="/impostazioni">Apri Impostazioni <ArrowRight className="h-3.5 w-3.5" /></Link>
@@ -164,7 +165,7 @@ export default function TassePage() {
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground max-w-[70ch]">
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           Stime per cassa: coefficiente, aliquote e percentuali degli acconti sono quelle più citate per il {year} e vanno
-          confermate con il commercialista. Si cambiano in Impostazioni → Studio freelance.
+          confermate con il commercialista. Si cambiano in Impostazioni → Operatività.
         </p>
       </div>
 
@@ -275,7 +276,7 @@ export default function TassePage() {
                 tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }}
                 axisLine={false}
                 tickLine={false}
-                tickFormatter={(v: number) => (Math.abs(v) < 1000 ? `${Math.round(v)} €` : `${(v / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k €`)}
+                tickFormatter={formatEuroCompact}
               />
               <Tooltip
                 contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '4px', fontSize: '12px' }}

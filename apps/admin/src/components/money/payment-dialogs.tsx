@@ -40,6 +40,7 @@ import {
 import { AllocationPicker } from './allocation-picker';
 import { AllocationBadge, MethodBadge } from './money-ui';
 import { CustomerPicker, ProjectSelect, type PickedCustomer } from './pickers';
+import { plural } from '@/lib/format';
 
 export type PaymentDialogKind = 'detail' | 'edit' | 'void' | 'refund' | 'match';
 export interface PaymentDialogState {
@@ -570,7 +571,7 @@ export function MatchPaymentDialog({ payment: listRow, onClose }: { payment: Led
       return allocations.length;
     },
     onSuccess: (n) => {
-      toast.success(n > 0 ? `Incasso abbinato a ${n === 1 ? '1 credito' : `${n} crediti`}` : 'Incasso aggiornato');
+      toast.success(n > 0 ? `Incasso abbinato a ${plural(n, 'credito', 'crediti')}` : 'Incasso aggiornato');
       onClose();
     },
     onError: (err: Error) => {

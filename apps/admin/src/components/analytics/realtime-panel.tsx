@@ -4,6 +4,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { apiFetch, API_BASE, refreshAdminSession } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { plural } from '@/lib/format';
 
 type Realtime = {
   visitorsNow: number;
@@ -157,7 +158,7 @@ export function RealtimePanel() {
                 {topPages.slice(0, 6).map((p) => (
                   <div key={p.key} className="flex items-center gap-2 text-xs">
                     <span className="flex-1 truncate font-medium">{p.key}</span>
-                    <Badge variant="outline" className="text-[10px] h-5">{p.visitors} {p.visitors === 1 ? 'visitatore' : 'visitatori'}</Badge>
+                    <Badge variant="outline" className="text-[10px] h-5">{plural(p.visitors, 'visitatore', 'visitatori')}</Badge>
                   </div>
                 ))}
               </div>

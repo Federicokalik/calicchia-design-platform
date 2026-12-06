@@ -10,6 +10,7 @@ import {
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/lib/format';
 
 interface WaEvent {
   id: number;
@@ -158,7 +159,7 @@ export default function WhatsAppEventsPage() {
                       Chat: {evt.chat_id ?? '—'}
                     </span>
                     <span className="text-xs text-muted-foreground md:text-right">
-                      {new Date(evt.received_at).toLocaleString('it-IT', {
+                      {formatDateTime(evt.received_at, {
                         dateStyle: 'short',
                         timeStyle: 'medium',
                       })}

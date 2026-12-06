@@ -15,6 +15,7 @@ import {
 } from '@/components/ui/select';
 import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
+import { plural } from '@/lib/format';
 
 const PAGE_SIZE = 25;
 
@@ -131,7 +132,7 @@ export default function BlogPage() {
 
   useTopbar({
     title: 'Blog',
-    subtitle: `${total} articoli totali · pagina ${page + 1}/${totalPages}`,
+    subtitle: `${plural(total, 'articolo', 'articoli')} · pagina ${page + 1}/${totalPages}`,
     actions: topbarActions,
   });
 

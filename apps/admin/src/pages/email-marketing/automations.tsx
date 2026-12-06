@@ -19,6 +19,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { plural } from '@/lib/format';
 
 interface Step {
   delay_minutes: number;
@@ -80,7 +81,7 @@ export default function AutomationsPage() {
       <Plus className="h-4 w-4" /> Nuova automazione
     </Button>
   ), []);
-  useTopbar({ title: 'Automazioni', subtitle: `${automations.length} automazioni`, actions });
+  useTopbar({ title: 'Automazioni', subtitle: plural(automations.length, 'automazione', 'automazioni'), actions });
 
   if (isLoading) return <LoadingState />;
 

@@ -6,6 +6,7 @@ import { RowContextMenu, type RowAction } from '@/components/ui/row-context-menu
 import type { ProjectTask } from '@/types/projects';
 import { REQUEST_CATEGORY_CONFIG, SOURCE_CONFIG } from '@/types/projects';
 import type { RequestCategory } from '@/types/projects';
+import { formatDate } from '@/lib/format';
 
 interface TaskCardProps {
   task: ProjectTask;
@@ -115,7 +116,7 @@ export function TaskCard({ task, onClick, showProject, actions }: TaskCardProps)
             {task.due_date && (
               <span className={cn('flex items-center gap-1', isOverdue && 'text-red-500 font-medium')}>
                 <Calendar className="h-3 w-3" />
-                {new Date(task.due_date).toLocaleDateString('it-IT', { day: 'numeric', month: 'short' })}
+                {formatDate(task.due_date, 'dayMonth')}
               </span>
             )}
 

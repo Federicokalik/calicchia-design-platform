@@ -23,6 +23,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
+import { formatDate } from '@/lib/format';
 
 type SignableType = 'nda' | 'contract' | 'sow' | 'other';
 type SignableStatus = 'draft' | 'sent' | 'viewed' | 'signed' | 'expired' | 'cancelled';
@@ -411,7 +412,7 @@ export default function FirmePage() {
                     </Badge>
                     {d.signed_at && (
                       <div className="text-[10px] text-muted-foreground mt-0.5">
-                        {new Date(d.signed_at).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' })}
+                        {formatDate(d.signed_at)}
                       </div>
                     )}
                   </td>

@@ -29,7 +29,7 @@ import { Popover, PopoverTrigger, PopoverContent } from '@/components/ui/popover
 import { EmptyState } from '@/components/shared/empty-state';
 import { cn } from '@/lib/utils';
 import { apiFetch } from '@/lib/api';
-import { formatPhoneE164, initialsOf, avatarColorFor } from '@/lib/format';
+import { avatarColorFor, formatDateTime, formatPhoneE164, initialsOf } from '@/lib/format';
 import { useWhatsAppStream } from '@/hooks/use-whatsapp-stream';
 import { useBrowserNotifications } from '@/hooks/use-browser-notifications';
 import { useSetAiEntityContext } from '@/hooks/use-ai-entity-context';
@@ -1661,7 +1661,7 @@ function ThreadSearchBar({ value, onChange, onClose, results, loading, onJump }:
                 <div className="flex items-center gap-1.5 mb-0.5">
                   <span className={cn('h-1.5 w-1.5 rounded-full shrink-0', r.direction === 'outbound' ? 'bg-emerald-500' : 'bg-blue-500')} />
                   <span className="text-muted-foreground">
-                    {new Date(r.created_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    {formatDateTime(r.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                   </span>
                 </div>
                 <p className="line-clamp-2">{r.body}</p>
@@ -2227,7 +2227,7 @@ function ScheduleListDialog({
                 <div className="flex items-center justify-between gap-2">
                   <div className="text-xs">
                     <Clock className="h-3 w-3 inline mr-1 opacity-60" />
-                    <span className="font-mono">{new Date(r.send_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
+                    <span className="font-mono">{formatDateTime(r.send_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
                   </div>
                   {sent ? (
                     <Badge variant="outline" className="text-[10px] bg-emerald-50 text-emerald-700 border-emerald-200">inviato</Badge>

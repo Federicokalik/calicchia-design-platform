@@ -3,6 +3,7 @@ import { toast } from 'sonner';
 import { AlertTriangle, CheckCircle2, Copy, FileDown, Mail, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime } from '@/lib/format';
 
 export interface SignedCopyStatus {
   pdf_url: string | null;
@@ -25,7 +26,7 @@ interface Props {
 }
 
 function fmt(iso: string): string {
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'medium', timeStyle: 'short' });
+  return formatDateTime(iso);
 }
 
 function HashRow({ label, value }: { label: string; value: string | null }) {

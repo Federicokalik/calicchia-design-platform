@@ -23,6 +23,7 @@ import {
   type PhaseStatus,
   type TaskStatus,
 } from '@/types/projects';
+import { plural } from '@/lib/format';
 
 const NO_PHASE = '__none__';
 
@@ -355,7 +356,7 @@ function ProposalEditor({
           <Button type="button" variant="outline" onClick={onDone} disabled={pending}>Annulla</Button>
           <Button type="button" onClick={() => applyMutation.mutate()} disabled={invalid || pending}>
             {applyMutation.isPending && <Loader2 className="animate-spin" />}
-            Applica {phases.length === 1 ? '1 fase' : `${phases.length} fasi`}
+            Applica {plural(phases.length, 'fase', 'fasi')}
           </Button>
         </div>
       </DialogFooter>

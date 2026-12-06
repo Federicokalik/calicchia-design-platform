@@ -32,6 +32,7 @@ import { apiFetch, apiFetchRaw } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { calV2Keys, getSyncStateV2, useCalendarV2Capabilities } from '@/lib/calendar-v2-api';
 import { cn } from '@/lib/utils';
+import { formatDate, formatDateTime, formatEuro, formatNumber, formatTime } from '@/lib/format';
 
 function Field({ label, value, onChange, type = 'text', placeholder = '', rows, description }: {
   label: string; value: string; onChange: (v: string) => void; type?: string; placeholder?: string; rows?: number; description?: string;
@@ -269,14 +270,14 @@ export default function ImpostazioniPage() {
         {/* === CONTI BANCARI (billing.bank_accounts) === */}
         {activeTab === 'conti-bancari' && <BankAccountsSection />}
 
-        {/* === STUDIO FREELANCE === */}
+        {/* === OPERATIVITÀ (studio freelance) === */}
         {activeTab === 'studio-freelance' && (
           <>
             <div>
-              <h2 className="text-lg font-semibold">Studio freelance</h2>
+              <h2 className="text-lg font-semibold">Operatività</h2>
               <p className="text-sm text-muted-foreground">
-                Capacità mensile, tariffa di default e regime fiscale.
-                Determinano badge disponibilità del sito, calcoli profittabilità e tasse stimate.
+                Capacità mensile, tariffa oraria e regime fiscale.
+                Servono per la disponibilità mostrata sul sito, la redditività dei progetti e le tasse stimate.
               </p>
             </div>
 
@@ -336,7 +337,7 @@ export default function ImpostazioniPage() {
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <Field
-                  label="Tariffa oraria default (€)"
+                  label="Tariffa oraria predefinita (€)"
                   value={String((getFs('default_hourly_rate_cents', 5000) || 0) / 100)}
                   onChange={(v) => setFsField('default_hourly_rate_cents', Math.round((parseFloat(v) || 0) * 100))}
                   type="number"
@@ -816,11 +817,11 @@ export default function ImpostazioniPage() {
                   <p className="text-[10px] text-muted-foreground mt-1">Token totali</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4 text-center">
-                  <p className="text-2xl font-bold text-primary">€{(totals.total_cost || 0).toFixed(4)}</p>
+                  <p className="text-2xl font-bold text-primary">{formatEuro(totals.total_cost || 0, { decimals: 4 })}</p>
                   <p className="text-[10px] text-muted-foreground mt-1">Costo totale</p>
                 </div>
                 <div className="rounded-xl border bg-card p-4 text-center">
-                  <p className="text-2xl font-bold">€{totals.calls ? ((totals.total_cost || 0) / totals.calls).toFixed(4) : '0'}</p>
+                  <p className="text-2xl font-bold">{formatEuro(totals.calls ? (totals.total_cost || 0) / totals.calls : 0, { decimals: 4 })}</p>
                   <p className="text-[10px] text-muted-foreground mt-1">Costo medio/call</p>
                 </div>
               </div>
@@ -839,7 +840,7 @@ export default function ImpostazioniPage() {
                         <div className="flex items-center gap-4 text-xs text-muted-foreground">
                           <span>{p.calls} calls</span>
                           <span>{(p.tokens / 1000).toFixed(0)}k token</span>
-                          <span className="font-medium text-foreground">€{parseFloat(p.cost).toFixed(4)}</span>
+                          <span className="font-medium text-foreground">{formatEuro(p.cost, { decimals: 4 })}</span>
                         </div>
                       </div>
                     ))}
@@ -865,9 +866,9 @@ export default function ImpostazioniPage() {
                         </div>
                         <span className="text-muted-foreground">{call.input_tokens + call.output_tokens} tok</span>
                         <span className="text-muted-foreground">{call.duration_ms}ms</span>
-                        <span className="font-medium w-16 text-right">€{parseFloat(call.cost_eur || 0).toFixed(5)}</span>
+                        <span className="font-medium w-16 text-right">{formatEuro(call.cost_eur || 0, { decimals: 5 })}</span>
                         <span className="text-muted-foreground w-12 text-right">
-                          {new Date(call.created_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}
+                          {formatTime(call.created_at)}
                         </span>
                       </div>
                     ))}
@@ -900,7 +901,7 @@ export default function ImpostazioniPage() {
                       <p className="text-xs text-muted-foreground font-mono">{key.key_prefix || key.id?.slice(0, 8)}...</p>
                     </div>
                     <span className="text-[10px] text-muted-foreground">
-                      {key.created_at ? new Date(key.created_at).toLocaleDateString('it-IT') : ''}
+                      {key.created_at ? formatDate(key.created_at) : ''}
                     </span>
                     <Button variant="ghost" size="icon" className="h-7 w-7" onClick={async () => {
                       if (await confirm({ title: 'Eliminare questa chiave?', variant: 'destructive' })) deleteKeyMutation.mutate(key.id);
@@ -971,7 +972,7 @@ export default function ImpostazioniPage() {
                         )}
                       </p>
                       <p className="text-[10px] text-muted-foreground mt-0.5">
-                        {entry.created_at ? new Date(entry.created_at).toLocaleString('it-IT') : ''}
+                        {entry.created_at ? formatDateTime(entry.created_at) : ''}
                         {entry.user_email ? ` · ${entry.user_email}` : ''}
                       </p>
                     </div>
@@ -1010,10 +1011,6 @@ const CALENDAR_MODE_LABELS: Record<NonNullable<BackupCalendarInfo['mode']>, stri
   rollback: 'ritorno a Postgres in corso',
   finalized: 'Radicale (definitivo)',
 };
-
-function formatDateTime(iso: string): string {
-  return new Date(iso).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' });
-}
 
 /**
  * Con il calendario su Radicale (mode diverso da postgres) e la capacità
@@ -1222,7 +1219,7 @@ function BackupSection() {
               <p className="text-[10px] text-muted-foreground mt-1">Tabelle</p>
             </div>
             <div className="rounded-lg bg-muted/40 p-4 text-center">
-              <p className="text-2xl font-bold">{(info?.totalRows ?? 0).toLocaleString('it-IT')}</p>
+              <p className="text-2xl font-bold">{formatNumber(info?.totalRows ?? 0)}</p>
               <p className="text-[10px] text-muted-foreground mt-1">Righe totali</p>
             </div>
           </div>

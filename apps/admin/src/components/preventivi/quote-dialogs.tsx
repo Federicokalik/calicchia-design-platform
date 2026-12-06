@@ -16,6 +16,7 @@ import {
 import { apiFetch } from '@/lib/api';
 import { addDaysRome, todayRome } from '@/lib/quote-status';
 import { formatPlanDate } from '@/lib/payment-plan';
+import { formatDateTime } from '@/lib/format';
 
 /** Il preventivo su cui agisce un dialogo: quanto basta per testi e canali. */
 export interface QuoteDialogTarget {
@@ -74,7 +75,7 @@ export function SendQuoteDialog({ target, onClose }: { target: QuoteDialogTarget
       invalidate(id);
       onClose();
       setScheduleDate('');
-      toast.success(`Invio programmato per il ${new Date(res.scheduled_send_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
+      toast.success(`Invio programmato per il ${formatDateTime(res.scheduled_send_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}`);
     },
     onError: (err: Error) => toast.error(err?.message || 'Programmazione fallita'),
   });

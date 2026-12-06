@@ -27,6 +27,7 @@ import {
   type CalV2Scope,
   type CalV2Time,
 } from '@calicchia/shared';
+import { plural } from '@/lib/format';
 
 // ─── Utilità generiche ───────────────────────────────
 
@@ -547,9 +548,9 @@ export function unitLabel(unit: DurationUnit, amount: number): string {
 export function describeDuration(d: CalV2Duration): string {
   const parts: string[] = [];
   const days = d.weeks * 7 + d.days;
-  if (days) parts.push(`${days} ${days === 1 ? 'giorno' : 'giorni'}`);
-  if (d.hours) parts.push(`${d.hours} ${d.hours === 1 ? 'ora' : 'ore'}`);
-  if (d.minutes) parts.push(`${d.minutes} ${d.minutes === 1 ? 'minuto' : 'minuti'}`);
+  if (days) parts.push(`${plural(days, 'giorno', 'giorni')}`);
+  if (d.hours) parts.push(`${plural(d.hours, 'ora', 'ore')}`);
+  if (d.minutes) parts.push(`${plural(d.minutes, 'minuto', 'minuti')}`);
   if (d.seconds) parts.push(`${d.seconds} s`);
   if (!parts.length) return '0 minuti';
   return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} e ${parts[parts.length - 1]}` : parts[0];

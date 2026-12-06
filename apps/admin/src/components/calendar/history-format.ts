@@ -1,12 +1,8 @@
-import { CALENDAR_TZ } from '@/lib/timezone';
+import { formatDateTime } from '@/lib/format';
 
-const WHEN = new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'short', timeZone: CALENDAR_TZ });
-
-/** `17/10/2026, 09:30` nel fuso del calendario dell'admin. */
+/** "17 ott 2026, 09:30" nel fuso di Roma (formato unico dell'admin). */
 export function formatWhen(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? WHEN.format(d) : '—';
+  return formatDateTime(iso);
 }
 
 /** Chi ha scritto una versione, dal campo `actor` (device, admin:<id>, mcp, agent, system, sync, rebuild, restore). Non mostra gli identificativi. */

@@ -16,6 +16,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { plural } from '@/lib/format';
 
 interface MktSegment {
   id: string;
@@ -80,7 +81,7 @@ export default function SegmentsPage() {
     </Button>
   ), []);
 
-  useTopbar({ title: 'Segmenti', subtitle: `${segments.length} segmenti (filtri salvati)`, actions });
+  useTopbar({ title: 'Segmenti', subtitle: `${plural(segments.length, 'segmento', 'segmenti')} (filtri salvati)`, actions });
 
   if (isLoading) return <LoadingState />;
 

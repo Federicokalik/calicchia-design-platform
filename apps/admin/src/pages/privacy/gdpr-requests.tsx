@@ -19,6 +19,7 @@ import { useTopbar } from '@/hooks/use-topbar';
 import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
+import { formatDateTime, plural } from '@/lib/format';
 
 interface GdprRequest {
   id: string;
@@ -125,7 +126,7 @@ export default function GdprRequestsPage() {
 
   useTopbar({
     title: 'Richieste GDPR',
-    subtitle: `${stats.total} richieste · ${stats.pending} in attesa · ${stats.in_progress} in lavorazione`,
+    subtitle: `${plural(stats.total, 'richiesta', 'richieste')} · ${stats.pending} in attesa · ${stats.in_progress} in lavorazione`,
   });
 
   if (isLoading) return <LoadingState />;
@@ -172,7 +173,7 @@ export default function GdprRequestsPage() {
                     </div>
                     <div className="flex items-center gap-3 text-sm text-muted-foreground">
                       <span className="flex items-center gap-1.5"><Mail className="h-3.5 w-3.5" /> {r.email}</span>
-                      <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {new Date(r.created_at).toLocaleString('it-IT')}</span>
+                      <span className="flex items-center gap-1.5"><Calendar className="h-3.5 w-3.5" /> {formatDateTime(r.created_at)}</span>
                     </div>
                     {r.message && <p className="text-sm text-foreground/80 line-clamp-2 mt-1">{r.message}</p>}
                   </div>
@@ -196,7 +197,7 @@ export default function GdprRequestsPage() {
                 <div className="space-y-2 pt-2 text-sm">
                   <div><span className="text-muted-foreground">Email:</span> <span className="font-medium text-foreground">{selected.email}</span></div>
                   {selected.name && <div><span className="text-muted-foreground">Nome:</span> {selected.name}</div>}
-                  <div><span className="text-muted-foreground">Inviata:</span> {new Date(selected.created_at).toLocaleString('it-IT')}</div>
+                  <div><span className="text-muted-foreground">Inviata:</span> {formatDateTime(selected.created_at)}</div>
                   {selected.message && (
                     <div className="rounded-md border bg-muted/30 p-3 mt-3 whitespace-pre-wrap text-foreground/80">{selected.message}</div>
                   )}

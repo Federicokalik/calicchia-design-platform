@@ -30,6 +30,7 @@ import { cn } from '@/lib/utils';
 import { LoadingState } from '@/components/shared/loading-state';
 import type { ClientProjectView, ClientProjectsStats, ProjectStatus } from '@/types/projects';
 import { PROJECT_STATUSES, PROJECT_STATUS_CONFIG, PROJECT_TYPE_LABELS } from '@/types/projects';
+import { plural } from '@/lib/format';
 
 type ViewMode = 'gantt' | 'kanban' | 'list';
 
@@ -114,7 +115,7 @@ export default function ProgettiPage() {
 
   useTopbar({
     title: 'Progetti',
-    subtitle: `${stats.total} progetti · ${stats.active} attivi · ${stats.overdue} in ritardo`,
+    subtitle: `${plural(stats.total, 'progetto', 'progetti')} · ${plural(stats.active, 'attivo', 'attivi')} · ${stats.overdue} in ritardo`,
     actions: topbarActions,
   });
 

@@ -1,4 +1,5 @@
 import { cn } from '@/lib/utils';
+import { formatNumber } from '@/lib/format';
 
 interface Row {
   key: string | null;
@@ -43,7 +44,7 @@ export function BreakdownTable({ rows, totalPageviews, emptyText = 'Nessun dato'
               {share.toFixed(1)}%
             </span>
             <span className="relative tabular-nums w-16 text-right font-semibold">
-              {v.toLocaleString('it-IT')}
+              {formatNumber(v)}
             </span>
           </div>
         );

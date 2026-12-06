@@ -16,7 +16,6 @@ import { Badge } from '@/components/ui/badge';
 import { FloatingActionMenu } from '@/components/ui/floating-action-menu';
 import type { RowAction } from '@/components/ui/row-context-menu';
 import { useTopbar } from '@/hooks/use-topbar';
-import { useI18n } from '@/hooks/use-i18n';
 import { apiFetch } from '@/lib/api';
 import {
   CALENDAR_TZ,
@@ -70,6 +69,7 @@ import { ConflictDialog } from '@/components/calendar/conflict-dialog';
 import { OccurrenceBadgeIcons, OccurrenceBadgeList } from '@/components/calendar/occurrence-badges';
 import { CalendarV2Notice } from '@/components/calendar/v2-status';
 import { capabilityReasonsText } from '@/lib/calendar-v2-status';
+import { formatDate, formatTime } from '@/lib/format';
 
 /**
  * Date per FullCalendar (che gira con timeZone 'UTC' e il wall-time di Roma,
@@ -400,7 +400,6 @@ export default function CalendarioPage() {
   const canTools = canWriteV2 && !!v2Caps?.object_tools;
   const writeBlocked = v2Caps && !canWriteV2 ? capabilityReasonsText(v2Caps.reasons) : null;
   const confirm = useConfirm();
-  const { intlLocale } = useI18n();
   const calendarRef = useRef<FullCalendar>(null);
   const [selectedEvent, setSelectedEvent] = useState<CalendarEventOcc | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEventOcc | null>(null);
@@ -1201,13 +1200,13 @@ export default function CalendarioPage() {
               <div className="flex items-center gap-2 text-xs">
                 <Clock className="h-3.5 w-3.5 text-muted-foreground" />
                 <div>
-                  <div>{new Date(selectedEvent.start_time).toLocaleDateString(intlLocale, { weekday: 'long', day: 'numeric', month: 'long', timeZone: CALENDAR_TZ })}</div>
+                  <div>{formatDate(selectedEvent.start_time, { weekday: 'long', day: 'numeric', month: 'long', timeZone: CALENDAR_TZ })}</div>
                   <div className="text-muted-foreground">
                     {selectedEvent.all_day ? 'Tutto il giorno' : (
                       <>
-                        {new Date(selectedEvent.start_time).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit', timeZone: CALENDAR_TZ })}
+                        {formatTime(selectedEvent.start_time)}
                         {' — '}
-                        {new Date(selectedEvent.end_time).toLocaleTimeString(intlLocale, { hour: '2-digit', minute: '2-digit', timeZone: CALENDAR_TZ })}
+                        {formatTime(selectedEvent.end_time)}
                       </>
                     )}
                   </div>

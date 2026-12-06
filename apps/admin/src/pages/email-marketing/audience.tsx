@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { ImportDialog } from '@/components/email-marketing/import-dialog';
+import { formatDate } from '@/lib/format';
 
 type ConsentBasis = 'double_optin' | 'customer_soft_optin' | 'none';
 
@@ -102,7 +103,7 @@ const REPORT_KIND: Record<string, string> = {
   non_piu_inviabile: 'Inviabile prima, non con la regola stretta',
 };
 
-const fmtDate = (iso: string | null) => (iso ? new Date(iso).toLocaleDateString('it-IT') : '');
+const fmtDate = (iso: string | null) => (iso ? formatDate(iso) : '');
 
 function blockText(ct: MktContact): string {
   const reason = ct.email_block_reason ? (BLOCK_REASON[ct.email_block_reason] ?? ct.email_block_reason) : '';

@@ -1093,13 +1093,7 @@ export const migrationApi = {
 
 // ─── Formattazione ───────────────────────────────
 
-const DATE_TIME = new Intl.DateTimeFormat('it-IT', { dateStyle: 'short', timeStyle: 'medium', timeZone: 'Europe/Rome' });
-
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  return Number.isFinite(d.getTime()) ? DATE_TIME.format(d) : '—';
-}
+export { formatDateTime } from '@/lib/format';
 
 /** "3 min fa", "2 h fa", "ieri"... */
 export function formatAgo(iso: string | null | undefined, now: number = Date.now()): string {

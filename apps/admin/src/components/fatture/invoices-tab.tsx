@@ -29,6 +29,7 @@ import {
 } from '@/lib/einvoices';
 import { invoiceActions, type InvoiceAction } from './actions';
 import { DocTypeBadge, InvoiceStatusBadge } from './fatture-ui';
+import { plural } from '@/lib/format';
 
 const PAGE_SIZE = 100;
 const ALL = 'tutti';
@@ -274,7 +275,7 @@ export function InvoicesTab({
 
       {data && rows.length > 0 && (
         <p className="text-xs text-muted-foreground">
-          {data.total === 1 ? '1 documento' : `${data.total} documenti`}
+          {plural(data.total, 'documento', 'documenti')}
           {data.total > rows.length && ` · mostrati i primi ${rows.length}`}
           {year !== null && ' · le bozze contano nell\'anno in cui sono nate'}
           {isFetching && ' · aggiorno…'}

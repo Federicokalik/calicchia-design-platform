@@ -20,6 +20,7 @@ import { EmptyState } from '@/components/shared/empty-state';
 import { LoadingState } from '@/components/shared/loading-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDate, formatDateTime } from '@/lib/format';
 
 interface DeliverableVersion {
   id: string;
@@ -198,7 +199,7 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
                     {d.description && <p className="text-sm text-muted-foreground">{d.description}</p>}
                     <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
                       {d.due_date && (
-                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> Scadenza {new Date(d.due_date).toLocaleDateString('it-IT')}</span>
+                        <span className="flex items-center gap-1"><Calendar className="h-3 w-3" /> Scadenza {formatDate(d.due_date)}</span>
                       )}
                       <span>Revisioni: {d.revision_count}/{d.revision_limit}</span>
                       {currentVersion && (
@@ -262,7 +263,7 @@ export function DeliverablesPanel({ projectId }: { projectId: string }) {
                           <div className="flex items-center gap-2 text-xs text-muted-foreground mb-1">
                             <span>{f.author_name || f.author_type}</span>
                             <Badge variant="outline" className="text-[10px]">{f.feedback_type}</Badge>
-                            <span>· {new Date(f.created_at).toLocaleString('it-IT')}</span>
+                            <span>· {formatDateTime(f.created_at)}</span>
                           </div>
                           <p className="whitespace-pre-wrap">{f.feedback_text}</p>
                         </div>

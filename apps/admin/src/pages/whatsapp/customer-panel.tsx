@@ -10,7 +10,9 @@ import { Button } from '@/components/ui/button';
 import { apiFetch } from '@/lib/api';
 import { formatPhoneE164 } from '@/lib/format';
 import { QUOTE_STATUS_META, effectiveQuoteStatus } from '@/lib/quote-status';
-import { STATUS_INFO, type EInvoice } from '@/lib/einvoices';
+import type { EInvoice } from '@/lib/einvoices';
+import { formatDate, formatEuro } from '@/lib/format';
+import { StatusBadge } from '@/components/shared/status-badge';
 
 interface Customer {
   id: string;
@@ -52,18 +54,6 @@ interface CustomerPanelProps {
   customerId: string | null;
   leadId: string | null;
 }
-
-function fmtMoney(n: number | null | undefined) {
-  if (n == null) return '—';
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(n);
-}
-
-function fmtDate(s: string | null | undefined) {
-  if (!s) return '—';
-  return new Date(s).toLocaleDateString('it-IT', { day: 'numeric', month: 'short', year: 'numeric' });
-}
-
-
 
 export function CustomerPanel({ open, onOpenChange, customerId, leadId }: CustomerPanelProps) {
   const isCustomer = Boolean(customerId);
@@ -167,7 +157,7 @@ function CustomerBody({ customer, quotes, invoices }: { customer: Customer | und
         <ProfileRow icon={Globe} label="Sito" value={customer.website} link={customer.website ?? undefined} />
         {customer.status && (
           <div className="pt-2">
-            <Badge variant="outline">{customer.status}</Badge>
+            <StatusBadge domain="customer" status={customer.status} />
           </div>
         )}
       </TabsContent>
@@ -195,8 +185,8 @@ function CustomerBody({ customer, quotes, invoices }: { customer: Customer | und
                     </Badge>
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs text-muted-foreground">
-                    <span>{fmtDate(q.issue_date ?? q.created_at ?? null)}</span>
-                    <span className="font-mono">{fmtMoney(q.total)}</span>
+                    <span>{formatDate(q.issue_date ?? q.created_at ?? null)}</span>
+                    <span className="font-mono">{formatEuro(q.total)}</span>
                   </div>
                 </Link>
               </li>
@@ -218,13 +208,11 @@ function CustomerBody({ customer, quotes, invoices }: { customer: Customer | und
                       <Receipt className="h-3.5 w-3.5 inline mr-1 opacity-50" />
                       {i.document_type === 'TD04' ? 'Nota di credito ' : ''}{i.number || 'Bozza'}
                     </p>
-                    <Badge variant={STATUS_INFO[i.status]?.variant ?? 'outline'} className="text-[10px]">
-                      {STATUS_INFO[i.status]?.label ?? i.status}
-                    </Badge>
+                    <StatusBadge domain="einvoice" status={i.status} className="text-[10px]" />
                   </div>
                   <div className="flex items-center justify-between gap-2 mt-1 text-xs text-muted-foreground">
-                    <span>{fmtDate(i.issue_date)}</span>
-                    <span className="font-mono">{fmtMoney(i.total)}</span>
+                    <span>{formatDate(i.issue_date)}</span>
+                    <span className="font-mono">{formatEuro(i.total)}</span>
                   </div>
                 </Link>
               </li>
@@ -245,12 +233,12 @@ function LeadBody({ lead }: { lead: Lead | undefined }) {
       <ProfileRow icon={Mail} label="Email" value={lead.email} />
       <ProfileRow icon={Phone} label="Telefono" value={lead.phone ? formatPhoneE164(lead.phone) : null} />
       <div className="flex gap-2 pt-2">
-        {lead.status && <Badge variant="outline">{lead.status}</Badge>}
+        {lead.status && <StatusBadge domain="lead" status={lead.status} />}
         {lead.source && <Badge variant="secondary">{lead.source}</Badge>}
       </div>
       {lead.estimated_value != null && (
         <p className="text-sm pt-1">
-          <span className="text-muted-foreground">Valore stimato:</span> <span className="font-mono">{fmtMoney(lead.estimated_value)}</span>
+          <span className="text-muted-foreground">Valore stimato:</span> <span className="font-mono">{formatEuro(lead.estimated_value)}</span>
         </p>
       )}
     </div>

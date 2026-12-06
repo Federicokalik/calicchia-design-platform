@@ -10,6 +10,8 @@ import { apiFetch, apiFetchRaw, type ApiError } from '@/lib/api';
 import type { BadgeVariant, PaymentMethod } from '@/lib/money';
 import { STATUS } from '@/lib/status';
 
+export { formatDateTime } from '@/lib/format';
+
 // ─── Tipi ───────────────────────────────
 
 export type EInvoiceStatus = 'draft' | 'issued' | 'sent' | 'delivered' | 'not_delivered' | 'rejected' | 'imported';
@@ -418,15 +420,6 @@ export function daysSince(iso: string | null | undefined): number | null {
   const t = new Date(iso).getTime();
   if (Number.isNaN(t)) return null;
   return Math.floor((Date.now() - t) / 86_400_000);
-}
-
-export function formatDateTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString('it-IT', {
-    day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome',
-  });
 }
 
 // ─── Dati mancanti per l'emissione ───────────────────────────────

@@ -20,6 +20,7 @@ import { apiFetch, apiFetchRaw } from '@/lib/api';
 import { SetupWizard } from './setup-wizard';
 import { ComposeDialog, type ComposePrefill } from './compose-dialog';
 import { RulesDialog } from './rules-dialog';
+import { formatDateTime, formatTime } from '@/lib/format';
 
 interface Account {
   id: string;
@@ -80,7 +81,8 @@ const CATEGORIES: Array<{ id: MailCategory; label: string; icon: typeof Inbox; c
   { id: 'spam', label: 'Spam', icon: ShieldAlert, color: 'text-red-500' },
 ];
 
-function formatDateTime(raw: string | null): string {
+/** Orario per l'elenco dei messaggi: ora se oggi, giorno della settimana se recente. */
+function formatListTime(raw: string | null): string {
   if (!raw) return '';
   const d = new Date(raw);
   const today = new Date(); today.setHours(0, 0, 0, 0);
@@ -438,7 +440,7 @@ export default function PostaPage() {
           <div className="px-3 pb-2 text-[10px] text-muted-foreground truncate border-t" title={account.email}>
             <div className="pt-1.5">{account.email}</div>
             {account.last_sync_at && (
-              <div className="mt-0.5">Sync: {new Date(account.last_sync_at).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' })}</div>
+              <div className="mt-0.5">Sync: {formatTime(account.last_sync_at)}</div>
             )}
             {account.last_error && (
               <div className="mt-0.5 flex items-center gap-1 text-red-500" title={account.last_error}>
@@ -539,7 +541,7 @@ export default function PostaPage() {
                       {m.from_name || m.from_addr || '—'}
                     </span>
                     {unread && <span className="h-1.5 w-1.5 rounded-full bg-primary shrink-0" />}
-                    <span className="text-[10px] text-muted-foreground shrink-0">{formatDateTime(m.received_at)}</span>
+                    <span className="text-[10px] text-muted-foreground shrink-0">{formatListTime(m.received_at)}</span>
                   </div>
                   <div className={cn('text-xs truncate', unread ? 'font-medium' : '')}>
                     {m.subject || '(senza oggetto)'}
@@ -570,7 +572,7 @@ export default function PostaPage() {
                   <div className="flex items-baseline gap-2 text-xs text-muted-foreground mt-1">
                     <span className="text-foreground font-medium">{fullMsg.message.from_name || fullMsg.message.from_addr}</span>
                     {fullMsg.message.from_name && <span className="text-muted-foreground">&lt;{fullMsg.message.from_addr}&gt;</span>}
-                    <span className="ml-auto shrink-0">{fullMsg.message.received_at ? new Date(fullMsg.message.received_at).toLocaleString('it-IT') : ''}</span>
+                    <span className="ml-auto shrink-0">{fullMsg.message.received_at ? formatDateTime(fullMsg.message.received_at) : ''}</span>
                   </div>
                   {fullMsg.message.to_addrs?.length > 0 && (
                     <div className="text-[11px] text-muted-foreground mt-0.5 truncate">

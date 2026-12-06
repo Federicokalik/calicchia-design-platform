@@ -58,6 +58,7 @@ import {
   rotateCalendarTokenV2,
   useCalendarV2Capabilities,
 } from '@/lib/calendar-v2-api';
+import { formatDateTime, plural } from '@/lib/format';
 
 /**
  * Calendari (API v2 su Radicale; capacità `calendar_properties`). Dalla fase 8
@@ -222,7 +223,7 @@ function SubscriptionsPanel({ calendars }: { calendars: CalendarOption[] }) {
                   {sub.last_error ? (
                     <span className="text-destructive">Errore: {sub.last_error}</span>
                   ) : sub.last_synced_at ? (
-                    <span>Sincronizzato {new Date(sub.last_synced_at).toLocaleString('it-IT', { dateStyle: 'short', timeStyle: 'short' })}</span>
+                    <span>Sincronizzato {formatDateTime(sub.last_synced_at)}</span>
                   ) : (
                     <span>Mai sincronizzato</span>
                   )}
@@ -470,7 +471,7 @@ function CalendariV2Page({ caps }: { caps: CalV2Capabilities }) {
     const first = await confirm({
       title: `Eliminare "${cal.name}"?`,
       description: cal.object_count > 0
-        ? `Il calendario contiene ${cal.object_count} ${cal.object_count === 1 ? 'oggetto' : 'oggetti'}. Nel passo successivo ti chiederò di confermare anche la loro eliminazione.`
+        ? `Il calendario contiene ${plural(cal.object_count, 'oggetto', 'oggetti')}. Nel passo successivo ti chiederò di confermare anche la loro eliminazione.`
         : 'Il calendario è vuoto. Operazione non reversibile.',
       confirmText: 'Elimina',
       variant: 'destructive',
@@ -491,9 +492,9 @@ function CalendariV2Page({ caps }: { caps: CalV2Capabilities }) {
         const raw = err.details?.object_count;
         const count = typeof raw === 'number' ? raw : cal.object_count;
         const second = await confirm({
-          title: `Eliminare anche ${count} ${count === 1 ? 'oggetto' : 'oggetti'}?`,
-          description: `"${cal.name}" non è vuoto: eliminandolo spariscono anche i suoi ${count} ${count === 1 ? 'oggetto' : 'oggetti'}, dai dispositivi collegati. Operazione non reversibile.`,
-          confirmText: `Elimina calendario e ${count} ${count === 1 ? 'oggetto' : 'oggetti'}`,
+          title: `Eliminare anche ${plural(count, 'oggetto', 'oggetti')}?`,
+          description: `"${cal.name}" non è vuoto: eliminandolo spariscono anche i suoi ${plural(count, 'oggetto', 'oggetti')}, dai dispositivi collegati. Operazione non reversibile.`,
+          confirmText: `Elimina calendario e ${plural(count, 'oggetto', 'oggetti')}`,
           variant: 'destructive',
         });
         if (!second) return;
@@ -647,7 +648,7 @@ function CalendarRowV2({ cal, caps, canWrite, healthHref, onEdit, onImport, onDe
         <div className="min-w-0 flex-1 space-y-1.5">
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
             <h3 className="truncate text-sm font-semibold">{cal.name}</h3>
-            <span className="text-xs text-muted-foreground">/{cal.slug} · {cal.object_count} {cal.object_count === 1 ? 'oggetto' : 'oggetti'}</span>
+            <span className="text-xs text-muted-foreground">/{cal.slug} · {plural(cal.object_count, 'oggetto', 'oggetti')}</span>
           </div>
           <div className="flex flex-wrap gap-1">
             {cal.is_default && <Badge variant="default" className="text-[10px]">Default</Badge>}

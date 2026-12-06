@@ -47,8 +47,11 @@ function toNumber(value: number | string | null | undefined): number | null {
 }
 
 export interface MoneyOptions {
-  /** Cifre decimali: 2 (predefinito) o 0 per gli importi tondi (budget, totali). */
-  decimals?: 0 | 2;
+  /**
+   * Cifre decimali: 2 (predefinito), 0 per gli importi tondi (budget, totali),
+   * di più solo per i costi unitari minuscoli (es. una chiamata all'AI).
+   */
+  decimals?: number;
   /** Codice ISO della valuta, EUR se assente. */
   currency?: string | null;
 }

@@ -1,4 +1,5 @@
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
+import { formatNumber } from '@/lib/format';
 
 interface DataPoint {
   bucket: string;
@@ -57,7 +58,7 @@ export function TimeseriesChart({ data, granularity, metricLabel, showCompare, h
             fontSize: 12,
           }}
           labelFormatter={(v) => formatBucket(String(v), granularity)}
-          formatter={(val: number, name: string) => [val.toLocaleString('it-IT'), name === 'value' ? metricLabel : 'Periodo prec.']}
+          formatter={(val: number, name: string) => [formatNumber(val), name === 'value' ? metricLabel : 'Periodo prec.']}
         />
         {showCompare && (
           <Area

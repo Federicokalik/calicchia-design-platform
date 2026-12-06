@@ -23,6 +23,7 @@ import {
   type PaymentMethod,
 } from '@/types/projects';
 import { format } from 'date-fns';
+import { formatDate, formatEuro } from '@/lib/format';
 
 const EXPENSE_CATEGORIES = [
   'software', 'hardware', 'office', 'travel', 'meals', 'training',
@@ -85,15 +86,6 @@ const EMPTY_FORM: FormState = {
 function num(value: unknown): number {
   const n = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(n) ? n : 0;
-}
-
-function formatEUR(value: number) {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency: 'EUR' }).format(value);
-}
-
-function formatDate(value: string | null) {
-  if (!value) return '—';
-  return new Date(value).toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
 }
 
 export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
@@ -221,7 +213,7 @@ export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
         <div>
           <p className="text-xs uppercase tracking-wide text-muted-foreground">Totale speso</p>
-          <p className="text-2xl font-semibold">{formatEUR(totals.grandTotal)}</p>
+          <p className="text-2xl font-semibold">{formatEuro(totals.grandTotal)}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {Array.from(totals.byMethod.entries()).map(([method, value]) => (
@@ -234,7 +226,7 @@ export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
               )}
             >
               <span>{method === 'unknown' ? 'Non specificato' : PAYMENT_METHOD_LABELS[method as PaymentMethod]}</span>
-              <span className="font-semibold">{formatEUR(value)}</span>
+              <span className="font-semibold">{formatEuro(value)}</span>
             </Badge>
           ))}
           <Button size="sm" onClick={openCreate}>
@@ -290,8 +282,8 @@ export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
                       <span className="text-xs text-muted-foreground">—</span>
                     )}
                   </td>
-                  <td className="px-3 py-2 text-right font-medium">{formatEUR(num(r.amount))}</td>
-                  <td className="px-3 py-2 text-right text-muted-foreground">{formatEUR(num(r.vat_amount))}</td>
+                  <td className="px-3 py-2 text-right font-medium">{formatEuro(num(r.amount))}</td>
+                  <td className="px-3 py-2 text-right text-muted-foreground">{formatEuro(num(r.vat_amount))}</td>
                   <td className="px-3 py-2 text-right">
                     <div className="flex justify-end gap-1">
                       <Button variant="ghost" size="icon" className="h-7 w-7" onClick={() => openEdit(r)}>
@@ -357,7 +349,7 @@ export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
                 placeholder="Es. Tipografia"
               />
             </div>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
                 <Label className="text-xs">Importo (€) *</Label>
                 <Input
@@ -376,17 +368,6 @@ export function ProjectExpensesPanel({ projectId }: { projectId: string }) {
                   min="0"
                   value={form.vat_amount}
                   onChange={(e) => setForm({ ...form, vat_amount: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label className="text-xs">Deducibile %</Label>
-                <Input
-                  type="number"
-                  step="1"
-                  min="0"
-                  max="100"
-                  value={form.deductible_percent}
-                  onChange={(e) => setForm({ ...form, deductible_percent: e.target.value })}
                 />
               </div>
             </div>

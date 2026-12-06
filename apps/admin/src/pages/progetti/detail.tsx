@@ -33,6 +33,7 @@ import {
   type ProjectTab,
 } from '@/lib/projects';
 import { projectStatusLabel } from '@/types/projects';
+import { plural } from '@/lib/format';
 
 const TAB_META: Record<ProjectTab, { label: string; icon: typeof Layers }> = {
   lavoro: { label: 'Lavoro', icon: Layers },
@@ -111,7 +112,7 @@ function ProgettoDetailPage() {
           summary: [
             `stato ${projectStatusLabel(project.status)}`,
             project.customer_name ? `cliente ${project.customer_name}` : null,
-            phases.length ? `${phases.length} fasi${project.current_phase ? `, fase attuale ${project.current_phase}` : ''}` : null,
+            phases.length ? `${plural(phases.length, 'fase', 'fasi')}${project.current_phase ? `, fase attuale ${project.current_phase}` : ''}` : null,
             tasks.length ? `${tasks.length} task` : null,
           ].filter(Boolean).join(', '),
         }

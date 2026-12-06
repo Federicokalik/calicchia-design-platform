@@ -8,15 +8,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { useI18n } from '@/hooks/use-i18n';
 import { METHOD_LABELS, fetchKpi, formatCents, formatMonth, romeToday } from '@/lib/money';
-
-/**
- * Etichette dell'asse Y: "0 €", "360 €", "1,2k €". Prima una regex toglieva
- * il primo "0" della stringa e "0,36 €k" diventava ",36 €k".
- */
-function formatAxisEuro(value: number): string {
-  if (Math.abs(value) < 1000) return `${Math.round(value)} €`;
-  return `${(value / 1000).toLocaleString('it-IT', { maximumFractionDigits: 1 })}k €`;
-}
+import { formatEuroCompact } from '@/lib/format';
 
 /**
  * Incassato per mese dell'anno in corso, dal registro unico (per data di
@@ -63,7 +55,7 @@ export function WidgetRevenue() {
             </defs>
             <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" vertical={false} />
             <XAxis dataKey="month" tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} tickFormatter={formatAxisEuro} />
+            <YAxis tick={{ fontSize: 11, fill: 'hsl(var(--muted-foreground))' }} axisLine={false} tickLine={false} tickFormatter={formatEuroCompact} />
             <Tooltip
               contentStyle={{ backgroundColor: 'hsl(var(--card))', border: '1px solid hsl(var(--border))', borderRadius: '4px', fontSize: '12px' }}
               labelFormatter={(_, payload) => (payload?.[0]?.payload as { label?: string } | undefined)?.label ?? ''}

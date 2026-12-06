@@ -39,6 +39,7 @@ import {
   holdPreviewV2,
   useCalendarV2Capabilities,
 } from '@/lib/calendar-v2-api';
+import { plural } from '@/lib/format';
 
 /** Intervallo di aggiornamento dello stato (§9.1.5). */
 const SYNC_STATE_POLL_MS = 20_000;
@@ -482,7 +483,7 @@ function SyncStateView({ state, canWrite }: { state: CalV2SyncState; canWrite: b
               <ul className="space-y-1.5">
                 {state.failed_jobs.map((j) => (
                   <li key={j.id} className="rounded-md border px-2.5 py-2 text-xs">
-                    <p className="font-medium">{j.kind} · {j.attempts} {j.attempts === 1 ? 'tentativo' : 'tentativi'} · {formatWhen(j.finished_at)}</p>
+                    <p className="font-medium">{j.kind} · {plural(j.attempts, 'tentativo', 'tentativi')} · {formatWhen(j.finished_at)}</p>
                     {j.last_error && <p className="break-all text-destructive">{j.last_error}</p>}
                   </li>
                 ))}

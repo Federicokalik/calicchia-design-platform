@@ -20,6 +20,7 @@ import { LoadingState } from '@/components/shared/loading-state';
 import { EmptyState } from '@/components/shared/empty-state';
 import { apiFetch } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/lib/format';
 
 export default function BlogAIGeneratorPage() {
   const queryClient = useQueryClient();
@@ -300,7 +301,7 @@ export default function BlogAIGeneratorPage() {
                   <div className="flex-1 min-w-0">
                     <p className="text-sm font-medium truncate">{log.generated_title || log.topic_used || 'Generazione'}</p>
                     <p className="text-[10px] text-muted-foreground">
-                      {new Date(log.created_at).toLocaleString('it-IT')}
+                      {formatDateTime(log.created_at)}
                       {log.duration_ms ? ` · ${(log.duration_ms / 1000).toFixed(1)}s` : ''}
                       {log.triggered_by ? ` · ${log.triggered_by}` : ''}
                     </p>

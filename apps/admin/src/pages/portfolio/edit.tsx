@@ -31,6 +31,7 @@ import {
   serializeServices,
 } from '@/data/service-options';
 import { TranslationsPanelEN } from './TranslationsPanelEN';
+import { plural } from '@/lib/format';
 
 const schema = z.object({
   title: z.string().min(1, 'Titolo richiesto'),
@@ -362,7 +363,7 @@ export default function PortfolioEditorPage() {
                   <span className="text-[10px] text-muted-foreground">
                     {serviceSlugs.length === 0
                       ? 'Nessuno selezionato'
-                      : `${serviceSlugs.length} selezionat${serviceSlugs.length === 1 ? 'o' : 'i'}`}
+                      : plural(serviceSlugs.length, 'selezionato', 'selezionati')}
                   </span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
@@ -786,7 +787,7 @@ export default function PortfolioEditorPage() {
                     </p>
                   </div>
                   <span className="text-[10px] font-mono text-muted-foreground">
-                    {extractedLinks.length} trovato{extractedLinks.length === 1 ? '' : 'i'}
+                    {plural(extractedLinks.length, 'trovato', 'trovati')}
                   </span>
                 </div>
                 {extractedLinks.length === 0 ? (

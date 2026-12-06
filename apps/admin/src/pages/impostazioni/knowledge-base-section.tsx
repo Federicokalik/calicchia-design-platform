@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { apiFetch, API_BASE } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
+import { formatDateTime } from '@/lib/format';
 
 interface KbFileInfo {
   name: string;
@@ -42,21 +43,6 @@ function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
   return `${(n / 1024 / 1024).toFixed(2)} MB`;
-}
-
-function formatDate(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  try {
-    return new Date(iso).toLocaleString('it-IT', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  } catch {
-    return iso;
-  }
 }
 
 export function KnowledgeBaseSection() {
@@ -188,8 +174,8 @@ export function KnowledgeBaseSection() {
               ) : null}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Ultima modifica file: {formatDate(metadata.latest_modified)} · Ultimo import:{' '}
-              {formatDate(metadata.loaded_at)}
+              Ultima modifica file: {formatDateTime(metadata.latest_modified)} · Ultimo import:{' '}
+              {formatDateTime(metadata.loaded_at)}
             </p>
           </div>
         </div>
@@ -204,7 +190,7 @@ export function KnowledgeBaseSection() {
               <p className="text-sm font-medium text-amber-900">Backup su S4 in sospeso</p>
               <p className="text-xs text-amber-800 mt-1">
                 Le modifiche sono salvate in locale, ma l&apos;ultimo invio a MEGA S4 è fallito
-                (dal {formatDate(s4_sync_pending.since)}). Riprovo automaticamente ogni giorno.
+                (dal {formatDateTime(s4_sync_pending.since)}). Riprovo automaticamente ogni giorno.
                 Possibile causa: S4 offline o abbonamento scaduto.
               </p>
               <p className="text-[10px] text-amber-700 mt-1 font-mono break-all">
@@ -219,7 +205,7 @@ export function KnowledgeBaseSection() {
       {snoozeActive && (
         <div className="rounded-lg border bg-muted/30 p-4 flex items-center justify-between gap-3 flex-wrap">
           <p className="text-xs text-muted-foreground">
-            Avviso &quot;KB obsoleta&quot; silenziato fino al {formatDate(snoozed_until)}.
+            Avviso &quot;KB obsoleta&quot; silenziato fino al {formatDateTime(snoozed_until)}.
           </p>
           <Button
             variant="outline"
@@ -351,7 +337,7 @@ export function KnowledgeBaseSection() {
                     )}
                   </div>
                   <p className="text-[10px] text-muted-foreground">
-                    {formatBytes(file.size_bytes)} · modificato {formatDate(file.modified)}
+                    {formatBytes(file.size_bytes)} · modificato {formatDateTime(file.modified)}
                   </p>
                 </div>
                 <a

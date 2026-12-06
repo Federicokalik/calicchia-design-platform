@@ -53,7 +53,7 @@ export function WidgetTasse() {
             Regime “{data.regime}”: calcolo automatico non disponibile.
           </p>
           <p className="text-[10px] text-muted-foreground">
-            Il regime si imposta in Impostazioni → Studio freelance.
+            Il regime si imposta in Impostazioni → Operatività.
           </p>
         </div>
       ) : (

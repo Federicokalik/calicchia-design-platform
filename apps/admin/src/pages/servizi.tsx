@@ -22,6 +22,7 @@ import { apiFetch } from '@/lib/api';
 import { useConfirm } from '@/hooks/use-confirm';
 import { cn } from '@/lib/utils';
 import { ServiceFormDialog } from '@/components/servizi/service-form-dialog';
+import { formatEuro, plural } from '@/lib/format';
 
 export interface Service {
   id: string;
@@ -53,12 +54,6 @@ const INTERVAL_LABEL: Record<string, string> = {
   month: 'Mensile',
   year: 'Annuale',
 };
-
-function formatEUR(amount: number | string, currency = 'EUR'): string {
-  return new Intl.NumberFormat('it-IT', { style: 'currency', currency }).format(
-    Number(amount) || 0,
-  );
-}
 
 export default function ServiziPage() {
   const queryClient = useQueryClient();
@@ -138,7 +133,7 @@ export default function ServiziPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-2">
         <p className="text-sm text-muted-foreground">
-          {list.length} {list.length === 1 ? 'servizio' : 'servizi'} totali
+          {plural(list.length, 'servizio', 'servizi')} totali
           {selected.size > 0 && ` · ${selected.size} selezionati`}
         </p>
         <div className="flex items-center gap-2">
@@ -230,7 +225,7 @@ export default function ServiziPage() {
                     </span>
                   </TableCell>
                   <TableCell className="text-right font-medium tabular-nums">
-                    {formatEUR(svc.price, svc.currency)}
+                    {formatEuro(svc.price, { currency: svc.currency })}
                   </TableCell>
                   <TableCell>
                     <div className="flex items-center gap-1.5">

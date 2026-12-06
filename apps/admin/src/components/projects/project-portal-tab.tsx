@@ -26,6 +26,7 @@ import {
   type ProjectDetailResponse,
   type ProjectPhase,
 } from '@/types/projects';
+import { formatDateTime } from '@/lib/format';
 
 const EVENT_TYPE_LABELS: Record<string, string> = {
   note: 'Nota',
@@ -397,7 +398,7 @@ function TimelineSection({ project }: { project: ProjectDetail }) {
                     <Badge variant="outline">{EVENT_TYPE_LABELS[event.type] ?? event.type}</Badge>
                   </div>
                   <span className="text-[11px] text-muted-foreground">
-                    {new Date(event.created_at).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                    {formatDateTime(event.created_at, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}
                     {event.actor_type === 'client' ? ' · dal cliente' : ''}
                   </span>
                 </div>

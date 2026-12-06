@@ -48,6 +48,7 @@ import {
   StepStatusBadge,
 } from './shared';
 import { useCalendarNames, useRun, useRunMutation } from './hooks';
+import { plural } from '@/lib/format';
 
 interface Props {
   state: MigrationStateView;
@@ -88,7 +89,7 @@ export function VerifyStep({ state, step }: Props) {
       setAccept(null);
       setSelected(new Set());
       void queryClient.invalidateQueries({ queryKey: migrationKeys.all });
-      toast.success(`${res.accepted === 1 ? '1 differenza accettata' : `${res.accepted} differenze accettate`}${res.acceptable ? ': verifica accettabile' : ''}`);
+      toast.success(`${plural(res.accepted, 'differenza accettata', 'differenze accettate')}${res.acceptable ? ': verifica accettabile' : ''}`);
     },
     onError: (err) => toast.error(migrationErrorMessage(err)),
   });

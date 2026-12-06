@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { HOME_QUERY_KEY, markHomeSeen, useHome } from '@/lib/home';
 import { todoSections, type HomeItem } from '@/lib/home-sections';
 import { NOTIFICATIONS_QUERY_KEY } from '@/lib/notifications';
+import { plural } from '@/lib/format';
 
 const TONE_TEXT = {
   danger: 'text-status-danger-foreground',
@@ -49,7 +50,7 @@ export function InboxDropdown() {
           variant="ghost"
           size="icon"
           className="h-8 w-8 relative"
-          aria-label={total ? `Da fare, ${total} elementi` : 'Da fare'}
+          aria-label={total ? `Da fare, ${plural(total, 'elemento', 'elementi')}` : 'Da fare'}
           title="Da fare: task, trattative, crediti, messaggi e consegne in attesa"
         >
           <ListTodo className="h-4 w-4" />
@@ -67,7 +68,7 @@ export function InboxDropdown() {
       <PopoverContent align="end" className="w-96 p-0 max-h-[70vh] overflow-hidden flex flex-col">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <h3 className="font-display text-sm font-medium">Da fare</h3>
-          <span className="text-xs text-muted-foreground">{total} {total === 1 ? 'elemento' : 'elementi'}</span>
+          <span className="text-xs text-muted-foreground">{plural(total, 'elemento', 'elementi')}</span>
         </div>
         <div className="flex-1 overflow-auto">
           {sections.length === 0 ? (

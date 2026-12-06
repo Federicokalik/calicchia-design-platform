@@ -24,6 +24,7 @@ import {
   type CustomerPerson,
 } from '@/lib/people';
 import { PersonDialog, PortalCodeDialog, type PersonDialogState, type PortalCodeView } from './people-dialogs';
+import { plural } from '@/lib/format';
 
 /** Badge dei ruoli: referente principale per primo. */
 export function PersonRoleBadges({ person }: { person: Pick<CustomerPerson, 'is_primary' | 'roles'> }) {
@@ -205,7 +206,7 @@ export function CustomerPeoplePanel({ customerId, customerName }: { customerId: 
       ) : (
         <SectionCard
           icon={Users}
-          title={`${people.length} ${people.length === 1 ? 'persona' : 'persone'}`}
+          title={`${plural(people.length, 'persona', 'persone')}`}
           actions={
             <span className="text-xs text-muted-foreground">
               {activeAccess === 0 ? 'Nessuno entra nel portale' : `${activeAccess} con accesso al portale`}
