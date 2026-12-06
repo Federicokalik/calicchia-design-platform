@@ -106,7 +106,7 @@ export default function AnalyticsPage() {
     <div className="space-y-6">
       <Tabs defaultValue="overview" className="space-y-5">
         <TabsList className="flex-wrap h-auto">
-          <TabsTrigger value="overview" className="gap-1.5"><Activity className="h-3.5 w-3.5" />Overview</TabsTrigger>
+          <TabsTrigger value="overview" className="gap-1.5"><Activity className="h-3.5 w-3.5" />Panoramica</TabsTrigger>
           <TabsTrigger value="pages" className="gap-1.5"><FileBarChart className="h-3.5 w-3.5" />Pagine</TabsTrigger>
           <TabsTrigger value="sources" className="gap-1.5"><Layers className="h-3.5 w-3.5" />Sorgenti</TabsTrigger>
           <TabsTrigger value="tech" className="gap-1.5"><Smartphone className="h-3.5 w-3.5" />Tecnologia</TabsTrigger>

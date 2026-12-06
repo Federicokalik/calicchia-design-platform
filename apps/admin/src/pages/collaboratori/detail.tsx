@@ -183,7 +183,7 @@ function CollaboratoreDetailPage() {
 
       <Tabs defaultValue="overview" className="space-y-4">
         <TabsList>
-          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="overview">Panoramica</TabsTrigger>
           <TabsTrigger value="projects" className="gap-1.5">
             <FolderKanban className="h-3.5 w-3.5" /> Progetti
             {projects.length > 0 && <Badge variant="secondary" className="ml-1 h-5 px-1.5 text-[10px]">{projects.length}</Badge>}
