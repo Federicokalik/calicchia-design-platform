@@ -116,6 +116,7 @@ import { device } from './routes/device';
 import { backup } from './routes/backup';
 import { system } from './routes/system';
 import { analyticsTrack } from './routes/analytics-track';
+import { monitoring } from './routes/monitoring';
 import { mcpAuthMiddleware } from './middleware/mcp-auth';
 import { setGatewayApp } from './lib/mcp/api-gateway';
 import { caldavServiceAuth } from './middleware/caldav-service-auth';
@@ -256,6 +257,12 @@ app.use('/media/*', serveStatic({ root: UPLOAD_DIR, rewriteRequestPath: (path) =
 // admin preview iframe loads them cross-process via the Vite/reverse proxy.
 // NOT in protectedPaths: fonts are not sensitive.
 app.use('/api/assets/*', serveStatic({ root: './assets', rewriteRequestPath: (path) => path.replace('/api/assets', '') }));
+
+// Tunnel degli errori del browser (admin): gli adblock bloccano il collettore
+// diretto. Pubblico, solo verso gli host consentiti; 60 envelope al minuto per IP.
+app.use('/api/monitoring', bodyLimit({ maxSize: 1024 * 1024 }));
+app.use('/api/monitoring', createRateLimit(60, 60 * 1000));
+app.route('/api/monitoring', monitoring);
 
 // Health check (no auth required)
 app.route('/api/health', health);
