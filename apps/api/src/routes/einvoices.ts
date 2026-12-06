@@ -33,6 +33,7 @@ import {
   syncSent,
 } from '../lib/einvoice/sdi';
 import { applyImport, previewImport, type UploadedFile } from '../lib/einvoice/import-desksite';
+import { numberTemplate, seriesOf } from '../lib/einvoice/numbering';
 import { getProvider, ProviderError } from '../lib/einvoice/providers';
 import { SDI_STATES } from '../lib/einvoice/providers/types';
 import { LedgerError } from '../lib/money/ledger';
@@ -160,7 +161,7 @@ einvoices.get('/summary', async (c) => {
       count(*) FILTER (WHERE document_type = 'TD04') AS credit_notes
     FROM e_invoices WHERE year = ${year} AND status <> 'draft'
   `;
-  const [seq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${year}`;
+  const [seq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = ${seriesOf(await numberTemplate())} AND year = ${year}`;
   const [uninvoiced] = await sql`
     SELECT count(*) AS n, COALESCE(sum(rest), 0) AS cents FROM (
       SELECT p.amount_cents - p.refunded_cents - COALESCE((
@@ -294,8 +295,9 @@ einvoices.post('/import/apply', async (c) => {
   const files = await uploadedFiles(c);
   if (files instanceof Response) return files;
   const applyTemplate = c.req.query('apply_template') === 'true';
+  const createCustomers = c.req.query('create_customers') === 'true';
   try {
-    return c.json(await applyImport(files, { applyTemplate, createdBy: currentUserId(c) }));
+    return c.json(await applyImport(files, { applyTemplate, createCustomers, createdBy: currentUserId(c) }));
   } catch (err) {
     return fail(c, err);
   }
