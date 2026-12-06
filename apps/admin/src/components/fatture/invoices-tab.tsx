@@ -29,6 +29,7 @@ import {
 } from '@/lib/einvoices';
 import { invoiceActions, type InvoiceAction } from './actions';
 import { DocTypeBadge, InvoiceStatusBadge } from './fatture-ui';
+import { UnlinkedCustomersNotice } from './link-customers';
 import { plural } from '@/lib/format';
 
 const PAGE_SIZE = 100;
@@ -228,6 +229,7 @@ export function InvoicesTab({
 
   return (
     <div className="space-y-3">
+      <UnlinkedCustomersNotice />
       <div className="flex flex-wrap items-end gap-2">
         <div className="w-[calc(50%-0.25rem)] space-y-1 sm:w-32">
           <Label htmlFor="inv-year" className="text-xs text-muted-foreground">Anno</Label>

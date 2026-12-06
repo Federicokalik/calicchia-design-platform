@@ -34,6 +34,7 @@ import {
   type SdiHistoryEntry,
 } from '@/lib/einvoices';
 import { invoiceActions, type InvoiceAction } from './actions';
+import { LinkInvoiceCustomer } from './link-customers';
 import { DocTypeBadge, InfoField, InvoiceStatusBadge, Notice, SdiErrorList } from './fatture-ui';
 import { InvoiceEditorDialog } from './invoice-editor';
 import { CourtesyDialog, CreditNoteDialog, IssueDialog, ManualStateDialog } from './invoice-dialogs';
@@ -421,6 +422,7 @@ function CustomerBlock({ inv, detail }: { inv: EInvoice; detail: EInvoiceDetail 
             </Link>
           ) : name}
         </InfoField>
+        {!inv.customer_id && inv.status !== 'draft' && <LinkInvoiceCustomer invoiceId={inv.id} />}
         {timing && <InfoField label="Fatturazione">{timing.label}</InfoField>}
         {snap ? (
           <>

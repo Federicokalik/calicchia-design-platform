@@ -149,7 +149,11 @@ test('richiesta → conferma → PDF allegato all’email di benvenuto', async (
   assert.equal(welcome.attachments?.[0].contentType, 'application/pdf');
   assert.match(welcome.headers?.['List-Unsubscribe'] ?? '', /\/api\/mkt-track\/u\//);
   assert.match(welcome.html, /Giulia/);
-  const [done] = await sql`SELECT sent_at, attempts FROM palette_kit_requests WHERE contact_id = ${contact.id}`;
+  // sent_at si scrive subito dopo l'invio: si aspetta anche quello, non solo l'email.
+  const done = await waitFor(async () => {
+    const [row] = await sql`SELECT sent_at, attempts FROM palette_kit_requests WHERE contact_id = ${contact.id}`;
+    return row?.sent_at ? row : undefined;
+  });
   assert.ok(done.sent_at, 'sent_at valorizzato');
   assert.equal(done.attempts, 1);
 
