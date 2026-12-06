@@ -3,14 +3,14 @@ import bcrypt from 'bcrypt';
 import { sql } from '../db';
 import { authMiddleware } from '../middleware/auth';
 import { createRateLimit } from '../middleware/rate-limit';
-import { adminMessage, isAdminLocale } from '../lib/admin-locale';
+import { adminMessage } from '../lib/admin-locale';
 import { clearAuthCookie, clearAdminRefreshCookie } from '../lib/cookies';
 import { signOutAdmin } from '../lib/auth/better-auth';
 import { currentUserId } from '../lib/auth/current-user';
 import { ADMIN_REFRESH_COOKIE_NAME, revokeAdminSession } from '../lib/admin-sessions';
 
 /**
- * Rotte dell'admin attorno all'accesso: profilo, lingua, primo setup, logout.
+ * Rotte dell'admin attorno all'accesso: profilo, primo setup, logout.
  * Il login (passkey, password + TOTP), le sessioni e la sicurezza li gestisce
  * Better Auth su /api/identity (lib/auth/better-auth.ts).
  */
@@ -32,7 +32,7 @@ auth.get('/me', authMiddleware, async (c) => {
   if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
 
   const rows = await sql`
-    SELECT u.id, u.email, u.role, u.mfa_enabled, p.full_name, p.avatar_url, p.ui_locale,
+    SELECT u.id, u.email, u.role, u.mfa_enabled, p.full_name, p.avatar_url,
            (SELECT COUNT(*)::int FROM auth_passkeys k WHERE k.user_id = u.id) AS passkey_count
     FROM users u
     LEFT JOIN profiles p ON p.id = u.id
@@ -42,29 +42,7 @@ auth.get('/me', authMiddleware, async (c) => {
 
   const user = rows[0];
   if (!user) return c.json({ error: adminMessage(c, 'userNotFound') }, 404);
-  user.ui_locale = user.ui_locale || 'it';
   return c.json({ user });
-});
-
-// PATCH /api/auth/me/locale — persist logged-in admin UI language.
-auth.patch('/me/locale', authMiddleware, async (c) => {
-  const u = (c as any).get('user') as { id?: string } | undefined;
-  const userId = u?.id;
-  if (!userId) return c.json({ error: adminMessage(c, 'authRequired') }, 401);
-
-  const { locale } = await c.req.json<{ locale?: string }>();
-  if (!isAdminLocale(locale)) {
-    return c.json({ error: adminMessage(c, 'unsupportedLocale') }, 400);
-  }
-
-  const [profile] = await sql`
-    UPDATE profiles
-    SET ui_locale = ${locale}, updated_at = NOW()
-    WHERE id = ${userId}
-    RETURNING ui_locale
-  `;
-
-  return c.json({ locale: profile?.ui_locale || locale });
 });
 
 // ─── Dispositivi e sessioni (Impostazioni → Sicurezza) ───────────────────────
@@ -214,7 +192,7 @@ auth.post('/setup', setupRateLimit, async (c) => {
   }
 
   return c.json({
-    user: { id, email: emailNorm, role: 'admin', full_name: full_name || null, ui_locale: 'it' },
+    user: { id, email: emailNorm, role: 'admin', full_name: full_name || null },
     next: 'login',
   }, 201);
 });
