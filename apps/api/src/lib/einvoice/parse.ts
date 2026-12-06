@@ -14,6 +14,8 @@ export interface ParsedParty {
   vat_country: string | null;
   fiscal_code: string | null;
   name: string | null;
+  /** Nome e Cognome invece della Denominazione. */
+  is_person?: boolean;
   address: { street: string | null; postal_code: string | null; city: string | null; province: string | null; country: string | null };
   regime_fiscale?: string | null;
   sdi_code?: string | null;
@@ -93,6 +95,7 @@ function party(node: Rec, kind: 'cedente' | 'cessionario'): ParsedParty {
     vat_country: s(idIva.IdPaese),
     fiscal_code: s(anag.CodiceFiscale),
     name,
+    is_person: !s(a.Denominazione) && !!(s(a.Nome) || s(a.Cognome)),
     address: {
       street: [s(sede.Indirizzo), s(sede.NumeroCivico)].filter(Boolean).join(' ') || null,
       postal_code: s(sede.CAP),

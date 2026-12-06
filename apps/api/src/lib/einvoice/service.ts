@@ -29,7 +29,7 @@ import { romeDate, type Tx } from '../money/ledger';
 import { buildCedenteConfig, buildCessionarioCustomer } from './parties';
 import { documentSupplier } from '@calicchia/shared';
 import { CompanyProfileError, loadCompanyProfile, type CompanyProfile } from '../company-profile';
-import { allocateInvoiceSeq, formatInvoiceNumber, numberTemplate } from './numbering';
+import { allocateInvoiceSeq, formatInvoiceNumber, numberTemplate, seriesOf } from './numbering';
 
 const log = logger.child({ scope: 'einvoice' });
 
@@ -621,14 +621,15 @@ export async function issueInvoice(id: string, opts: { issueDate?: string } = {}
     if (issueDate > today) throw new EInvoiceError('La data della fattura non può essere futura', 422);
     const year = Number(issueDate.slice(0, 4));
     // Data non anteriore all'ultima fattura emessa dell'anno: numeri e date crescono insieme.
+    const series = seriesOf(template);
     const [last] = await tx`
       SELECT number, issue_date FROM e_invoices
-      WHERE year = ${year} AND status <> 'draft' AND issue_date > ${issueDate}::date
+      WHERE year = ${year} AND series = ${series} AND format = 'xml' AND status <> 'draft' AND issue_date > ${issueDate}::date
       ORDER BY seq DESC LIMIT 1
     `;
     if (last) throw new EInvoiceError(`Data anteriore alla fattura ${last.number} del ${romeDate(last.issue_date as Date)}: usa una data uguale o successiva`, 422);
     const parties = await partiesFor(tx, current.customer_id);
-    const seq = await allocateInvoiceSeq(tx, year);
+    const seq = await allocateInvoiceSeq(tx, year, series);
     const number = formatInvoiceNumber(template, seq, year);
     const settings = await loadSetting('billing.einvoice') as { payment_due_days?: number };
     const dueDays = Number(settings.payment_due_days ?? 0);
@@ -636,7 +637,7 @@ export async function issueInvoice(id: string, opts: { issueDate?: string } = {}
     due.setUTCDate(due.getUTCDate() + dueDays);
     await tx`
       UPDATE e_invoices SET
-        status = 'issued', year = ${year}, seq = ${seq}, number = ${number}, issue_date = ${issueDate},
+        status = 'issued', year = ${year}, series = ${series}, seq = ${seq}, number = ${number}, issue_date = ${issueDate},
         customer_snapshot = ${jsonb(parties.customerSnapshot)}, supplier_snapshot = ${jsonb(parties.supplierSnapshot)},
         payment_details = ${jsonb({ due_date: due.toISOString().slice(0, 10) })},
         issued_at = now(), updated_at = now()

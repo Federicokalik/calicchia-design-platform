@@ -64,6 +64,7 @@ const marker = `einv-${randomUUID().slice(0, 8)}`;
 // Anni lontani e solo dei test: numerazione e import non toccano altri dati.
 const YEAR_ISSUE = 2003;
 const YEAR_IMPORT = 2002;
+const YEAR_SERIES = 2001;
 
 const QUOTE_SETTINGS = { soglia_bollo: 77.47, importo_bollo: 2 };
 const SETTINGS: Record<string, unknown> = {
@@ -88,9 +89,11 @@ onDatabaseReady(async () => {
 
 onBeforeDatabaseClose(async () => {
   setProviderForTests(null);
-  await purgeEInvoices({ invoiceIds: (await sql<Array<{ id: string }>>`SELECT id FROM e_invoices WHERE year IN (${YEAR_ISSUE}, ${YEAR_IMPORT}) OR causale LIKE ${marker + '%'}`).map((r) => r.id) });
+  await purgeEInvoices({ invoiceIds: (await sql<Array<{ id: string }>>`SELECT id FROM e_invoices WHERE year IN (${YEAR_ISSUE}, ${YEAR_IMPORT}, ${YEAR_SERIES}) OR causale LIKE ${marker + '%'}`).map((r) => r.id) });
   await sql`DELETE FROM received_invoices WHERE provider IN ('fake-invoicetronic', 'invoicetronic', 'desksite') AND (supplier_name LIKE ${marker + '%'} OR number LIKE ${marker + '%'})`;
   await sql`DELETE FROM expenses WHERE vendor LIKE ${marker + '%'}`;
+  await sql`DELETE FROM customers WHERE contact_name LIKE ${marker + '%'} AND notes LIKE 'Creato dall''import%'`;
+  await sql`DELETE FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_SERIES}`;
   for (const key of knownKeys) {
     const prev = previousSettings.find((p) => p.key === key);
     if (prev) await sql`UPDATE site_settings SET value = ${jsonb(prev.value)} WHERE key = ${key}`;
@@ -130,12 +133,19 @@ describe('numerazione', () => {
     assert.equal(seqFromNumber('2026/12', 2026), 12);
     assert.equal(templateFromNumber('FPR 12/2026', 2026), 'FPR {n}/{yyyy}');
     assert.equal(templateFromNumber('12/26', 2026), '{n}/{yy}');
+    // Suffisso dopo l'anno (Desksite: serie FE del 2023): il progressivo non è l'anno.
+    assert.equal(seqFromNumber('1-2023-FE', 2023), 1);
+    assert.equal(seqFromNumber('6-2023-FE', 2023), 6);
+    assert.equal(templateFromNumber('1-2023-FE', 2023), '{n}-{yyyy}-FE');
+    assert.equal(seqFromNumber('FE/2023/0005', 2023), 5);
+    assert.equal(templateFromNumber('FPR 007/26', 2026), 'FPR {nnn}/{yy}');
+    assert.equal(formatInvoiceNumber(templateFromNumber('1-2023-FE', 2023)!, 7, 2023), '7-2023-FE');
   });
 
   test('emissioni concorrenti: progressivi consecutivi, nessun buco, nessun doppione', async () => {
     const c = await fiscalCustomer();
     const drafts = await Promise.all(Array.from({ length: 6 }, (_, i) => draft(c.id, 10_000 + i)));
-    const [before] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_ISSUE}`;
+    const [before] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = '{n}/{yyyy}' AND year = ${YEAR_ISSUE}`;
     const base = Number(before?.last_number ?? 0);
     const issued = await Promise.all(drafts.map((d) => issueInvoice(d.id, { issueDate: `${YEAR_ISSUE}-03-01` })));
     const seqs = issued.map((i) => i.seq!).sort((a, b) => a - b);
@@ -160,14 +170,14 @@ describe('numerazione', () => {
   test('dati fiscali mancanti: 422 con l\'elenco, nessun numero consumato', async () => {
     const c = await crm.customer({ company_name: `${crm.prefix} senza dati` });
     const d = await draft(c.id);
-    const [before] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_ISSUE}`;
+    const [before] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = '{n}/{yyyy}' AND year = ${YEAR_ISSUE}`;
     await assert.rejects(issueInvoice(d.id, { issueDate: `${YEAR_ISSUE}-12-01` }), (err: unknown) => {
       assert.ok(err instanceof EInvoiceError);
       assert.equal(err.status, 422);
       assert.ok(((err.details as { missing: string[] }).missing).length > 0);
       return true;
     });
-    const [afterSeq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_ISSUE}`;
+    const [afterSeq] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = '{n}/{yyyy}' AND year = ${YEAR_ISSUE}`;
     assert.equal(Number(afterSeq.last_number), Number(before.last_number));
   });
 });
@@ -655,7 +665,7 @@ describe('import dello storico (Desksite)', () => {
     assert.equal(item3.customer_id, c.id, 'cliente riconosciuto dalla P.IVA');
     assert.deepEqual(item3.payment_ids, [payment.payment.id], 'incasso collegato (stesso importo, date vicine)');
     assert.equal(item3.sdi_state, 'Consegnato');
-    const [seqBefore] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_IMPORT}`;
+    const [seqBefore] = await sql`SELECT last_number FROM document_sequences WHERE kind = 'invoice' AND series = 'FPR {n}/{yyyy}' AND year = ${YEAR_IMPORT}`;
     const [{ count: invoicesBefore }] = await sql`SELECT count(*)::int AS count FROM e_invoices WHERE year = ${YEAR_IMPORT}`;
     assert.equal(invoicesBefore, 0, 'l\'anteprima non scrive');
 
@@ -780,5 +790,58 @@ describe('copia di cortesia', () => {
     const raw = smtp.messages.at(-1)!.raw.toString('utf8');
     assert.match(raw, /\.pdf/);
     assert.match(raw, /IT12345678903_[0-9A-Z]{5}\.xml/);
+  });
+});
+
+describe('import: serie di numerazione e clienti dalle fatture', () => {
+  test('"1-2001" e "1-2001-FE" coesistono; il cessionario sconosciuto diventa cliente una volta sola', async () => {
+    const who = { name: `${marker} Cliente Nuovo`, vat: '09876543217' };
+    const files = [{
+      name: 'serie.zip',
+      data: Buffer.from(zipSync({
+        'a/IT12345678903_0S001.xml': Buffer.from(ownInvoiceXml(`1-${YEAR_SERIES}-FE`, `${YEAR_SERIES}-03-01`, who, 10_000)),
+        'a/IT12345678903_0S002.xml': Buffer.from(ownInvoiceXml(`2-${YEAR_SERIES}-FE`, `${YEAR_SERIES}-04-01`, who, 20_000)),
+        'a/IT12345678903_0S003.xml': Buffer.from(ownInvoiceXml(`1-${YEAR_SERIES}`, `${YEAR_SERIES}-02-01`, who, 5_000)),
+        // Stesso progressivo e serie di un altro file del caricamento, numero diverso.
+        'a/IT12345678903_0S004.xml': Buffer.from(ownInvoiceXml(`01-${YEAR_SERIES}-FE`, `${YEAR_SERIES}-05-01`, who, 1_000)),
+      })),
+    }];
+    const preview = await previewImport(files);
+    const by = (n: string) => preview.items.find((i) => i.number === n)!;
+    assert.equal(by(`1-${YEAR_SERIES}-FE`).seq, 1, 'il progressivo non è l\'anno');
+    assert.equal(by(`1-${YEAR_SERIES}-FE`).series, '{n}-{yyyy}-FE');
+    assert.equal(by(`1-${YEAR_SERIES}`).series, '{n}-{yyyy}');
+    assert.equal(by(`1-${YEAR_SERIES}`).action, 'import');
+    assert.equal(by(`01-${YEAR_SERIES}-FE`).action, 'conflict');
+    assert.match(by(`01-${YEAR_SERIES}-FE`).reason!, /già usato dalla fattura 1-2001-FE di questo caricamento/);
+    assert.equal(by(`2-${YEAR_SERIES}-FE`).customer_id, null);
+    assert.equal(by(`2-${YEAR_SERIES}-FE`).new_customer?.vat_number, who.vat);
+    assert.deepEqual(
+      preview.next_numbers.filter((n) => n.year === YEAR_SERIES),
+      [{ year: YEAR_SERIES, series: '{n}-{yyyy}', next_seq: 2 }, { year: YEAR_SERIES, series: '{n}-{yyyy}-FE', next_seq: 3 }],
+    );
+
+    const applied = await applyImport(files, { createCustomers: true });
+    assert.equal(applied.imported, 3);
+    assert.equal(applied.customers_created, 1);
+    const rows = await sql`SELECT number, series, seq, customer_id FROM e_invoices WHERE year = ${YEAR_SERIES} ORDER BY series, seq`;
+    assert.deepEqual(rows.map((r) => [r.number, r.series, r.seq]), [
+      [`1-${YEAR_SERIES}`, '{n}-{yyyy}', 1],
+      [`1-${YEAR_SERIES}-FE`, '{n}-{yyyy}-FE', 1],
+      [`2-${YEAR_SERIES}-FE`, '{n}-{yyyy}-FE', 2],
+    ]);
+    assert.equal(new Set(rows.map((r) => r.customer_id)).size, 1, 'un solo cliente per le tre fatture');
+    const [cust] = await sql`SELECT company_name, vat_number, kind, email FROM customers WHERE id = ${rows[0].customer_id}`;
+    assert.equal(cust.company_name, who.name);
+    assert.equal(cust.vat_number, who.vat);
+    assert.equal(cust.kind, 'company');
+    assert.equal(cust.email, null);
+    const seqs = await sql`SELECT series, last_number FROM document_sequences WHERE kind = 'invoice' AND year = ${YEAR_SERIES} ORDER BY series`;
+    assert.deepEqual(seqs.map((r) => [r.series, r.last_number]), [['{n}-{yyyy}', 1], ['{n}-{yyyy}-FE', 2]]);
+
+    // Rifatto: tutto già presente, nessun cliente in più.
+    const again = await applyImport(files, { createCustomers: true });
+    assert.equal(again.imported, 0);
+    assert.equal(again.customers_created, 0);
   });
 });
