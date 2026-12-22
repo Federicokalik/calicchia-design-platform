@@ -4,7 +4,12 @@ import { useRef, useState, useTransition, type ChangeEvent, type DragEvent } fro
 import { useRouter } from '@/i18n/navigation';
 import { Button } from '@/components/ui/Button';
 import { MonoLabel } from '@/components/ui/MonoLabel';
-import { uploadPortalFileAction } from '@/lib/portal-actions';
+import {
+  abortPortalUploadAction,
+  finishPortalUploadAction,
+  startPortalUploadAction,
+  uploadPortalPartAction,
+} from '@/lib/portal-actions';
 import type { PortalProject } from '@/lib/portal-api';
 
 /** Valore del select per "nessun progetto": portal-api lo traduce in archivio generale. */
@@ -39,12 +44,44 @@ function initialProject(projects: PortalProject[], defaultProjectId?: string | n
   return '';
 }
 
+/**
+ * Carica il file a parti: una Server Action per parte (al massimo `chunkSize`,
+ * 10 MB), così nessuna richiesta supera il limite del body delle Server Action
+ * né quello di Cloudflare. Su errore annulla l'upload multipart.
+ */
+async function uploadInParts(file: File, projectId: string, onProgress: (pct: number) => void): Promise<void> {
+  const session = await startPortalUploadAction({
+    fileName: file.name,
+    fileSize: file.size,
+    contentType: file.type || 'application/octet-stream',
+    projectId,
+  });
+  const parts: Array<{ PartNumber: number; ETag: string }> = [];
+  try {
+    onProgress(0);
+    for (let partNumber = 1; partNumber <= session.totalParts; partNumber += 1) {
+      const start = (partNumber - 1) * session.chunkSize;
+      const end = Math.min(start + session.chunkSize, file.size);
+      const body = new FormData();
+      body.set('uploadId', session.uploadId);
+      body.set('key', session.key);
+      body.set('partNumber', String(partNumber));
+      body.set('chunk', file.slice(start, end), file.name);
+      parts.push(await uploadPortalPartAction(body));
+      onProgress(Math.round((end / file.size) * 100));
+    }
+    await finishPortalUploadAction({ uploadId: session.uploadId, key: session.key, parts });
+  } catch (err) {
+    await abortPortalUploadAction({ uploadId: session.uploadId, key: session.key }).catch(() => undefined);
+    throw err;
+  }
+}
+
 export function UploadZone({ projects = [], defaultProjectId, labels }: UploadZoneProps) {
   const [projectId, setProjectId] = useState(() => initialProject(projects, defaultProjectId));
   const openProjects = projects.filter((p) => !CLOSED_STATUSES.has(p.status));
   const closedProjects = projects.filter((p) => CLOSED_STATUSES.has(p.status));
   const singleOpenProject = openProjects.length === 1 && projectId === openProjects[0].id;
-  // TODO P0-06 polish: progress per chunk, multiple files, drag preview and retry queue.
   const router = useRouter();
   const inputRef = useRef<HTMLInputElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -52,6 +89,7 @@ export function UploadZone({ projects = [], defaultProjectId, labels }: UploadZo
   const [dragging, setDragging] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const [progress, setProgress] = useState<number | null>(null);
 
   const setFile = (files: FileList | null) => {
     const file = files?.[0];
@@ -72,16 +110,19 @@ export function UploadZone({ projects = [], defaultProjectId, labels }: UploadZo
       className="flex flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
-        const formData = new FormData(event.currentTarget);
+        const file = inputRef.current?.files?.[0];
+        if (!file) return;
         setError(null);
         startTransition(async () => {
           try {
-            await uploadPortalFileAction(formData);
+            await uploadInParts(file, projectId, setProgress);
             if (inputRef.current) inputRef.current.value = '';
             setFileName(null);
             router.refresh();
           } catch {
             setError('Upload non completato. Verifica il file e riprova.');
+          } finally {
+            setProgress(null);
           }
         });
       }}
@@ -164,7 +205,7 @@ export function UploadZone({ projects = [], defaultProjectId, labels }: UploadZo
       )}
 
       <Button type="submit" disabled={pending || !fileName}>
-        {pending ? 'Caricamento...' : 'Carica file'}
+        {pending ? `Caricamento${progress !== null ? ` ${progress}%` : '...'}` : 'Carica file'}
       </Button>
     </form>
   );

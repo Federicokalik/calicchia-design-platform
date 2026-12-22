@@ -28,7 +28,9 @@
  * Le collezioni seguite sono quelle del sidecar con ruolo diverso da
  * `subscription` (la loro fonte è il feed remoto, design §6.6), lifecycle
  * `active` e nome valido (mai `_*`). Il ciclo non lancia mai: gli errori si
- * contano (consecutiveErrors) e producono un alert al primo di una serie.
+ * contano (consecutiveErrors) e producono un alert solo se la serie dura
+ * almeno WATCHER_ERROR_ALERT_AFTER_MS (un blip di rete o DNS durante un
+ * riavvio dello stack non sveglia nessuno; il primo errore va comunque a log).
  * Letture sul pool principale (il campanello non è nella sezione critica
  * delle prenotazioni); le sync usano il pool calendario.
  */
@@ -114,6 +116,15 @@ const MAX_DISCOVERY_DELAY_MS = 60_000;
  */
 const mono = (): number => performance.now();
 
+/** Durata minima di una serie di errori del campanello prima dell'avviso. */
+export const WATCHER_ERROR_ALERT_AFTER_MS = 2 * 60_000;
+
+/** Avviso per una serie di errori iniziata a `firstErrorAt` (orologio monotono). */
+export function shouldAlertWatcherError(firstErrorAt: number | null, now: number, alreadyAlerted: boolean): boolean {
+  if (alreadyAlerted || firstErrorAt === null) return false;
+  return now - firstErrorAt >= WATCHER_ERROR_ALERT_AFTER_MS;
+}
+
 const w = {
   running: false,
   timer: null as NodeJS.Timeout | null,
@@ -125,6 +136,9 @@ const w = {
   lastTickMono: 0,
   lastChangeAt: null as Date | null,
   consecutiveErrors: 0,
+  /** Inizio (monotono) della serie di errori in corso; null senza errori. */
+  firstErrorMono: null as number | null,
+  errorAlerted: false,
   entries: new Map<string, Entry>(),
   entriesLoadedAt: Number.NEGATIVE_INFINITY,
   entriesStale: true,
@@ -212,14 +226,21 @@ async function tick(): Promise<void> {
     w.lastTickMono = mono();
     if (w.consecutiveErrors > 0) log.info({ errors: w.consecutiveErrors }, 'campanello del calendario di nuovo regolare');
     w.consecutiveErrors = 0;
+    w.firstErrorMono = null;
+    w.errorAlerted = false;
   } catch (err) {
     w.consecutiveErrors++;
     w.lastTickAt = new Date();
     w.lastTickMono = mono();
     if (w.consecutiveErrors === 1) {
-      raiseIndexAlert('watcher-error', `Campanello del calendario in errore: ${(err as Error)?.message ?? String(err)}`, { key: (err as NodeJS.ErrnoException)?.code ?? 'error' });
+      w.firstErrorMono = w.lastTickMono;
+      log.warn({ err }, 'campanello del calendario in errore');
     } else {
       log.debug({ err, errors: w.consecutiveErrors }, 'giro del campanello non riuscito');
+    }
+    if (shouldAlertWatcherError(w.firstErrorMono, w.lastTickMono, w.errorAlerted)) {
+      w.errorAlerted = true;
+      raiseIndexAlert('watcher-error', `Campanello del calendario in errore da ${w.consecutiveErrors} giri: ${(err as Error)?.message ?? String(err)}`, { key: (err as NodeJS.ErrnoException)?.code ?? 'error', errors: w.consecutiveErrors });
     }
   } finally {
     schedule(w.intervalMs - (mono() - started));
@@ -483,6 +504,8 @@ export async function startCalendarWatcher(opts: { intervalMs?: number; dataDir?
   w.principalProps = undefined;
   w.lastRemotePollAt = Number.NEGATIVE_INFINITY;
   w.consecutiveErrors = 0;
+  w.firstErrorMono = null;
+  w.errorAlerted = false;
   w.unsubscribe.push(
     onSyncSettled((event) => {
       const entry = w.entries.get(event.calendarId);

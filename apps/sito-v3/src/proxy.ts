@@ -2,6 +2,7 @@ import createMiddleware from 'next-intl/middleware';
 import { NextResponse, type NextRequest } from 'next/server';
 import { LOCALES, canonicalItPath } from '@/lib/i18n';
 import { routing } from '@/i18n/routing';
+import { withPublicOrigin } from '@calicchia/shared/site-errors';
 
 const PORTAL_COOKIE_NAME = 'portal_token';
 
@@ -274,7 +275,7 @@ export default async function proxy(req: NextRequest) {
   }
 
   // 3. Delega a next-intl
-  const res = intlMiddleware(req);
+  const res = withPublicOrigin(intlMiddleware(req), process.env.PUBLIC_SITE_URL);
 
   // Discovery markdown per agenti AI: appende /llms.txt all'header `Link`
   // accanto agli hreflang di next-intl. Qui e non in next.config headers():

@@ -330,7 +330,7 @@ export function statPrincipal(): Promise<{ dirMtimeNs: bigint | null; propsMtime
 
 Intervalli interni (giro, pause dei tentativi, rilettura dell'elenco ogni 10 s, discovery, poll remoto) sull'orologio monotono (`performance.now()`): un salto dell'ora di sistema (NTP, l'orologio fermo dei test) non sospende i tentativi né la scoperta delle collezioni nuove. `watcherAlive()` senza argomenti misura l'età dell'ultimo giro con lo stesso orologio (livello display); `watcherAlive(now)` la misura dall'ora di sistema (pagina della salute). Il segno passa la mtime osservata (`markCollectionDirty(…, { mtimeNs })`, §5.2) e si riarma dopo ogni sync riuscita (`onSyncSettled`): una directory ancora diversa dopo la sync viene risegnata, così un fallimento successivo porta la collezione a `unsyncable`.
 
-Errori: mai lanciati dal ciclo (registrati, contati in `consecutiveErrors`, alert al primo di una serie). Lock: nessuno proprio (le sync prendono il lock della collezione). Mode postgres: attivo se Radicale è configurato e l'identità è `ok` (indice in shadow); `off` con `CALDES_WATCH=off`, senza `RADICALE_URL` o con identità diversa da `ok` (riprova a ogni cambio delle props).
+Errori: mai lanciati dal ciclo (registrati, contati in `consecutiveErrors`, alert se la serie dura almeno `WATCHER_ERROR_ALERT_AFTER_MS`, 2 minuti: il primo errore va a log warn). Lock: nessuno proprio (le sync prendono il lock della collezione). Mode postgres: attivo se Radicale è configurato e l'identità è `ok` (indice in shadow); `off` con `CALDES_WATCH=off`, senza `RADICALE_URL` o con identità diversa da `ok` (riprova a ogni cambio delle props).
 
 ### 4.2 `radicale/canary.ts`
 

@@ -44,6 +44,31 @@ function gowaHeaders(extra?: Record<string, string>): Record<string, string> {
   return headers;
 }
 
+
+/** Risposta non 2xx di GOWA: stesso messaggio di prima, più lo stato HTTP. */
+export class GowaHttpError extends Error {
+  readonly status: number;
+  readonly path: string;
+  constructor(path: string, status: number, body: string) {
+    super(`GOWA ${path} failed ${status}: ${body.slice(0, 200)}`);
+    this.name = 'GowaHttpError';
+    this.status = status;
+    this.path = path;
+  }
+}
+
+/**
+ * GOWA non è utilizzabile adesso: sessione WhatsApp scollegata (409
+ * DEVICE_NOT_READY), gateway giù (502/503/504) o errore di rete. Il watchdog
+ * (cron/whatsapp-watchdog) avvisa già di queste cadute: i job periodici
+ * possono saltare il giro invece di segnalare un errore.
+ */
+export function isGowaUnavailable(err: unknown): boolean {
+  if (err instanceof GowaHttpError) return err.status === 409 || err.status >= 500;
+  if (err instanceof TypeError && /fetch failed/i.test(err.message)) return true;
+  return false;
+}
+
 async function gowaFetch<T = unknown>(
   path: string,
   init?: RequestInit & { jsonBody?: unknown }
@@ -60,7 +85,7 @@ async function gowaFetch<T = unknown>(
   });
   if (!res.ok) {
     const text = await res.text().catch(() => '');
-    throw new Error(`GOWA ${path} failed ${res.status}: ${text.slice(0, 200)}`);
+    throw new GowaHttpError(path, res.status, text);
   }
   const ct = res.headers.get('content-type') || '';
   if (ct.includes('application/json')) return (await res.json()) as T;

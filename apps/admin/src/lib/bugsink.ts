@@ -17,7 +17,6 @@ function withoutQueryString(url: string): string {
 
 class Bugsink {
   private initialized = false;
-  private handlersInstalled = false;
 
   init(config: BugsinkConfig) {
     if (this.initialized) return;
@@ -44,36 +43,9 @@ class Bugsink {
       },
     });
 
-    this.setupGlobalHandlers();
-  }
-
-  private setupGlobalHandlers() {
-    if (this.handlersInstalled || typeof window === 'undefined') return;
-    this.handlersInstalled = true;
-
-    window.addEventListener('error', (event) => {
-      if (event.error instanceof Error) {
-        Sentry.captureException(event.error);
-        return;
-      }
-
-      if (event.message) {
-        Sentry.captureMessage(event.message, {
-          level: 'error',
-          tags: { app: 'admin', source: 'window.error' },
-          extra: {
-            filename: event.filename,
-            lineno: event.lineno,
-            colno: event.colno,
-          },
-        });
-      }
-    });
-
-    window.addEventListener('unhandledrejection', (event) => {
-      const reason = event.reason;
-      Sentry.captureException(reason instanceof Error ? reason : new Error(String(reason)));
-    });
+    // Errori globali e promise non gestite: li cattura già l'integrazione
+    // GlobalHandlers di Sentry (attiva di default, `integrations: []` non la
+    // toglie). I listener manuali di prima raddoppiavano ogni evento.
   }
 
   captureError(error: Error, context?: Record<string, unknown>) {
