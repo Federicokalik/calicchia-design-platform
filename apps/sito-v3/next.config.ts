@@ -117,6 +117,12 @@ const config: NextConfig = {
     // Native View Transitions API: abilita cross-document fade automatico
     // su ogni route + morph cover lavori via `viewTransitionName`.
     viewTransition: true,
+    // Upload del portale: una Server Action per parte da 10 MB (CHUNK_SIZE
+    // dell'API) + margine per i campi del form. Il default (1 MB) rompeva
+    // ogni upload più grande ("Body exceeded 1 MB limit").
+    serverActions: {
+      bodySizeLimit: '12mb',
+    },
   },
   images: {
     formats: ['image/avif', 'image/webp'],

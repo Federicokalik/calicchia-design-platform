@@ -31,7 +31,11 @@ interface LinkData {
   project_name: string | null;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 async function fetchLink(linkId: string): Promise<{ link: LinkData | null; status: number }> {
+  // Link troncato o inventato: 404 senza chiamare l'API.
+  if (!UUID_RE.test(linkId)) return { link: null, status: 404 };
   try {
     const res = await fetch(`${API_BASE}/api/public-pay/${encodeURIComponent(linkId)}`, {
       cache: 'no-store',
@@ -44,8 +48,9 @@ async function fetchLink(linkId: string): Promise<{ link: LinkData | null; statu
     if (!res.ok) {
       const body = await res.text().catch(() => '');
       console.error('[pay/page] api error', res.status, body);
+      // 429 = limite di richieste per IP (20/min): non è un guasto.
       Sentry.captureMessage('pay link API error', {
-        level: 'error',
+        level: res.status === 429 ? 'warning' : res.status >= 500 ? 'error' : 'warning',
         tags: { area: 'payment', source: 'pay-link-fetch' },
         extra: { status: res.status, body: body.slice(0, 500) },
       });

@@ -12,15 +12,28 @@
  */
 
 import { sql } from '../db';
-import { fetchGowaContacts, isWhatsAppConfigured } from '../lib/whatsapp';
+import { fetchGowaContacts, isGowaUnavailable, isWhatsAppConfigured } from '../lib/whatsapp';
+import { reportJobProblem } from '../lib/jobs/report';
 import { logger } from '../lib/logger';
 
 const log = logger.child({ scope: 'whatsapp-contacts-sync' });
 
-export async function runWhatsAppContactsSync(): Promise<{ updated: number }> {
+const JOB = 'whatsapp-contacts-sync';
+
+export async function runWhatsAppContactsSync(): Promise<{ updated: number; skipped?: 'gowa_unavailable' }> {
   if (!isWhatsAppConfigured()) return { updated: 0 };
 
-  const contacts = await fetchGowaContacts();
+  let contacts: Awaited<ReturnType<typeof fetchGowaContacts>>;
+  try {
+    contacts = await fetchGowaContacts();
+  } catch (err) {
+    // WhatsApp scollegato o gateway giù: lo segnala già il watchdog (con
+    // anti-flap). Qui il giro si salta e resta visibile in Sistema.
+    if (!isGowaUnavailable(err)) throw err;
+    const status = (err as { status?: number }).status ?? null;
+    reportJobProblem(JOB, 'WhatsApp non raggiungibile: rubrica non aggiornata', { status });
+    return { updated: 0, skipped: 'gowa_unavailable' };
+  }
   if (!contacts.length) return { updated: 0 };
 
   // De-dup per numero (l'ultimo vince) e scarta voci senza nome.

@@ -7,7 +7,11 @@ import {
   postMessage,
   requestCampaignAssetRevision,
   requestRevisions,
-  uploadFile,
+  abortPortalUpload,
+  completePortalUpload,
+  initPortalUpload,
+  uploadPortalPart,
+  type PortalUploadSession,
 } from '@/lib/portal-api';
 
 /**
@@ -39,15 +43,59 @@ export async function postProjectMessageAction(projectId: string, formData: Form
   revalidatePath(`/clienti/progetti/${projectId}`);
 }
 
-export async function uploadPortalFileAction(formData: FormData) {
+/**
+ * Upload a parti (UploadZone): init → una action per parte (≤ chunkSize,
+ * 10 MB; bodySizeLimit in next.config) → done. Su errore il client chiama
+ * abort, che libera l'upload multipart su S4.
+ */
+export async function startPortalUploadAction(input: {
+  fileName: string;
+  fileSize: number;
+  contentType: string;
+  projectId?: string | null;
+}): Promise<PortalUploadSession> {
   try {
-    await uploadFile(formData);
+    return await initPortalUpload(input);
   } catch (err) {
-    logActionError('uploadFile', undefined, err);
+    logActionError('uploadInit', input.projectId ?? undefined, err);
     throw err;
   }
-  revalidatePath('/clienti/file');
-  revalidatePath('/clienti/upload');
+}
+
+export async function uploadPortalPartAction(formData: FormData): Promise<{ PartNumber: number; ETag: string }> {
+  const chunk = formData.get('chunk');
+  if (!(chunk instanceof Blob)) throw new Error('Parte del file mancante');
+  try {
+    return await uploadPortalPart({
+      uploadId: String(formData.get('uploadId') ?? ''),
+      key: String(formData.get('key') ?? ''),
+      partNumber: Number(formData.get('partNumber')),
+      chunk,
+    });
+  } catch (err) {
+    logActionError('uploadPart', undefined, err);
+    throw err;
+  }
+}
+
+export async function finishPortalUploadAction(input: {
+  uploadId: string;
+  key: string;
+  parts: Array<{ PartNumber: number; ETag: string }>;
+}): Promise<{ id: string }> {
+  try {
+    const done = await completePortalUpload(input);
+    revalidatePath('/clienti/file');
+    revalidatePath('/clienti/upload');
+    return { id: done.id };
+  } catch (err) {
+    logActionError('uploadDone', undefined, err);
+    throw err;
+  }
+}
+
+export async function abortPortalUploadAction(input: { uploadId: string; key: string }): Promise<void> {
+  await abortPortalUpload(input);
 }
 
 export async function approveDeliverableAction(deliverableId: string, projectId: string) {

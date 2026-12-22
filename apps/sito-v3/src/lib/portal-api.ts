@@ -466,15 +466,35 @@ export async function getFiles(): Promise<PortalFile[]> {
   return (data.files as PortalFile[]) ?? [];
 }
 
-export async function uploadFile(formData: FormData): Promise<{ id: string; key: string; url: string }> {
-  const file = formData.get('file');
-  const rawProjectId = String(formData.get('projectId') ?? '').trim();
-  // "Nessun progetto specifico" è una scelta esplicita del cliente (UploadZone).
-  const projectId = rawProjectId === '__general' ? '' : rawProjectId;
+/**
+ * Upload del portale a parti. Il browser taglia il file in parti grandi
+ * `chunkSize` (10 MB, decisi dall'API) e manda una Server Action per parte:
+ * un'unica Server Action col file intero superava il limite del body (prima
+ * 1 MB: "Body exceeded 1 MB limit") e, oltre i 100 MB, quello di Cloudflare.
+ * Il PUT verso S4 resta lato server (il bucket non ha CORS per il sito).
+ * Ogni chiamata all'API verifica che upload e chiave siano del cliente.
+ */
+export interface PortalUploadSession {
+  uploadId: string;
+  key: string;
+  totalParts: number;
+  chunkSize: number;
+}
 
-  if (!(file instanceof File)) {
+export async function initPortalUpload(input: {
+  fileName: string;
+  fileSize: number;
+  contentType: string;
+  projectId?: string | null;
+}): Promise<PortalUploadSession> {
+  const fileName = String(input.fileName ?? '').trim();
+  const fileSize = Number(input.fileSize);
+  if (!fileName || !Number.isFinite(fileSize) || fileSize <= 0) {
     throw new Error('Seleziona un file da caricare.');
   }
+  const rawProjectId = String(input.projectId ?? '').trim();
+  // "Nessun progetto specifico" è una scelta esplicita del cliente (UploadZone).
+  const projectId = rawProjectId === '__general' ? '' : rawProjectId;
 
   const init = await authedFetch<{
     uploadId: string;
@@ -485,63 +505,55 @@ export async function uploadFile(formData: FormData): Promise<{ id: string; key:
   }>('/upload/init', {
     method: 'POST',
     body: JSON.stringify({
-      fileName: file.name,
-      fileSize: file.size,
-      contentType: file.type || 'application/octet-stream',
+      fileName,
+      fileSize,
+      contentType: input.contentType || 'application/octet-stream',
       projectId: projectId || undefined,
     }),
   });
+  return { uploadId: init.uploadId, key: init.key, totalParts: init.totalParts, chunkSize: init.chunkSize };
+}
 
-  const parts: Array<{ PartNumber: number; ETag: string }> = [];
+/** Carica una parte su S4 (URL firmato chiesto all'API) e restituisce l'ETag. */
+export async function uploadPortalPart(input: {
+  uploadId: string;
+  key: string;
+  partNumber: number;
+  chunk: Blob;
+}): Promise<{ PartNumber: number; ETag: string }> {
+  const partNumber = Number(input.partNumber);
+  if (!Number.isInteger(partNumber) || partNumber < 1) throw new Error('Parte non valida');
+  const { url } = await authedFetch<{ url: string; partNumber: number; expiresIn: number }>('/upload/url', {
+    method: 'POST',
+    body: JSON.stringify({ uploadId: input.uploadId, key: input.key, partNumber }),
+  });
 
-  try {
-    for (let partNumber = 1; partNumber <= init.totalParts; partNumber += 1) {
-      const start = (partNumber - 1) * init.chunkSize;
-      const end = Math.min(start + init.chunkSize, file.size);
-      const { url } = await authedFetch<{ url: string; partNumber: number; expiresIn: number }>(
-        '/upload/url',
-        {
-          method: 'POST',
-          body: JSON.stringify({
-            uploadId: init.uploadId,
-            key: init.key,
-            partNumber,
-          }),
-        }
-      );
-
-      const uploadRes = await fetch(url, {
-        method: 'PUT',
-        body: file.slice(start, end),
-        cache: 'no-store',
-      });
-
-      if (!uploadRes.ok) {
-        throw new Error(`Upload part ${partNumber} failed with ${uploadRes.status}`);
-      }
-
-      const etag = uploadRes.headers.get('ETag') ?? uploadRes.headers.get('etag');
-      if (!etag) throw new Error(`Upload part ${partNumber} did not return an ETag`);
-      parts.push({ PartNumber: partNumber, ETag: etag });
-    }
-
-    const done = await authedFetch<{ ok: true; id: string; key: string }>('/upload/done', {
-      method: 'POST',
-      body: JSON.stringify({
-        uploadId: init.uploadId,
-        key: init.key,
-        parts,
-      }),
-    });
-
-    return { id: done.id, key: done.key, url: getMediaUrl(done.key) };
-  } catch (error) {
-    await authedFetch('/upload/abort', {
-      method: 'POST',
-      body: JSON.stringify({ uploadId: init.uploadId, key: init.key }),
-    }).catch(() => undefined);
-    throw error;
+  const uploadRes = await fetch(url, { method: 'PUT', body: input.chunk, cache: 'no-store' });
+  if (!uploadRes.ok) {
+    throw new Error(`Upload part ${partNumber} failed with ${uploadRes.status}`);
   }
+  const etag = uploadRes.headers.get('ETag') ?? uploadRes.headers.get('etag');
+  if (!etag) throw new Error(`Upload part ${partNumber} did not return an ETag`);
+  return { PartNumber: partNumber, ETag: etag };
+}
+
+export async function completePortalUpload(input: {
+  uploadId: string;
+  key: string;
+  parts: Array<{ PartNumber: number; ETag: string }>;
+}): Promise<{ id: string; key: string; url: string }> {
+  const done = await authedFetch<{ ok: true; id: string; key: string }>('/upload/done', {
+    method: 'POST',
+    body: JSON.stringify({ uploadId: input.uploadId, key: input.key, parts: input.parts }),
+  });
+  return { id: done.id, key: done.key, url: getMediaUrl(done.key) };
+}
+
+export async function abortPortalUpload(input: { uploadId: string; key: string }): Promise<void> {
+  await authedFetch('/upload/abort', {
+    method: 'POST',
+    body: JSON.stringify({ uploadId: input.uploadId, key: input.key }),
+  }).catch(() => undefined);
 }
 
 export async function getQuotes(): Promise<PortalQuote[]> {

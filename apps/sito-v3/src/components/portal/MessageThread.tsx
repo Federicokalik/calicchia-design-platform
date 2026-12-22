@@ -19,6 +19,8 @@ function formatDate(value: string) {
     month: 'short',
     hour: '2-digit',
     minute: '2-digit',
+    // Fuso fisso: il server (UTC) e il browser devono rendere lo stesso testo.
+    timeZone: 'Europe/Rome',
   }).format(new Date(value));
 }
 

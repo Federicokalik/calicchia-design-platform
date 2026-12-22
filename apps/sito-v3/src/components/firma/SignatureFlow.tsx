@@ -278,7 +278,7 @@ export function SignatureFlow({ token }: { token: string }) {
               <p className="text-sm" style={{ color: 'var(--color-ink-muted)' }}>
                 {doc.signed_at
                   ? `Firmato il ${new Date(doc.signed_at).toLocaleString('it-IT', {
-                      day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
+                      day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Rome',
                     })}`
                   : 'Firma completata con successo.'}
               </p>
